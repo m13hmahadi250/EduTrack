@@ -25,7 +25,9 @@ import {
   deleteField,
   increment,
   Timestamp,
-  getDocs
+  getDocs,
+  limit,
+  writeBatch
 } from 'firebase/firestore';
 import { auth, db } from './lib/firebase';
 import { sendWelcomeMail, sendWorkflowEmailNotification } from './services/mailService';
@@ -388,7 +390,7 @@ interface AppState {
   deleteHomeworkAssignment: (assignmentId: string) => Promise<void>;
   
   // Admin actions
-  verifyTutor: (id: string, type: 'nid' | 'academic', status: 'approved' | 'rejected') => Promise<void>;
+  verifyTutor: (id: string, type: 'nid' | 'academic' | 'both', status: 'approved' | 'rejected') => Promise<void>;
   approvePayment: (id: string) => Promise<void>;
   rejectPayment: (id: string) => Promise<void>;
   approveWithdrawal: (id: string, adminNote?: string) => Promise<void>;
@@ -418,6 +420,7 @@ interface AppState {
   // Notifications
   sendNotification: (userId: string, title: string, message: string, type?: Notification['type']) => Promise<void>;
   markAsRead: (id: string) => Promise<void>;
+  markAllAsRead: (userId?: string) => Promise<void>;
   toggleNotifyTutor: (tutorId: string) => Promise<boolean>;
   toggleSavedTutor: (tutorId: string) => Promise<boolean>;
   toggleSavedTuition: (tuitionId: string) => Promise<boolean>;
@@ -765,6 +768,7 @@ function setPendingSignupState(state: PendingSignupState | null) {
 }
 
 export const GUEST_SAVED_TUITIONS_KEY = 'edutrack_saved_tuitions_v1';
+const bookingInFlightKeys = new Set<string>();
 
 async function syncGuestSavedTuitionsOnAuth(uid: string, userData: User): Promise<User> {
   if (typeof window === 'undefined' || !uid) return userData;
@@ -1199,9 +1203,9 @@ export const useAppStore = create<AppState>((set, get) => {
       try {
         let q;
         if (currentUser.role === 'admin') {
-          q = query(collection(db, 'referrals'));
+          q = query(collection(db, 'referrals'), limit(200));
         } else {
-          q = query(collection(db, 'referrals'), where('referrerId', '==', currentUser.id));
+          q = query(collection(db, 'referrals'), where('referrerId', '==', currentUser.id), limit(100));
         }
         const snapshot = await getDocs(q);
         const referrals = snapshot.docs.map(doc => ({ id: doc.id, ...(doc.data() as any) } as Referral));
@@ -1255,16 +1259,16 @@ export const useAppStore = create<AppState>((set, get) => {
           referrerUser = { id: directDoc.id, ...directDoc.data() } as User;
         } else {
           const cleanCode = referrerCodeOrId.trim();
-          const usersQuery = query(collection(db, 'users'), where('referralCode', '==', cleanCode));
+          const usersQuery = query(collection(db, 'users'), where('referralCode', '==', cleanCode), limit(1));
           const usersSnap = await getDocs(usersQuery);
           if (!usersSnap.empty) {
             referrerUser = { id: usersSnap.docs[0].id, ...usersSnap.docs[0].data() } as User;
-          } else {
-            const allUsersSnap = await getDocs(collection(db, 'users'));
-            for (const d of allUsersSnap.docs) {
+          } else if (/^EDU-[A-Z0-9]+-[A-Z0-9]{4}$/i.test(cleanCode)) {
+            const boundedUsersSnap = await getDocs(query(collection(db, 'users'), limit(120)));
+            for (const d of boundedUsersSnap.docs) {
               const u = d.data() as User;
               const generatedCode = `EDU-${u.name ? u.name.split(' ')[0].toUpperCase() : 'USER'}-${d.id.substring(0, 4).toUpperCase()}`;
-              if (generatedCode === cleanCode) {
+              if (generatedCode === cleanCode.toUpperCase()) {
                 referrerUser = { id: d.id, ...u } as User;
                 break;
               }
@@ -2589,40 +2593,51 @@ export const useAppStore = create<AppState>((set, get) => {
     verifyTutor: async (id, type, status) => {
       try {
         const updateData: any = {};
-        if (type === 'nid') updateData.nidStatus = status;
-        if (type === 'academic') updateData.academicStatus = status;
+        if (type === 'nid' || type === 'both') updateData.nidStatus = status;
+        if (type === 'academic' || type === 'both') updateData.academicStatus = status;
 
         // One-Document Verification Rule:
         // Approving either NID OR University/College ID (without an active rejection) verifies the tutor.
         const user = get().users.find(u => u.id === id);
-        if (user) {
-          const currentNidStatus = type === 'nid' ? status : user.nidStatus;
-          const currentAcademicStatus = type === 'academic' ? status : user.academicStatus;
-          const hasAnyApproval = currentNidStatus === 'approved' || currentAcademicStatus === 'approved';
-          const hasAnyRejection = currentNidStatus === 'rejected' || currentAcademicStatus === 'rejected';
+        const nextNidStatus = type === 'nid' || type === 'both' ? status : user?.nidStatus;
+        const nextAcademicStatus = type === 'academic' || type === 'both' ? status : user?.academicStatus;
 
-          if (status === 'approved' && hasAnyApproval && !hasAnyRejection) {
-            updateData.isVerified = true;
-          } else if (status === 'rejected' && !hasAnyApproval) {
-            updateData.isVerified = false;
-          } else {
-            updateData.isVerified = Boolean(hasAnyApproval && !hasAnyRejection);
-          }
-        } else if (status === 'approved') {
-          updateData.isVerified = true;
+        if (user) {
+          const hasAnyApproval = nextNidStatus === 'approved' || nextAcademicStatus === 'approved';
+          const hasAnyRejection = nextNidStatus === 'rejected' || nextAcademicStatus === 'rejected';
+          updateData.isVerified = Boolean(hasAnyApproval && !hasAnyRejection);
+        } else {
+          updateData.isVerified = status === 'approved';
         }
 
         await updateDoc(doc(db, 'users', id), updateData);
-        
-        const typeLabel = type === 'nid' ? 'National ID (NID)' : 'University / College ID Card';
-        const message = status === 'approved' 
-          ? `Your ${typeLabel} has been approved.` 
-          : `Your ${typeLabel} verification was rejected. Please re-upload a clear identity document.`;
-        
-        await get().sendNotification(id, 'Verification Update', message, status === 'approved' ? 'success' : 'error');
-        
+
+        // Immediately sync local users state so sequential/bulk calls never read stale statuses
+        set((state) => ({
+          users: state.users.map((u) => (u.id === id ? { ...u, ...updateData } : u)),
+          currentUser: state.currentUser?.id === id ? { ...state.currentUser, ...updateData } : state.currentUser,
+        }));
+
+        const typeLabel =
+          type === 'both'
+            ? 'Identity Documents (NID & Academic ID)'
+            : type === 'nid'
+              ? 'National ID (NID)'
+              : 'University / College ID Card';
+
         if (updateData.isVerified) {
-          await get().sendNotification(id, 'Verification Complete', 'Your tutor identity is now verified on EduTrack Bangladesh!', 'success');
+          await get().sendNotification(
+            id,
+            'Verification Complete',
+            `Your ${typeLabel} approved. Your tutor profile is now verified on EduTrack Bangladesh!`,
+            'success'
+          );
+        } else {
+          const message =
+            status === 'approved'
+              ? `Your ${typeLabel} has been approved.`
+              : `Your ${typeLabel} verification was rejected. Please re-upload a clear identity document.`;
+          await get().sendNotification(id, 'Verification Update', message, status === 'approved' ? 'success' : 'error');
         }
       } catch (error) {
         handleFirestoreError(error, OperationType.UPDATE, `users/${id}`);
@@ -2731,6 +2746,11 @@ export const useAppStore = create<AppState>((set, get) => {
     },
 
     bookSession: async (sessionData) => {
+      const bookingLockKey = `${sessionData.studentId}:${sessionData.tutorId}`;
+      if (bookingInFlightKeys.has(bookingLockKey)) {
+        throw new Error('A booking request with this tutor is already being submitted. Please wait a moment.');
+      }
+
       const existing = hasActiveOrPendingBooking(
         sessionData.studentId,
         sessionData.tutorId,
@@ -2768,6 +2788,7 @@ export const useAppStore = create<AppState>((set, get) => {
         statusUpdatedAt: nowIso,
       });
 
+      bookingInFlightKeys.add(bookingLockKey);
       try {
         await setDoc(doc(db, 'sessions', id), cleanRecord);
         const recipientId =
@@ -2801,6 +2822,8 @@ export const useAppStore = create<AppState>((set, get) => {
       } catch (error) {
         handleFirestoreError(error, OperationType.WRITE, `sessions/${id}`);
         return id;
+      } finally {
+        bookingInFlightKeys.delete(bookingLockKey);
       }
     },
 
@@ -3398,6 +3421,36 @@ export const useAppStore = create<AppState>((set, get) => {
       }
     },
 
+    markAllAsRead: async (userId?: string) => {
+      const targetUid = userId || get().currentUser?.id;
+      if (!targetUid) return;
+
+      const unread = get().notifications.filter(
+        (n) => n.userId === targetUid && !n.isRead && Boolean(n.id)
+      );
+      if (unread.length === 0) return;
+
+      set((state) => ({
+        notifications: state.notifications.map((n) =>
+          n.userId === targetUid ? { ...n, isRead: true } : n
+        ),
+      }));
+
+      try {
+        const CHUNK_SIZE = 450;
+        for (let i = 0; i < unread.length; i += CHUNK_SIZE) {
+          const chunk = unread.slice(i, i + CHUNK_SIZE);
+          const batch = writeBatch(db);
+          for (const notif of chunk) {
+            batch.update(doc(db, 'notifications', notif.id), { isRead: true });
+          }
+          await batch.commit();
+        }
+      } catch (error) {
+        handleFirestoreError(error, OperationType.UPDATE, `notifications/${targetUid}/markAllAsRead`);
+      }
+    },
+
     toggleNotifyTutor: async (tutorId: string) => {
       const currentUser = get().currentUser;
       if (!currentUser) return false;
@@ -3829,7 +3882,7 @@ function setupListeners(uid: string, role: Role, set: any, get: any) {
     activeUnsubscribes.push(unsubOwnPrivateMedia);
   } else if (role === 'admin') {
     const unsubAdminPrivateMedia = onSnapshot(
-      collectionGroup(db, 'private'),
+      query(collectionGroup(db, 'private'), limit(500)),
       (snapshot) => {
         snapshot.docs.forEach((docSnap) => {
           if (docSnap.id !== 'media') return;
@@ -3851,7 +3904,8 @@ function setupListeners(uid: string, role: Role, set: any, get: any) {
   if (role === 'student') {
     const studentProfilesQuery = query(
       collection(db, 'student_profiles'),
-      where('guardianId', '==', uid)
+      where('guardianId', '==', uid),
+      limit(50)
     );
     const unsubStudentProfiles = onSnapshot(
       studentProfilesQuery,
@@ -3886,13 +3940,13 @@ function setupListeners(uid: string, role: Role, set: any, get: any) {
   let usersQuery;
   if (role === 'student') {
     // Students only need to discover tutors and admins
-    usersQuery = query(collection(db, 'users'), where('role', 'in', ['tutor', 'admin']));
+    usersQuery = query(collection(db, 'users'), where('role', 'in', ['tutor', 'admin']), limit(350));
   } else if (role === 'tutor') {
     // Tutors only need to see students and admins (for sessions/messaging/billing)
-    usersQuery = query(collection(db, 'users'), where('role', 'in', ['student', 'admin']));
+    usersQuery = query(collection(db, 'users'), where('role', 'in', ['student', 'admin']), limit(350));
   } else {
     // Admins manage everyone
-    usersQuery = collection(db, 'users');
+    usersQuery = query(collection(db, 'users'), limit(600));
   }
 
   const unsubUsers = onSnapshot(usersQuery, (snapshot) => {
@@ -3904,11 +3958,11 @@ function setupListeners(uid: string, role: Role, set: any, get: any) {
   activeUnsubscribes.push(unsubUsers);
 
   // Listen to relevant payments
-  let paymentsQuery = query(collection(db, 'payments'));
+  let paymentsQuery = query(collection(db, 'payments'), limit(400));
   if (role === 'student') {
-    paymentsQuery = query(collection(db, 'payments'), where('studentId', '==', uid));
+    paymentsQuery = query(collection(db, 'payments'), where('studentId', '==', uid), limit(150));
   } else if (role === 'tutor') {
-    paymentsQuery = query(collection(db, 'payments'), where('tutorId', '==', uid));
+    paymentsQuery = query(collection(db, 'payments'), where('tutorId', '==', uid), limit(150));
   }
   
   const unsubPayments = onSnapshot(paymentsQuery, (snapshot) => {
@@ -3920,11 +3974,11 @@ function setupListeners(uid: string, role: Role, set: any, get: any) {
   activeUnsubscribes.push(unsubPayments);
 
   // Listen to sessions
-  let sessionsQuery = query(collection(db, 'sessions'));
+  let sessionsQuery = query(collection(db, 'sessions'), limit(400));
   if (role === 'student') {
-    sessionsQuery = query(collection(db, 'sessions'), where('studentId', '==', uid));
+    sessionsQuery = query(collection(db, 'sessions'), where('studentId', '==', uid), limit(150));
   } else if (role === 'tutor') {
-    sessionsQuery = query(collection(db, 'sessions'), where('tutorId', '==', uid));
+    sessionsQuery = query(collection(db, 'sessions'), where('tutorId', '==', uid), limit(150));
   }
   const unsubSessions = onSnapshot(sessionsQuery, (snapshot) => {
     const sessions = snapshot.docs.map(doc => normalizeSessionRecord({ id: doc.id, ...doc.data() }));
@@ -3948,9 +4002,9 @@ function setupListeners(uid: string, role: Role, set: any, get: any) {
 
   // Listen to withdrawals
   if (role === 'tutor' || role === 'admin') {
-    let withdrawalsQuery = query(collection(db, 'withdrawals'));
+    let withdrawalsQuery = query(collection(db, 'withdrawals'), limit(300));
     if (role === 'tutor') {
-      withdrawalsQuery = query(collection(db, 'withdrawals'), where('tutorId', '==', uid));
+      withdrawalsQuery = query(collection(db, 'withdrawals'), where('tutorId', '==', uid), limit(100));
     }
     const unsubWithdrawals = onSnapshot(withdrawalsQuery, (snapshot) => {
       const withdrawals = snapshot.docs.map(doc => {
@@ -3979,7 +4033,7 @@ function setupListeners(uid: string, role: Role, set: any, get: any) {
   }
 
   // Listen to messages where user is sender or receiver
-  const messagesQuery = query(collection(db, 'messages'), where('participants', 'array-contains', uid));
+  const messagesQuery = query(collection(db, 'messages'), where('participants', 'array-contains', uid), limit(300));
   
   const unsubMessages = onSnapshot(messagesQuery, (snapshot) => {
     const messages = snapshot.docs.map(doc => normalizeMessageRecord({ id: doc.id, ...doc.data() }));
@@ -3991,7 +4045,7 @@ function setupListeners(uid: string, role: Role, set: any, get: any) {
   activeUnsubscribes.push(unsubMessages);
 
   // Listen to notifications
-  const notificationsQuery = query(collection(db, 'notifications'), where('userId', '==', uid));
+  const notificationsQuery = query(collection(db, 'notifications'), where('userId', '==', uid), limit(100));
   const unsubNotifs = onSnapshot(notificationsQuery, (snapshot) => {
     const notifications = snapshot.docs.map(doc => normalizeNotificationRecord({ id: doc.id, ...doc.data() }));
     set({ notifications });
@@ -4003,11 +4057,11 @@ function setupListeners(uid: string, role: Role, set: any, get: any) {
   // Listen to class verifications
   let classLogsQuery;
   if (role === 'student') {
-    classLogsQuery = query(collection(db, 'class_logs'), where('studentId', '==', uid));
+    classLogsQuery = query(collection(db, 'class_logs'), where('studentId', '==', uid), limit(200));
   } else if (role === 'tutor') {
-    classLogsQuery = query(collection(db, 'class_logs'), where('tutorId', '==', uid));
+    classLogsQuery = query(collection(db, 'class_logs'), where('tutorId', '==', uid), limit(200));
   } else {
-    classLogsQuery = query(collection(db, 'class_logs'));
+    classLogsQuery = query(collection(db, 'class_logs'), limit(400));
   }
   const unsubClassLogs = onSnapshot(classLogsQuery, (snapshot) => {
     const classLogs = snapshot.docs.map(doc => normalizeClassLogRecord({ id: doc.id, ...doc.data() }));
@@ -4021,11 +4075,11 @@ function setupListeners(uid: string, role: Role, set: any, get: any) {
   // Listen to homework assignments
   let homeworkQuery;
   if (role === 'student') {
-    homeworkQuery = query(collection(db, 'homework_assignments'), where('studentId', '==', uid));
+    homeworkQuery = query(collection(db, 'homework_assignments'), where('studentId', '==', uid), limit(200));
   } else if (role === 'tutor') {
-    homeworkQuery = query(collection(db, 'homework_assignments'), where('tutorId', '==', uid));
+    homeworkQuery = query(collection(db, 'homework_assignments'), where('tutorId', '==', uid), limit(200));
   } else {
-    homeworkQuery = query(collection(db, 'homework_assignments'));
+    homeworkQuery = query(collection(db, 'homework_assignments'), limit(400));
   }
   const unsubHomework = onSnapshot(homeworkQuery, (snapshot) => {
     const homeworkAssignments = snapshot.docs.map(doc => normalizeHomeworkRecord({ id: doc.id, ...doc.data() }));
@@ -4036,9 +4090,9 @@ function setupListeners(uid: string, role: Role, set: any, get: any) {
   });
   activeUnsubscribes.push(unsubHomework);
 
-  // Listen to typing indicators
+  // Listen to typing indicators (bounded to prevent full-collection streaming at scale)
   const unsubTyping = onSnapshot(
-    collection(db, 'typing'),
+    query(collection(db, 'typing'), limit(100)),
     (snapshot) => {
       const typingStatus: { [userId: string]: string | null } = {};
       snapshot.docs.forEach((docSnap) => {
@@ -4058,9 +4112,9 @@ function setupListeners(uid: string, role: Role, set: any, get: any) {
   // Listen to referrals
   let referralsQuery;
   if (role === 'admin') {
-    referralsQuery = query(collection(db, 'referrals'));
+    referralsQuery = query(collection(db, 'referrals'), limit(300));
   } else {
-    referralsQuery = query(collection(db, 'referrals'), where('referrerId', '==', uid));
+    referralsQuery = query(collection(db, 'referrals'), where('referrerId', '==', uid), limit(100));
   }
   const unsubReferrals = onSnapshot(referralsQuery, (snapshot) => {
     const referrals = snapshot.docs.map(doc => ({ id: doc.id, ...(doc.data() as any) } as Referral));

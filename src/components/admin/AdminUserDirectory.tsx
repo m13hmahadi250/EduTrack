@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef, useEffect } from 'react';
+import React, { useState, useMemo, useRef, useEffect, useDeferredValue } from 'react';
 import { createPortal } from 'react-dom';
 import { User, useAppStore } from '../../store';
 import {
@@ -26,14 +26,17 @@ import {
   MoreVertical,
   UserCog,
   RotateCcw,
-  ZoomIn,
-  ExternalLink,
 } from 'lucide-react';
 import AdminSendMailModal from './AdminSendMailModal';
 import ModalPortal from '../ModalPortal';
 import { useBackHandler } from '../../utils/mobileWebView';
 import UserAvatar from '../UserAvatar';
 import { getTutorVerificationStatus } from '../../../shared/profileCompletion';
+import {
+  SecureDocumentLightbox,
+  VerificationDocDescriptor,
+  VerificationDocThumbnail,
+} from './SecureVerificationDocument';
 
 // Helper to format user registration date and time
 export const formatJoinDate = (createdAt?: string) => {
@@ -111,7 +114,8 @@ export default function AdminUserDirectory({ users, updateUser, currentUser, onM
   // Inspection Modal & Sub-modals
   const [inspectingUser, setInspectingUser] = useState<User | null>(null);
   const [emailModalUser, setEmailModalUser] = useState<User | null>(null);
-  const [previewDocUrl, setPreviewDocUrl] = useState<{ url: string; label: string } | null>(null);
+  const [previewDoc, setPreviewDoc] = useState<VerificationDocDescriptor | null>(null);
+  const deferredSearchTerm = useDeferredValue(searchTerm);
 
   // Inline editors inside Inspect modal
   const [editingBalance, setEditingBalance] = useState(false);
@@ -189,8 +193,7 @@ export default function AdminUserDirectory({ users, updateUser, currentUser, onM
   }, [openActionMenuId]);
 
   useBackHandler(Boolean(confirmModal?.isOpen), () => setConfirmModal(null), 'admin-directory-confirm');
-  useBackHandler(Boolean(previewDocUrl) && !confirmModal?.isOpen, () => setPreviewDocUrl(null), 'admin-directory-doc-preview');
-  useBackHandler(Boolean(inspectingUser) && !confirmModal?.isOpen && !previewDocUrl, () => setInspectingUser(null), 'admin-directory-inspect');
+  useBackHandler(Boolean(inspectingUser) && !confirmModal?.isOpen && !previewDoc, () => setInspectingUser(null), 'admin-directory-inspect');
   useBackHandler(Boolean(emailModalUser) && !confirmModal?.isOpen, () => setEmailModalUser(null), 'admin-directory-email');
 
   const isSuperAdminEmail =
@@ -199,7 +202,7 @@ export default function AdminUserDirectory({ users, updateUser, currentUser, onM
 
   // Filtering + sorting users
   const filteredUsers = useMemo(() => {
-    const q = searchTerm.trim().toLowerCase();
+    const q = deferredSearchTerm.trim().toLowerCase();
     return users
       .filter((user) => {
         const searchStr = `${user.name || ''} ${user.email || ''} ${user.phone || ''} ${user.university || ''}`.toLowerCase();
@@ -207,12 +210,27 @@ export default function AdminUserDirectory({ users, updateUser, currentUser, onM
         const matchesRole = roleFilter === 'all' || user.role === roleFilter;
 
         let matchesVerification = true;
-        if (verificationFilter === 'verified') {
-          matchesVerification = !!user.isVerified;
-        } else if (verificationFilter === 'unverified') {
-          matchesVerification = !user.isVerified;
-        } else if (verificationFilter === 'pending') {
-          matchesVerification = user.nidStatus === 'pending' || user.academicStatus === 'pending';
+        if (verificationFilter !== 'all') {
+          if (user.role === 'tutor') {
+            const verif = getTutorVerificationStatus(user);
+            if (verificationFilter === 'verified') {
+              matchesVerification = verif.overall === 'approved';
+            } else if (verificationFilter === 'unverified') {
+              matchesVerification = verif.overall !== 'approved';
+            } else if (verificationFilter === 'pending') {
+              matchesVerification =
+                verif.overall === 'pending_review' ||
+                verif.overall === 'changes_required' ||
+                user.nidStatus === 'pending' ||
+                user.academicStatus === 'pending';
+            }
+          } else {
+            if (verificationFilter === 'verified') matchesVerification = !!user.isVerified;
+            else if (verificationFilter === 'unverified') matchesVerification = !user.isVerified;
+            else if (verificationFilter === 'pending') {
+              matchesVerification = user.nidStatus === 'pending' || user.academicStatus === 'pending';
+            }
+          }
         }
 
         let matchesStatus = true;
@@ -246,13 +264,13 @@ export default function AdminUserDirectory({ users, updateUser, currentUser, onM
         }
         return (a.name || '').localeCompare(b.name || '');
       });
-  }, [users, searchTerm, roleFilter, verificationFilter, statusFilter, genderFilter, sortOrder]);
+  }, [users, deferredSearchTerm, roleFilter, verificationFilter, statusFilter, genderFilter, sortOrder]);
 
   // Reset to page 1 when filters/search/sort change
   useEffect(() => {
     setCurrentPage(1);
     setOpenActionMenuId(null);
-  }, [searchTerm, roleFilter, verificationFilter, statusFilter, genderFilter, sortOrder]);
+  }, [deferredSearchTerm, roleFilter, verificationFilter, statusFilter, genderFilter, sortOrder]);
 
   const totalPages = Math.max(1, Math.ceil(filteredUsers.length / PAGE_SIZE));
   const safePage = Math.min(currentPage, totalPages);
@@ -1837,55 +1855,39 @@ export default function AdminUserDirectory({ users, updateUser, currentUser, onM
                         (inspectingUser.documents && inspectingUser.documents.length > 0)) && (
                         <div className="space-y-3">
                           <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider border-b border-slate-100 dark:border-slate-800 pb-1">
-                            Verification Documents
+                            Verification Documents (Admin-Only Encrypted Preview)
                           </p>
                           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                             {inspectingUser.nidFrontImg && (
                               <div className="border border-slate-200 dark:border-slate-800 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900 space-y-1.5">
                                 <span className="text-[11px] font-bold text-slate-500 block">NID Front</span>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setPreviewDocUrl({ url: inspectingUser.nidFrontImg!, label: 'NID Front' })
-                                  }
-                                  className="w-full h-32 rounded-lg overflow-hidden border border-slate-200 dark:border-slate-800 relative group cursor-zoom-in block"
-                                >
-                                  <img
-                                    src={inspectingUser.nidFrontImg}
-                                    alt="NID Front"
-                                    loading="lazy"
-                                    decoding="async"
-                                    className="w-full h-full object-cover"
-                                  />
-                                  <span className="absolute inset-0 bg-slate-950/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white text-xs font-bold gap-1.5">
-                                    <ZoomIn className="w-4 h-4" />
-                                    Inspect
-                                  </span>
-                                </button>
+                                <VerificationDocThumbnail
+                                  doc={{
+                                    tutorId: inspectingUser.id,
+                                    docKind: 'nid-front',
+                                    sourceHint: inspectingUser.nidFrontImg,
+                                    label: `${inspectingUser.name || 'Tutor'} — NID Front`,
+                                  }}
+                                  onInspect={(doc) => setPreviewDoc(doc)}
+                                  className="h-32"
+                                  inspectLabel="Inspect"
+                                />
                               </div>
                             )}
                             {inspectingUser.nidBackImg && (
                               <div className="border border-slate-200 dark:border-slate-800 p-2.5 rounded-xl bg-slate-50 dark:bg-slate-900 space-y-1.5">
                                 <span className="text-[11px] font-bold text-slate-500 block">NID Back</span>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setPreviewDocUrl({ url: inspectingUser.nidBackImg!, label: 'NID Back' })
-                                  }
-                                  className="w-full h-32 rounded-lg overflow-hidden border border-slate-200 dark:border-slate-800 relative group cursor-zoom-in block"
-                                >
-                                  <img
-                                    src={inspectingUser.nidBackImg}
-                                    alt="NID Back"
-                                    loading="lazy"
-                                    decoding="async"
-                                    className="w-full h-full object-cover"
-                                  />
-                                  <span className="absolute inset-0 bg-slate-950/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white text-xs font-bold gap-1.5">
-                                    <ZoomIn className="w-4 h-4" />
-                                    Inspect
-                                  </span>
-                                </button>
+                                <VerificationDocThumbnail
+                                  doc={{
+                                    tutorId: inspectingUser.id,
+                                    docKind: 'nid-back',
+                                    sourceHint: inspectingUser.nidBackImg,
+                                    label: `${inspectingUser.name || 'Tutor'} — NID Back`,
+                                  }}
+                                  onInspect={(doc) => setPreviewDoc(doc)}
+                                  className="h-32"
+                                  inspectLabel="Inspect"
+                                />
                               </div>
                             )}
                             {inspectingUser.documents && inspectingUser.documents.length > 0 && (
@@ -1895,26 +1897,20 @@ export default function AdminUserDirectory({ users, updateUser, currentUser, onM
                                 </span>
                                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                                   {inspectingUser.documents.map((docUrl, dIdx) => (
-                                    <button
-                                      key={dIdx}
-                                      type="button"
-                                      onClick={() =>
-                                        setPreviewDocUrl({ url: docUrl, label: `Document ${dIdx + 1}` })
-                                      }
-                                      className="h-24 rounded-lg overflow-hidden border border-slate-200 dark:border-slate-800 relative group cursor-zoom-in hover:border-[#0D5BFF] transition-colors block w-full"
-                                    >
-                                      <img
-                                        src={docUrl}
-                                        alt={`Document ${dIdx + 1}`}
-                                        loading="lazy"
-                                        decoding="async"
-                                        className="w-full h-full object-cover"
-                                      />
-                                      <span className="absolute inset-0 bg-slate-950/50 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white text-[11px] font-bold gap-1">
-                                        <ZoomIn className="w-3.5 h-3.5" />
-                                        View
-                                      </span>
-                                    </button>
+                                    <VerificationDocThumbnail
+                                      key={`${inspectingUser.id}-doc-${dIdx}`}
+                                      doc={{
+                                        tutorId: inspectingUser.id,
+                                        docKind: 'academic',
+                                        index: dIdx,
+                                        sourceHint: docUrl,
+                                        label: `${inspectingUser.name || 'Tutor'} — Document ${dIdx + 1}`,
+                                      }}
+                                      onInspect={(doc) => setPreviewDoc(doc)}
+                                      className="h-24"
+                                      compact
+                                      inspectLabel="View"
+                                    />
                                   ))}
                                 </div>
                               </div>
@@ -1984,53 +1980,11 @@ export default function AdminUserDirectory({ users, updateUser, currentUser, onM
         )}
       </ModalPortal>
 
-      {/* Inline High-Resolution Document Lightbox */}
-      <ModalPortal
-        isOpen={Boolean(previewDocUrl)}
-        onClose={() => setPreviewDocUrl(null)}
-        level="top"
-        labelledBy="admin-doc-preview-title"
-        overlayClassName="bg-slate-950/90 backdrop-blur-md p-3 sm:p-6"
-      >
-        {previewDocUrl && (
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-[min(900px,calc(100vw-24px))] max-h-[calc(100dvh-24px)] flex flex-col gap-3 my-auto"
-          >
-            <div className="flex items-center justify-between gap-3 text-white">
-              <span id="admin-doc-preview-title" className="text-xs font-bold uppercase tracking-wider text-slate-200">
-                {previewDocUrl.label}
-              </span>
-              <div className="flex items-center gap-2">
-                <a
-                  href={previewDocUrl.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="min-h-[40px] px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors"
-                >
-                  <ExternalLink className="w-3.5 h-3.5" />
-                  <span>Open Original</span>
-                </a>
-                <button
-                  type="button"
-                  onClick={() => setPreviewDocUrl(null)}
-                  className="min-h-[40px] px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-                >
-                  <X className="w-4 h-4" />
-                  <span>Close</span>
-                </button>
-              </div>
-            </div>
-            <div className="flex-1 min-h-0 rounded-2xl border border-white/10 bg-[#0B132B]/70 p-3 flex items-center justify-center overflow-auto">
-              <img
-                src={previewDocUrl.url}
-                alt={previewDocUrl.label}
-                className="max-w-full max-h-[75dvh] object-contain rounded-xl select-none shadow-2xl"
-              />
-            </div>
-          </div>
-        )}
-      </ModalPortal>
+      {/* Inline High-Resolution Document & PDF Lightbox */}
+      <SecureDocumentLightbox
+        doc={previewDoc}
+        onClose={() => setPreviewDoc(null)}
+      />
 
       {/* Email Modal */}
       {emailModalUser && (

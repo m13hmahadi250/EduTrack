@@ -31,14 +31,24 @@ import {
   MapPin,
   Compass,
   Gift,
+  ChevronLeft,
+  ChevronRight,
+  AlertTriangle,
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
-import React, { useState, useEffect, useMemo, Suspense } from "react";
+import React, { useState, useEffect, useMemo, useDeferredValue, Suspense } from "react";
+import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
 import { formatJoinDate } from "../../components/admin/AdminUserDirectory";
 import UserAvatar from "../../components/UserAvatar";
 import ModalPortal from "../../components/ModalPortal";
 import { lazyWithRetry } from "../../utils/lazyWithRetry";
+import { useBackHandler } from "../../utils/mobileWebView";
+import {
+  SecureDocumentLightbox,
+  VerificationDocDescriptor,
+  VerificationDocThumbnail,
+} from "../../components/admin/SecureVerificationDocument";
 
 const AdminAnalytics = lazyWithRetry(() => import("../../components/admin/AdminAnalytics"), "AdminAnalytics");
 const AdminUserDirectory = lazyWithRetry(() => import("../../components/admin/AdminUserDirectory"), "AdminUserDirectory");
@@ -104,7 +114,28 @@ export default function AdminDashboard() {
     type: "nid" | "academic" | null;
   }>({ type: null });
   const [activeDocTab, setActiveDocTab] = useState<"nid" | "academic">("nid");
-  const [zoomImage, setZoomImage] = useState<string | null>(null);
+  const [zoomDoc, setZoomDoc] = useState<VerificationDocDescriptor | null>(null);
+  const [bulkConfirm, setBulkConfirm] = useState<{ status: "approved" | "rejected"; count: number } | null>(null);
+  const [adminToast, setAdminToast] = useState<{ message: string; type: "success" | "error" } | null>(null);
+
+  const showAdminToast = (message: string, type: "success" | "error" = "success") => {
+    setAdminToast({ message, type });
+    setTimeout(() => {
+      setAdminToast((prev) => (prev?.message === message ? null : prev));
+    }, 4000);
+  };
+
+  // Keep selectedTutor synced with real-time Firestore user & private document hydration
+  useEffect(() => {
+    if (!selectedTutor) return;
+    const fresh = users.find((u) => u.id === selectedTutor.id);
+    if (fresh && fresh !== selectedTutor) {
+      setSelectedTutor(fresh);
+    }
+  }, [users, selectedTutor]);
+
+  useBackHandler(Boolean(bulkConfirm), () => setBulkConfirm(null), "admin-bulk-verify-confirm");
+  useBackHandler(Boolean(selectedTutor) && !zoomDoc && !bulkConfirm, () => setSelectedTutor(null), "admin-verify-tutor-modal");
 
   const [downloadAttempts, setDownloadAttempts] = useState<any[]>([]);
   const [downloadsLoading, setDownloadsLoading] = useState(false);
@@ -117,10 +148,10 @@ export default function AdminDashboard() {
     const loadAttempts = async () => {
       setDownloadsLoading(true);
       try {
-        const { collection, query, orderBy, onSnapshot } = await import("firebase/firestore");
+        const { collection, query, orderBy, limit, onSnapshot } = await import("firebase/firestore");
         const { db } = await import("../../lib/firebase");
         
-        const q = query(collection(db, "download_attempts"), orderBy("timestamp", "desc"));
+        const q = query(collection(db, "download_attempts"), orderBy("timestamp", "desc"), limit(200));
         unsubscribe = onSnapshot(q, (snapshot) => {
           const list: any[] = [];
           snapshot.forEach((doc) => {
@@ -146,7 +177,9 @@ export default function AdminDashboard() {
   const [bulkLoading, setBulkLoading] = useState(false);
   const [verificationSortOrder, setVerificationSortOrder] = useState<'newest' | 'oldest' | 'name' | 'pending'>('newest');
   const [verificationSearch, setVerificationSearch] = useState('');
+  const deferredVerificationSearch = useDeferredValue(verificationSearch);
   const [verificationStatusFilter, setVerificationStatusFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('all');
+  const [verificationPage, setVerificationPage] = useState(1);
 
   const toggleSelectTutor = (tutorId: string) => {
     setSelectedTutorIds((prev) =>
@@ -165,20 +198,19 @@ export default function AdminDashboard() {
     }
   };
 
-  const handleBulkAction = async (status: "approved" | "rejected") => {
+  const handleBulkAction = (status: "approved" | "rejected") => {
     if (selectedTutorIds.length === 0) return;
-    const confirmAction = window.confirm(
-      `Are you sure you want to bulk ${status === "approved" ? "approve" : "reject"} the ${selectedTutorIds.length} selected experts?`
-    );
-    if (!confirmAction) return;
+    setBulkConfirm({ status, count: selectedTutorIds.length });
+  };
 
+  const executeBulkAction = async () => {
+    if (!bulkConfirm || selectedTutorIds.length === 0) return;
+    const { status } = bulkConfirm;
+    setBulkConfirm(null);
     setBulkLoading(true);
     try {
       await Promise.all(
-        selectedTutorIds.map(async (tutorId) => {
-          await verifyTutor(tutorId, "nid", status);
-          await verifyTutor(tutorId, "academic", status);
-        })
+        selectedTutorIds.map((tutorId) => verifyTutor(tutorId, "both", status))
       );
 
       if (selectedTutor && selectedTutorIds.includes(selectedTutor.id)) {
@@ -193,11 +225,12 @@ export default function AdminDashboard() {
         });
       }
 
+      const count = selectedTutorIds.length;
       setSelectedTutorIds([]);
-      alert(`Bulk ${status} operation completed successfully.`);
+      showAdminToast(`Bulk ${status} completed for ${count} tutor${count === 1 ? "" : "s"}.`, "success");
     } catch (err) {
       console.error(err);
-      alert("Failed to complete bulk operation.");
+      showAdminToast("Failed to complete bulk verification action.", "error");
     } finally {
       setBulkLoading(false);
     }
@@ -228,8 +261,13 @@ export default function AdminDashboard() {
           setApprovedAnim({ type: null });
         }, 2200);
       }
+      showAdminToast(
+        `${type === "nid" ? "NID" : "Academic ID"} ${status === "approved" ? "approved" : "rejected"}.`,
+        "success"
+      );
     } catch (err) {
       console.error(err);
+      showAdminToast("Failed to save verification status.", "error");
     }
   };
 
@@ -279,9 +317,10 @@ export default function AdminDashboard() {
         });
       }
 
-      alert(`Prompt sent to ${tutor.name}`);
+      showAdminToast(`Bio reminder sent to ${tutor.name || "tutor"}.`, "success");
     } catch (error) {
       console.error("Failed to send prompt:", error);
+      showAdminToast("Failed to send bio reminder.", "error");
     }
   };
 
@@ -298,8 +337,8 @@ export default function AdminDashboard() {
   }, [users]);
 
   const filteredTutors = useMemo(() => {
+    const query = deferredVerificationSearch.toLowerCase().trim();
     return tutors.filter((tutor) => {
-      const query = verificationSearch.toLowerCase().trim();
       const matchesSearch = !query ||
         (tutor.name || '').toLowerCase().includes(query) ||
         (tutor.email || '').toLowerCase().includes(query) ||
@@ -350,7 +389,45 @@ export default function AdminDashboard() {
       }
       return (a.name || '').localeCompare(b.name || '');
     });
-  }, [tutors, verificationSearch, verificationStatusFilter, verificationSortOrder]);
+  }, [tutors, deferredVerificationSearch, verificationStatusFilter, verificationSortOrder]);
+
+  const VERIFICATION_PAGE_SIZE = 15;
+  useEffect(() => {
+    setVerificationPage(1);
+  }, [deferredVerificationSearch, verificationStatusFilter, verificationSortOrder]);
+
+  const totalVerificationPages = Math.max(1, Math.ceil(filteredTutors.length / VERIFICATION_PAGE_SIZE));
+  const safeVerificationPage = Math.min(verificationPage, totalVerificationPages);
+  const paginatedVerificationTutors = useMemo(() => {
+    const start = (safeVerificationPage - 1) * VERIFICATION_PAGE_SIZE;
+    return filteredTutors.slice(start, start + VERIFICATION_PAGE_SIZE);
+  }, [filteredTutors, safeVerificationPage]);
+
+  const adminMessageStatsMap = useMemo(() => {
+    const map = new Map<string, { unreadCount: number; latestTime: number; hasMessages: boolean }>();
+    if (!currentUser?.id) return map;
+    const myId = currentUser.id;
+    for (const m of messages) {
+      if (!m.participants?.includes(myId)) continue;
+      const otherId = m.senderId === myId ? m.receiverId : m.receiverId === myId ? m.senderId : null;
+      if (!otherId) continue;
+      let entry = map.get(otherId);
+      if (!entry) {
+        entry = { unreadCount: 0, latestTime: 0, hasMessages: true };
+        map.set(otherId, entry);
+      }
+      if (m.senderId === otherId && m.receiverId === myId && !m.isRead) {
+        entry.unreadCount += 1;
+      }
+      if (m.timestamp) {
+        const t = new Date(m.timestamp).getTime();
+        if (!isNaN(t) && t > entry.latestTime) {
+          entry.latestTime = t;
+        }
+      }
+    }
+    return map;
+  }, [messages, currentUser?.id]);
 
   const pendingPayments = useMemo(() => {
     const paymentMap = new Map();
@@ -664,47 +741,19 @@ export default function AdminDashboard() {
 
               <div className="flex-1 overflow-y-auto space-y-2 pr-1 custom-scrollbar hide-scrollbar">
                 {(() => {
+                  const searchQ = messagesSearch.trim().toLowerCase();
                   const adminContacts = users.filter(u => {
                     if (u.id === currentUser.id) return false;
-                    
-                    // If searching, search in email, name, role, university
-                    if (messagesSearch.trim()) {
-                      const s = messagesSearch.toLowerCase();
-                      return u.name.toLowerCase().includes(s) || 
-                             u.role.toLowerCase().includes(s) || 
-                             u.email.toLowerCase().includes(s) ||
-                             (u.university && u.university.toLowerCase().includes(s));
+                    if (searchQ) {
+                      return (u.name || '').toLowerCase().includes(searchQ) ||
+                             (u.role || '').toLowerCase().includes(searchQ) ||
+                             (u.email || '').toLowerCase().includes(searchQ) ||
+                             (u.university && u.university.toLowerCase().includes(searchQ));
                     }
-                    
-                    // Otherwise, only show users we have conversation history with
-                    const hasMessages = messages.some(m => 
-                      m.participants.includes(currentUser.id) && m.participants.includes(u.id)
-                    );
-                    return hasMessages;
+                    return Boolean(adminMessageStatsMap.get(u.id)?.hasMessages);
                   }).sort((a, b) => {
-                    const aMsgs = messages.filter(m => 
-                      (m.senderId === currentUser.id && m.receiverId === a.id) || 
-                      (m.senderId === a.id && m.receiverId === currentUser.id)
-                    );
-                    const bMsgs = messages.filter(m => 
-                      (m.senderId === currentUser.id && m.receiverId === b.id) || 
-                      (m.senderId === b.id && m.receiverId === currentUser.id)
-                    );
-                    const getLatestTime = (msgs: typeof messages) => {
-                      if (msgs.length === 0) return 0;
-                      let maxTime = 0;
-                      for (const m of msgs) {
-                        if (m.timestamp) {
-                          const time = new Date(m.timestamp).getTime();
-                          if (!isNaN(time) && time > maxTime) {
-                            maxTime = time;
-                          }
-                        }
-                      }
-                      return maxTime;
-                    };
-                    const aLatest = getLatestTime(aMsgs);
-                    const bLatest = getLatestTime(bMsgs);
+                    const aLatest = adminMessageStatsMap.get(a.id)?.latestTime || 0;
+                    const bLatest = adminMessageStatsMap.get(b.id)?.latestTime || 0;
                     return bLatest - aLatest;
                   });
 
@@ -720,12 +769,7 @@ export default function AdminDashboard() {
                   }
 
                   return adminContacts.map((contact) => {
-                    const unreadCount = messages.filter(
-                      (m) =>
-                        m.senderId === contact.id &&
-                        m.receiverId === currentUser.id &&
-                        !m.isRead,
-                    ).length;
+                    const unreadCount = adminMessageStatsMap.get(contact.id)?.unreadCount || 0;
                     const isContactOnline = contact.role === 'admin' || contact.isTrackingOn || contact.isOnline || (contact.id.charCodeAt(0) % 2 === 0);
 
                     return (
@@ -1035,7 +1079,7 @@ export default function AdminDashboard() {
             )}
 
             <div className="grid lg:grid-cols-1 gap-6">
-              {filteredTutors.map((tutor) => {
+              {paginatedVerificationTutors.map((tutor) => {
                 const joinInfo = formatJoinDate(tutor.createdAt);
                 return (
                 <div
@@ -1183,6 +1227,41 @@ export default function AdminDashboard() {
                   <p className="text-[10px] font-bold text-slate-600 dark:text-slate-300 mt-1">
                     Try adjusting your search query or status filter.
                   </p>
+                </div>
+              )}
+
+              {filteredTutors.length > VERIFICATION_PAGE_SIZE && (
+                <div className="bg-white dark:bg-[#111A2E] rounded-2xl p-4 border border-slate-200/80 dark:border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-3 shadow-sm">
+                  <p className="text-xs font-bold text-slate-600 dark:text-slate-300">
+                    Showing{" "}
+                    <span className="text-[#0B132B] dark:text-white font-black">
+                      {(safeVerificationPage - 1) * VERIFICATION_PAGE_SIZE + 1}–{Math.min(safeVerificationPage * VERIFICATION_PAGE_SIZE, filteredTutors.length)}
+                    </span>{" "}
+                    of <span className="text-[#0B132B] dark:text-white font-black">{filteredTutors.length}</span> experts
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={safeVerificationPage <= 1}
+                      onClick={() => setVerificationPage((p) => Math.max(1, p - 1))}
+                      className="min-h-[40px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed inline-flex items-center gap-1"
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                      <span>Previous</span>
+                    </button>
+                    <span className="text-xs font-mono font-black text-slate-700 dark:text-slate-200 px-2">
+                      Page {safeVerificationPage} / {totalVerificationPages}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={safeVerificationPage >= totalVerificationPages}
+                      onClick={() => setVerificationPage((p) => Math.min(totalVerificationPages, p + 1))}
+                      className="min-h-[40px] px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed inline-flex items-center gap-1"
+                    >
+                      <span>Next</span>
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
@@ -2294,24 +2373,17 @@ export default function AdminDashboard() {
                               <p className="text-[9px] font-black text-slate-700 dark:text-slate-300 uppercase tracking-widest ml-2">
                                 NID Front Image
                               </p>
-                              <div 
-                                onClick={() => setZoomImage(selectedTutor.nidFrontImg!)}
-                                className="rounded-2xl overflow-hidden border border-slate-150 bg-slate-50 relative group cursor-pointer shadow-sm hover:shadow-md transition-all duration-300"
-                              >
-                                <img
-                                  src={selectedTutor.nidFrontImg}
-                                  alt="NID Front"
-                                  className="w-full object-contain max-h-64 mx-auto"
-                                  referrerPolicy="no-referrer"
-                                />
-                                <div className="absolute inset-0 bg-[#0B132B]/60 opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex flex-col justify-center items-center text-white text-center p-4">
-                                  <div className="w-10 h-10 bg-white/20 rounded-full flex items-center justify-center mb-2">
-                                    <Search className="w-5 h-5 text-white" />
-                                  </div>
-                                  <span className="text-[9px] font-black uppercase tracking-wider">Inspect Front NID</span>
-                                  <span className="text-[7px] text-slate-300 uppercase tracking-widest mt-1">High-resolution magnifier</span>
-                                </div>
-                              </div>
+                              <VerificationDocThumbnail
+                                doc={{
+                                  tutorId: selectedTutor.id,
+                                  docKind: "nid-front",
+                                  sourceHint: selectedTutor.nidFrontImg,
+                                  label: `${selectedTutor.name || "Tutor"} — NID Front`,
+                                }}
+                                onInspect={(doc) => setZoomDoc(doc)}
+                                className="h-60"
+                                inspectLabel="Inspect Front NID"
+                              />
                             </div>
                           )}
 
@@ -2320,24 +2392,17 @@ export default function AdminDashboard() {
                               <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest ml-2">
                                 NID Back Image
                               </p>
-                              <div 
-                                onClick={() => setZoomImage(selectedTutor.nidBackImg!)}
-                                className="rounded-2xl overflow-hidden border border-slate-150 bg-slate-50 relative group cursor-pointer shadow-sm hover:shadow-md transition-all duration-300"
-                              >
-                                <img
-                                  src={selectedTutor.nidBackImg}
-                                  alt="NID Back"
-                                  className="w-full object-contain max-h-64 mx-auto"
-                                  referrerPolicy="no-referrer"
-                                />
-                                <div className="absolute inset-0 bg-[#0B132B]/60 opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex flex-col justify-center items-center text-white text-center p-4">
-                                  <div className="w-10 h-10 bg-white/20 rounded-full flex items-center justify-center mb-2">
-                                    <Search className="w-5 h-5 text-white" />
-                                  </div>
-                                  <span className="text-[9px] font-black uppercase tracking-wider">Inspect Back NID</span>
-                                  <span className="text-[7px] text-slate-300 uppercase tracking-widest mt-1">High-resolution magnifier</span>
-                                </div>
-                              </div>
+                              <VerificationDocThumbnail
+                                doc={{
+                                  tutorId: selectedTutor.id,
+                                  docKind: "nid-back",
+                                  sourceHint: selectedTutor.nidBackImg,
+                                  label: `${selectedTutor.name || "Tutor"} — NID Back`,
+                                }}
+                                onInspect={(doc) => setZoomDoc(doc)}
+                                className="h-60"
+                                inspectLabel="Inspect Back NID"
+                              />
                             </div>
                           )}
                         </div>
@@ -2370,45 +2435,22 @@ export default function AdminDashboard() {
                       {selectedTutor.documents && selectedTutor.documents.length > 0 ? (
                         <div className="grid gap-4">
                           {selectedTutor.documents.map((docUrl, idx) => (
-                            <div
-                              key={idx}
-                              className="rounded-2xl overflow-hidden border border-slate-200 bg-slate-50 relative group shadow-sm"
-                            >
-                              {docUrl.toLowerCase().endsWith(".pdf") ? (
-                                <div className="p-8 flex flex-col items-center justify-center text-center">
-                                  <FileText className="w-12 h-12 text-[#0D5BFF] mb-4" />
-                                  <p className="text-[10px] font-black text-[#0B132B] uppercase">
-                                    Academic Certificate {idx + 1}
-                                  </p>
-                                  <a
-                                    href={docUrl}
-                                    target="_blank"
-                                    rel="noreferrer"
-                                    className="mt-4 px-5 py-2 bg-[#0D5BFF] hover:bg-blue-600 text-white text-[8px] font-black uppercase rounded-lg shadow-sm transition-all"
-                                  >
-                                    Open PDF
-                                  </a>
-                                </div>
-                              ) : (
-                                <div 
-                                  onClick={() => setZoomImage(docUrl)}
-                                  className="relative cursor-pointer group"
-                                >
-                                  <img
-                                    src={docUrl}
-                                    alt={`Document ${idx + 1}`}
-                                    className="w-full object-contain max-h-96 mx-auto"
-                                    referrerPolicy="no-referrer"
-                                  />
-                                  <div className="absolute inset-0 bg-[#0B132B]/60 opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex flex-col justify-center items-center text-white text-center p-4">
-                                    <div className="w-10 h-10 bg-white/20 rounded-full flex items-center justify-center mb-2">
-                                      <Search className="w-5 h-5 text-white" />
-                                    </div>
-                                    <span className="text-[9px] font-black uppercase tracking-wider">Inspect Document</span>
-                                    <span className="text-[7px] text-slate-300 uppercase tracking-widest mt-1">High-resolution magnifier</span>
-                                  </div>
-                                </div>
-                              )}
+                            <div key={`${selectedTutor.id}-acad-${idx}`} className="space-y-1.5">
+                              <p className="text-[9px] font-black text-slate-600 dark:text-slate-300 uppercase tracking-widest ml-2">
+                                Academic Document {idx + 1}
+                              </p>
+                              <VerificationDocThumbnail
+                                doc={{
+                                  tutorId: selectedTutor.id,
+                                  docKind: "academic",
+                                  index: idx,
+                                  sourceHint: docUrl,
+                                  label: `${selectedTutor.name || "Tutor"} — Academic Document ${idx + 1}`,
+                                }}
+                                onInspect={(doc) => setZoomDoc(doc)}
+                                className="h-64"
+                                inspectLabel="Inspect Document / PDF"
+                              />
                             </div>
                           ))}
                         </div>
@@ -2441,47 +2483,70 @@ export default function AdminDashboard() {
         )}
       </ModalPortal>
 
-      {/* Lightbox High Definition Zoom Overlay */}
+      {/* Lightbox High Definition Document & PDF Viewer */}
+      <SecureDocumentLightbox
+        doc={zoomDoc}
+        onClose={() => setZoomDoc(null)}
+      />
+
+      {/* Bulk Verification Confirmation Modal */}
       <ModalPortal
-        isOpen={Boolean(zoomImage)}
-        onClose={() => setZoomImage(null)}
-        level="top"
-        ariaLabel="High definition document magnifier"
-        overlayClassName="bg-black/95 backdrop-blur-md p-3 sm:p-6"
+        isOpen={Boolean(bulkConfirm)}
+        onClose={() => setBulkConfirm(null)}
+        level="elevated"
+        labelledBy="admin-bulk-verify-title"
+        overlayClassName="bg-slate-950/70 backdrop-blur-sm p-3 sm:p-4"
       >
-        {zoomImage && (
-          <motion.div
-            initial={{ opacity: 0, scale: 0.95 }}
-            animate={{ opacity: 1, scale: 1 }}
+        {bulkConfirm && (
+          <div
             onClick={(e) => e.stopPropagation()}
-            className="relative w-[min(960px,calc(100vw-24px))] max-h-[90dvh] flex flex-col my-auto"
+            className="bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-800 rounded-3xl shadow-2xl p-6 w-[min(420px,calc(100vw-24px))] space-y-5 my-auto"
           >
-            <div className="flex justify-between items-center mb-4 text-white">
-              <span className="text-[10px] font-black uppercase tracking-widest text-slate-300">
-                Secure Document Magnifier (High Definition)
-              </span>
+            <div className="space-y-2">
+              <h3 id="admin-bulk-verify-title" className="text-base font-black text-slate-900 dark:text-white flex items-center gap-2">
+                <AlertTriangle className={`w-5 h-5 shrink-0 ${bulkConfirm.status === "approved" ? "text-emerald-500" : "text-rose-500"}`} />
+                <span>
+                  {bulkConfirm.status === "approved" ? "Bulk Approve Tutors?" : "Bulk Reject Tutors?"}
+                </span>
+              </h3>
+              <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                Are you sure you want to {bulkConfirm.status === "approved" ? "approve" : "reject"} verification credentials for{" "}
+                <strong className="text-slate-900 dark:text-white">{bulkConfirm.count} selected tutor{bulkConfirm.count === 1 ? "" : "s"}</strong>?
+                Each tutor will be notified immediately.
+              </p>
+            </div>
+            <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-end gap-2.5">
               <button
                 type="button"
-                onClick={() => setZoomImage(null)}
-                className="min-h-[40px] px-4 py-2 bg-white/10 hover:bg-rose-500 text-white rounded-xl text-[9px] font-black uppercase transition-all cursor-pointer"
+                onClick={() => setBulkConfirm(null)}
+                className="min-h-[44px] px-4 py-2 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-bold hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
               >
-                Close Zoom
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={executeBulkAction}
+                className={`min-h-[44px] px-5 py-2 text-white rounded-xl text-xs font-bold cursor-pointer ${
+                  bulkConfirm.status === "approved"
+                    ? "bg-emerald-600 hover:bg-emerald-700"
+                    : "bg-rose-600 hover:bg-rose-700"
+                }`}
+              >
+                {bulkConfirm.status === "approved" ? "Confirm Approve" : "Confirm Reject"}
               </button>
             </div>
-            <div className="flex-1 min-h-0 overflow-hidden rounded-2xl border border-white/10 bg-[#0B132B]/50 flex items-center justify-center p-4">
-              <img
-                src={zoomImage}
-                alt="High Definition Magnification"
-                className="max-w-full max-h-[75dvh] object-contain rounded-xl select-none shadow-2xl"
-                referrerPolicy="no-referrer"
-              />
-            </div>
-            <div className="mt-4 flex justify-center text-[9px] font-black tracking-widest text-[#0D5BFF] uppercase italic">
-              Verified cryptographic ledger node security
-            </div>
-          </motion.div>
+          </div>
         )}
       </ModalPortal>
+
+      {/* Portaled Non-Blocking Admin Toast */}
+      {adminToast && typeof document !== "undefined" && createPortal(
+        <div className="fixed bottom-6 right-6 z-[1300] px-4 py-3 rounded-2xl shadow-xl flex items-center gap-2.5 border text-xs font-bold bg-white dark:bg-[#111A2E] border-slate-200 dark:border-slate-800 max-w-[calc(100vw-32px)]">
+          <div className={`w-2.5 h-2.5 rounded-full shrink-0 ${adminToast.type === "success" ? "bg-emerald-500" : "bg-rose-500"}`} />
+          <span className="text-slate-800 dark:text-slate-200 break-words">{adminToast.message}</span>
+        </div>,
+        document.body
+      )}
 
       <div className="bg-slate-50 dark:bg-[#0D1526] rounded-2xl sm:rounded-3xl p-4 sm:p-6 border border-slate-200/80 dark:border-slate-800">
         <div className="flex flex-wrap items-center justify-between gap-3 mb-5">

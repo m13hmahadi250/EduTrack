@@ -373,7 +373,7 @@ async function runTests() {
       assert.equal(rules.includes("allow read, write: if false;"), true);
       assert.equal(rules.includes("incoming().role != 'admin' || isSuperAdmin()"), true);
       assert.equal(rules.includes("incoming().studentId == request.auth.uid"), true);
-      assert.equal(rules.includes("affectedKeys().hasOnly(['applications', 'status'])"), true);
+      assert.equal(rules.includes("affectedKeys().hasOnly(['applications'])"), true);
     });
 
     // -------------------------------------------------------------------------
@@ -2492,9 +2492,9 @@ async function runTests() {
             );
           }
 
-          // Verify TutorDashboard filteredStudents safely uses optional chaining on currentUser?.isVerified
+          // Verify TutorDashboard filteredStudents safely gates on evaluateRoleMarketplaceAccess without null dereference on currentUser
           const tutorDashSrc = fs.readFileSync(path.resolve("src/pages/dashboard/TutorDashboard.tsx"), "utf-8");
-          assert.equal(tutorDashSrc.includes("if (!currentUser?.isVerified) return [];"), true);
+          assert.equal(tutorDashSrc.includes("if (!tutorMarketplaceAccess.allowed) return [];"), true);
           assert.equal(tutorDashSrc.includes("if (!currentUser.isVerified) return [];"), false);
         });
 
@@ -3762,7 +3762,8 @@ async function runTests() {
           assert.equal(directorySrc.includes("lg:col-span-4"), true);
           assert.equal(directorySrc.includes("lg:col-span-8"), true);
           assert.equal(directorySrc.includes("flex-1 min-h-0 overflow-y-auto overflow-x-hidden overscroll-contain"), true);
-          assert.equal(directorySrc.includes("previewDocUrl"), true);
+          assert.equal(directorySrc.includes("previewDoc"), true);
+          assert.equal(directorySrc.includes("SecureDocumentLightbox"), true);
           assert.equal(directorySrc.includes("window.open("), false);
           assert.equal(directorySrc.includes("overflow-x-auto"), false);
         });
@@ -5158,6 +5159,338 @@ async function runTests() {
             assert.equal(sentEmails.length, 1);
           } finally {
             await new Promise<void>((resolve) => verifySrv.server.close(() => resolve()));
+          }
+        });
+
+        await test("GET /api/media/verification-doc enforces strict Admin/owner authorization, detects image/PDF magic bytes, and blocks spoofing", async () => {
+          const usersDb: Record<string, { role: string; isBlocked?: boolean }> = {
+            admin_1: { role: "admin" },
+            super_admin_custom: { role: "student" },
+            blocked_admin: { role: "admin", isBlocked: true },
+            tut_owner: { role: "tutor" },
+            tut_other: { role: "tutor" },
+            stu_1: { role: "student" },
+          };
+          const docSources: Record<string, { key?: string; url?: string }> = {
+            "tut_owner:nid-front:0": { key: "nid/123-front.webp" },
+            "tut_owner:nid-back:0": { key: "nid/123-back.png" },
+            "tut_owner:academic:0": { key: "documents/456-student-id.pdf" },
+            "tut_owner:academic:1": { key: "documents/456-spoof.svg" },
+            "tut_owner:academic:2": { key: "documents/456-missing.webp" },
+          };
+          const r2Assets: Record<string, { buffer: Buffer; contentType: string }> = {
+            "nid/123-front.webp": {
+              buffer: Buffer.from("RIFF\x00\x00\x00\x00WEBP", "ascii"),
+              contentType: "image/webp",
+            },
+            "nid/123-back.png": {
+              buffer: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+              contentType: "image/png",
+            },
+            "documents/456-student-id.pdf": {
+              buffer: Buffer.from("%PDF-1.7\n1 0 obj\n<<>>\nendobj\n", "utf-8"),
+              contentType: "application/octet-stream",
+            },
+            "documents/456-spoof.svg": {
+              buffer: Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>", "utf-8"),
+              contentType: "image/svg+xml",
+            },
+          };
+
+          const docApp = createApp({
+            verifyIdToken: async (token: string) => {
+              const uid = token.replace("tok_", "");
+              return {
+                uid,
+                email: uid === "super_admin_custom" ? "edutrackbangladesh@gmail.com" : `${uid}@edutrack.test`,
+                emailVerified: true,
+              };
+            },
+            mediaStore: {
+              getUserRoleAndStatus: async (uid) => usersDb[uid] || null,
+              getTutorPhotoSource: async () => null,
+              getVerificationDocSource: async (tutorId, docKind, index) =>
+                docSources[`${tutorId}:${docKind}:${index}`] || null,
+              hasConfirmedSession: async () => true,
+            },
+            r2ObjectFetcher: async (keyOrUrl) => r2Assets[keyOrUrl] || null,
+            storageUploader: async ({ folder, fileName, mimetype, buffer }) => ({
+              publicUrl: `https://r2.example.com/${folder}/${fileName}`,
+              key: `${folder}/${fileName}`,
+            }),
+          });
+
+          const docSrv = await startTestServer(docApp);
+          try {
+            // 1. Unauthenticated request -> 401
+            const unauthRes = await fetch(`${docSrv.baseUrl}/api/media/verification-doc/tut_owner/nid-front`);
+            assert.equal(unauthRes.status, 401);
+
+            // 2. Student cannot access tutor NID even if confirmed session exists -> 403
+            const stuRes = await fetch(`${docSrv.baseUrl}/api/media/verification-doc/tut_owner/nid-front`, {
+              headers: { Authorization: "Bearer tok_stu_1" },
+            });
+            assert.equal(stuRes.status, 403);
+
+            // 3. Another tutor cannot access someone else's NID -> 403
+            const otherTutorRes = await fetch(`${docSrv.baseUrl}/api/media/verification-doc/tut_owner/nid-front`, {
+              headers: { Authorization: "Bearer tok_tut_other" },
+            });
+            assert.equal(otherTutorRes.status, 403);
+
+            // 4. Blocked admin is denied -> 403
+            const blockedAdminRes = await fetch(`${docSrv.baseUrl}/api/media/verification-doc/tut_owner/nid-front`, {
+              headers: { Authorization: "Bearer tok_blocked_admin" },
+            });
+            assert.equal(blockedAdminRes.status, 403);
+
+            // 5. Authorized admin gets image with strict no-store & nosniff headers -> 200
+            const adminFrontRes = await fetch(`${docSrv.baseUrl}/api/media/verification-doc/tut_owner/nid-front`, {
+              headers: { Authorization: "Bearer tok_admin_1" },
+            });
+            assert.equal(adminFrontRes.status, 200);
+            assert.equal(adminFrontRes.headers.get("content-type"), "image/webp");
+            assert.equal(adminFrontRes.headers.get("x-content-type-options"), "nosniff");
+            assert.equal(
+              adminFrontRes.headers.get("cache-control")?.includes("no-store"),
+              true
+            );
+
+            // 6. Super admin email gets PDF with %PDF- magic-byte content type -> 200 application/pdf
+            const superPdfRes = await fetch(`${docSrv.baseUrl}/api/media/verification-doc/tut_owner/academic?index=0`, {
+              headers: { Authorization: "Bearer tok_super_admin_custom" },
+            });
+            assert.equal(superPdfRes.status, 200);
+            assert.equal(superPdfRes.headers.get("content-type"), "application/pdf");
+
+            // 7. Owning tutor can inspect their own uploaded NID back -> 200
+            const ownerRes = await fetch(`${docSrv.baseUrl}/api/media/verification-doc/tut_owner/nid-back`, {
+              headers: { Authorization: "Bearer tok_tut_owner" },
+            });
+            assert.equal(ownerRes.status, 200);
+            assert.equal(ownerRes.headers.get("content-type"), "image/png");
+
+            // 8. Spoofed SVG/HTML file is rejected -> 403 DISALLOWED_MIME
+            const spoofRes = await fetch(`${docSrv.baseUrl}/api/media/verification-doc/tut_owner/academic?index=1`, {
+              headers: { Authorization: "Bearer tok_admin_1" },
+            });
+            assert.equal(spoofRes.status, 403);
+            const spoofJson = await spoofRes.json();
+            assert.equal(spoofJson.code, "DISALLOWED_MIME");
+
+            // 9. Missing asset in storage -> 404 R2_OBJECT_NOT_FOUND
+            const missingRes = await fetch(`${docSrv.baseUrl}/api/media/verification-doc/tut_owner/academic?index=2`, {
+              headers: { Authorization: "Bearer tok_admin_1" },
+            });
+            assert.equal(missingRes.status, 404);
+            const missingJson = await missingRes.json();
+            assert.equal(missingJson.code, "R2_OBJECT_NOT_FOUND");
+
+            // 10. POST /api/storage/upload accepts valid PDF bytes for documents folder & rejects spoofed text/html
+            const pdfForm = new FormData();
+            pdfForm.append("folder", "documents");
+            pdfForm.append(
+              "image",
+              new Blob(["%PDF-1.5\n%academic-card\n"], { type: "application/pdf" }),
+              "student_id.pdf"
+            );
+            const pdfUploadRes = await fetch(`${docSrv.baseUrl}/api/storage/upload`, {
+              method: "POST",
+              headers: { Authorization: "Bearer tok_tut_owner" },
+              body: pdfForm,
+            });
+            assert.equal(pdfUploadRes.status, 200);
+            const pdfUploadJson = await pdfUploadRes.json();
+            assert.equal(pdfUploadJson.contentType, "application/pdf");
+
+            const badForm = new FormData();
+            badForm.append("folder", "nid");
+            badForm.append(
+              "image",
+              new Blob(["<html><script>alert(1)</script></html>"], { type: "image/png" }),
+              "fake.png"
+            );
+            const badUploadRes = await fetch(`${docSrv.baseUrl}/api/storage/upload`, {
+              method: "POST",
+              headers: { Authorization: "Bearer tok_tut_owner" },
+              body: badForm,
+            });
+            assert.equal(badUploadRes.status, 400);
+          } finally {
+            await new Promise<void>((resolve) => docSrv.server.close(() => resolve()));
+          }
+        });
+
+        await test("Admin Panel document viewer, security sanitization, pagination, and verification integrity wiring checks", async () => {
+          const adminDashSrc = fs.readFileSync(path.resolve("src/pages/dashboard/AdminDashboard.tsx"), "utf-8");
+          const adminDirSrc = fs.readFileSync(path.resolve("src/components/admin/AdminUserDirectory.tsx"), "utf-8");
+          const secureViewerSrc = fs.readFileSync(path.resolve("src/components/admin/SecureVerificationDocument.tsx"), "utf-8");
+          const adminMapSrc = fs.readFileSync(path.resolve("src/components/admin/AdminUserMap.tsx"), "utf-8");
+          const adminAnalyticsSrc = fs.readFileSync(path.resolve("src/components/admin/AdminAnalytics.tsx"), "utf-8");
+          const adminBroadcastSrc = fs.readFileSync(path.resolve("src/components/admin/AdminBroadcastCenter.tsx"), "utf-8");
+          const adminEmailerSrc = fs.readFileSync(path.resolve("src/components/admin/AdminBulkEmailer.tsx"), "utf-8");
+          const storeSrc = fs.readFileSync(path.resolve("src/store.ts"), "utf-8");
+
+          // Admin Panel uses SecureVerificationDocument (zero raw NID <img> URLs or window.confirm/alert)
+          assert.equal(adminDashSrc.includes("VerificationDocThumbnail"), true);
+          assert.equal(adminDashSrc.includes("SecureDocumentLightbox"), true);
+          assert.equal(adminDashSrc.includes("<img src={selectedTutor.nidFrontImg}"), false);
+          assert.equal(adminDashSrc.includes("window.confirm("), false);
+          assert.equal(adminDashSrc.includes("window.alert("), false);
+          assert.equal(adminDashSrc.includes("VERIFICATION_PAGE_SIZE"), true);
+
+          assert.equal(adminDirSrc.includes("VerificationDocThumbnail"), true);
+          assert.equal(adminDirSrc.includes("SecureDocumentLightbox"), true);
+          assert.equal(adminDirSrc.includes("<img src={inspectingUser.nidFrontImg}"), false);
+          assert.equal(adminDirSrc.includes("getTutorVerificationStatus"), true);
+
+          const authMediaSrc = fs.readFileSync(path.resolve("src/lib/authorizedMedia.ts"), "utf-8");
+          assert.equal(secureViewerSrc.includes("fetchAuthorizedVerificationDoc"), true);
+          assert.equal(secureViewerSrc.includes("result.isPdf"), true);
+          assert.equal(authMediaSrc.includes("application/pdf"), true);
+          assert.equal(secureViewerSrc.includes("Rotate"), true);
+
+          // XSS escapeHtml in Leaflet popup and no hardcoded placeholder chart data
+          assert.equal(adminMapSrc.includes("function escapeHtml"), true);
+          assert.equal(adminMapSrc.includes("escapeHtml(user.name"), true);
+          assert.equal(adminAnalyticsSrc.includes("MATHEMATICS"), false);
+          assert.equal(adminBroadcastSrc.includes("window.confirm("), false);
+          assert.equal(adminEmailerSrc.includes("window.confirm("), false);
+          assert.equal(adminEmailerSrc.includes("alert("), false);
+
+          // Store verifyTutor supports atomic 'both' approval
+          assert.equal(storeSrc.includes("type: 'nid' | 'academic' | 'both'"), true);
+        });
+
+        await test("Student, Tutor, Homepage, and Store optimizations enforce bounded queries, concurrency locks, and privacy controls", () => {
+          const studentDashSrc = fs.readFileSync(path.resolve("src/pages/dashboard/StudentDashboard.tsx"), "utf-8");
+          const teacherProfileSrc = fs.readFileSync(path.resolve("src/pages/TeacherProfile.tsx"), "utf-8");
+          const tutorDashSrc = fs.readFileSync(path.resolve("src/pages/dashboard/TutorDashboard.tsx"), "utf-8");
+          const hubSrc = fs.readFileSync(path.resolve("src/components/TuitionMarketplaceHub.tsx"), "utf-8");
+          const tuitionDetailSrc = fs.readFileSync(path.resolve("src/pages/TuitionDetail.tsx"), "utf-8");
+          const homeSrc = fs.readFileSync(path.resolve("src/pages/Home.tsx"), "utf-8");
+          const storeSrc = fs.readFileSync(path.resolve("src/store.ts"), "utf-8");
+          const signupSrc = fs.readFileSync(path.resolve("src/pages/Signup.tsx"), "utf-8");
+          const viteCfgSrc = fs.readFileSync(path.resolve("vite.config.ts"), "utf-8");
+          const rulesSrc = fs.readFileSync(path.resolve("firestore.rules"), "utf-8");
+
+          // Student & TeacherProfile
+          assert.equal(studentDashSrc.includes("useShallow"), true);
+          assert.equal(studentDashSrc.includes("Lesson History"), true);
+          assert.equal(teacherProfileSrc.includes("limit(30)"), true);
+
+          // TutorDashboard, TuitionMarketplaceHub & TuitionDetail
+          assert.equal(tutorDashSrc.includes("tutorMarketplaceAccess"), true);
+          assert.equal(tutorDashSrc.includes("sessionActionId"), true);
+          assert.equal(tutorDashSrc.includes('"16:00"'), true);
+          assert.equal(hubSrc.includes("useShallow"), true);
+          assert.equal(hubSrc.includes("limit(120)"), true);
+          assert.equal(hubSrc.includes("updatingAppKey"), true);
+          assert.equal(tuitionDetailSrc.includes("evaluateRoleMarketplaceAccess"), true);
+
+          // Homepage refinements
+          assert.equal(homeSrc.includes("limit(120)"), true);
+          assert.equal(homeSrc.includes("visibleTutorsLimit"), true);
+          assert.equal(homeSrc.includes("EduTrack for Android"), true);
+          assert.equal(homeSrc.includes("https://www.facebook.com/people/EduTrack-Bangladesh/61593739314956/"), true);
+          assert.equal(homeSrc.includes("images.unsplash.com"), false);
+          assert.equal(homeSrc.includes("TrendingUp"), false);
+
+          // Store bounded queries & concurrency lock
+          assert.equal(storeSrc.includes("bookingInFlightKeys"), true);
+          assert.equal(storeSrc.includes("limit(350)"), true);
+          assert.equal(storeSrc.includes("limit(150)"), true);
+          assert.equal(storeSrc.includes("limit(300)"), true);
+          assert.equal(storeSrc.includes("limit(100)"), true);
+          assert.equal(storeSrc.includes("getDocs(collection(db, 'users'))"), false);
+
+          // Signup Google OAuth double-click lock & Vite GEMINI_API_KEY hygiene
+          assert.equal(signupSrc.includes("googleSignupInFlightRef"), true);
+          assert.equal(viteCfgSrc.includes("GEMINI_API_KEY"), false);
+
+          // Firestore security rules hardening
+          assert.equal(rulesSrc.includes("existing().role == 'tutor'"), true);
+          assert.equal(rulesSrc.includes("existing().get('studentPermissionGranted', false) == true"), true);
+          assert.equal(rulesSrc.includes("incoming().diff(existing()).affectedKeys().hasOnly(['isRead'])"), true);
+          assert.equal(rulesSrc.includes("affectedKeys().hasOnly(['applications', 'status'])"), false);
+          assert.equal(rulesSrc.includes("affectedKeys().hasOnly(['applications']) && isApprovedTutor()"), true);
+        });
+
+        await test("POST /api/mail/send-custom and POST /api/mail/send-bulk strictly enforce Admin authentication", async () => {
+          let sentCustomCount = 0;
+          const mailAuthApp = createApp({
+            verifyIdToken: async (token: string) => {
+              const uid = token.replace("tok_", "");
+              return { uid, email: `${uid}@edutrack.test`, emailVerified: true };
+            },
+            mediaStore: {
+              getUserRoleAndStatus: async (uid) => {
+                if (uid === "admin_ok") return { role: "admin" };
+                if (uid === "admin_blocked") return { role: "admin", isBlocked: true };
+                if (uid === "stu_1") return { role: "student" };
+                return null;
+              },
+              getTutorPhotoSource: async () => null,
+              hasConfirmedSession: async () => false,
+            },
+            emailSender: async () => {
+              sentCustomCount++;
+              return { success: true, messageId: `msg_${sentCustomCount}` };
+            },
+          });
+
+          const mailSrv = await startTestServer(mailAuthApp);
+          try {
+            // 1. Unauthenticated -> 401
+            const unauthCustom = await fetch(`${mailSrv.baseUrl}/api/mail/send-custom`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ toEmail: "user@example.com", messageBody: "Test" }),
+            });
+            assert.equal(unauthCustom.status, 401);
+
+            const unauthBulk = await fetch(`${mailSrv.baseUrl}/api/mail/send-bulk`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ recipients: [{ email: "user@example.com" }], subject: "Hi", messageBody: "Body" }),
+            });
+            assert.equal(unauthBulk.status, 401);
+
+            // 2. Non-admin or blocked admin -> 403
+            const stuCustom = await fetch(`${mailSrv.baseUrl}/api/mail/send-custom`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json", Authorization: "Bearer tok_stu_1" },
+              body: JSON.stringify({ toEmail: "user@example.com", messageBody: "Test" }),
+            });
+            assert.equal(stuCustom.status, 403);
+
+            const blockedBulk = await fetch(`${mailSrv.baseUrl}/api/mail/send-bulk`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json", Authorization: "Bearer tok_admin_blocked" },
+              body: JSON.stringify({ recipients: [{ email: "user@example.com" }], subject: "Hi", messageBody: "Body" }),
+            });
+            assert.equal(blockedBulk.status, 403);
+
+            // 3. Authorized admin -> 200
+            const adminCustom = await fetch(`${mailSrv.baseUrl}/api/mail/send-custom`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json", Authorization: "Bearer tok_admin_ok" },
+              body: JSON.stringify({ toEmail: "user@example.com", messageBody: "Approved custom mail" }),
+            });
+            assert.equal(adminCustom.status, 200);
+            const customJson: any = await adminCustom.json();
+            assert.equal(customJson.success, true);
+
+            const adminBulk = await fetch(`${mailSrv.baseUrl}/api/mail/send-bulk`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json", Authorization: "Bearer tok_admin_ok" },
+              body: JSON.stringify({ recipients: [{ email: "user@example.com" }], subject: "Update", messageBody: "Campaign body" }),
+            });
+            assert.equal(adminBulk.status, 200);
+            const bulkJson: any = await adminBulk.json();
+            assert.equal(bulkJson.sentCount, 1);
+          } finally {
+            await new Promise<void>((resolve) => mailSrv.server.close(() => resolve()));
           }
         });
       } finally {

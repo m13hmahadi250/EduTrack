@@ -350,6 +350,7 @@ export default function Signup() {
   );
   const signupSubmitInFlightRef = React.useRef<boolean>(false);
   const verifySubmitInFlightRef = React.useRef<boolean>(false);
+  const googleSignupInFlightRef = React.useRef<boolean>(false);
 
   useEffect(() => {
     if (!showOtpModal || !resendAvailableAtMs) {
@@ -1932,6 +1933,8 @@ export default function Signup() {
             <button
               type="button"
               onClick={async () => {
+                if (googleSignupInFlightRef.current || signupSubmitInFlightRef.current || loading) return;
+                googleSignupInFlightRef.current = true;
                 setError('');
                 setLoading(true);
                 try {
@@ -1972,6 +1975,8 @@ export default function Signup() {
                   setError(msg);
                   setSignupSuccess(false);
                   setLoading(false);
+                } finally {
+                  googleSignupInFlightRef.current = false;
                 }
               }}
               disabled={loading}

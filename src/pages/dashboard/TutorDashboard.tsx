@@ -2,6 +2,8 @@ import React, {
   useState,
   useEffect,
   useMemo,
+  useRef,
+  useDeferredValue,
   memo,
   lazy,
   Suspense,
@@ -24,6 +26,7 @@ import {
   normalizeBangladeshScheduleIso,
   resolveSessionTrackerState,
 } from '../../../shared/tuitionLifecycle';
+import { getDhakaDateString } from '../../../shared/availabilityUtils';
 import { formatUserFriendlyError } from '../../lib/errorMonitoring';
 import {
   Bell,
@@ -168,6 +171,9 @@ export default function TutorDashboard() {
     confirmTrialSession,
     proposeSessionReschedule,
     updateNotificationPreferences,
+    notifications,
+    markAsRead,
+    markAllAsRead,
   } = useAppStore(
     useShallow((state) => ({
       currentUser: state.currentUser,
@@ -192,6 +198,9 @@ export default function TutorDashboard() {
       confirmTrialSession: state.confirmTrialSession,
       proposeSessionReschedule: state.proposeSessionReschedule,
       updateNotificationPreferences: state.updateNotificationPreferences,
+      notifications: state.notifications,
+      markAsRead: state.markAsRead,
+      markAllAsRead: state.markAllAsRead,
     })),
   );
 
@@ -359,12 +368,49 @@ export default function TutorDashboard() {
   const [tutorSubjectSearchTerm, setTutorSubjectSearchTerm] = useState('');
 
   // Finding students section states
+  const STUDENTS_PAGE_SIZE = 18;
   const [studentSearchTerm, setStudentSearchTerm] = useState('');
+  const deferredStudentSearchTerm = useDeferredValue(studentSearchTerm);
   const [filterStudentClass, setFilterStudentClass] = useState('');
   const [filterStudentSubject, setFilterStudentSubject] = useState('');
   const [filterStudentAddress, setFilterStudentAddress] = useState('');
+  const deferredFilterStudentAddress = useDeferredValue(filterStudentAddress);
   const [filterStudentGender, setFilterStudentGender] = useState('');
   const [sortStudentByLocation, setSortStudentByLocation] = useState(true);
+  const [visibleStudentsCount, setVisibleStudentsCount] = useState(STUDENTS_PAGE_SIZE);
+  const [sessionActionId, setSessionActionId] = useState<string | null>(null);
+  const [showNotifications, setShowNotifications] = useState(false);
+  const notificationPopoverRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setVisibleStudentsCount(STUDENTS_PAGE_SIZE);
+  }, [deferredStudentSearchTerm, filterStudentClass, filterStudentSubject, deferredFilterStudentAddress, filterStudentGender, sortStudentByLocation]);
+
+  useEffect(() => {
+    if (!showNotifications) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (notificationPopoverRef.current && !notificationPopoverRef.current.contains(e.target as Node)) {
+        setShowNotifications(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutside);
+    return () => document.removeEventListener("mousedown", handleOutside);
+  }, [showNotifications]);
+
+  const tutorCompletion = useMemo(
+    () => calculateProfileCompletion(currentUser),
+    [currentUser]
+  );
+
+  const tutorMarketplaceAccess = useMemo(
+    () => evaluateRoleMarketplaceAccess(currentUser),
+    [currentUser]
+  );
+
+  const tutorVerification = useMemo(
+    () => getTutorVerificationStatus(currentUser),
+    [currentUser]
+  );
 
   const tutorCoords = useMemo(() => {
     if (!currentUser) return null;
@@ -378,16 +424,18 @@ export default function TutorDashboard() {
   }, [currentUser]);
 
   const filteredStudents = useMemo(() => {
-    if (!currentUser?.isVerified) return [];
+    if (!tutorMarketplaceAccess.allowed) return [];
+    const searchLower = deferredStudentSearchTerm.toLowerCase().trim();
+    const addressLower = deferredFilterStudentAddress.toLowerCase().trim();
     const list = (Array.isArray(users) ? users : []).filter(user => {
       if (!user || user.role !== "student") return false;
       
-      const matchesSearch = !studentSearchTerm || 
-        (user.name || '').toLowerCase().includes(studentSearchTerm.toLowerCase()) ||
-        (user.school && user.school.toLowerCase().includes(studentSearchTerm.toLowerCase())) ||
-        (user.address && user.address.toLowerCase().includes(studentSearchTerm.toLowerCase())) ||
-        (user.area && user.area.toLowerCase().includes(studentSearchTerm.toLowerCase())) ||
-        (user.district && user.district.toLowerCase().includes(studentSearchTerm.toLowerCase()));
+      const matchesSearch = !searchLower || 
+        (user.name || '').toLowerCase().includes(searchLower) ||
+        (user.school && user.school.toLowerCase().includes(searchLower)) ||
+        (user.address && user.address.toLowerCase().includes(searchLower)) ||
+        (user.area && user.area.toLowerCase().includes(searchLower)) ||
+        (user.district && user.district.toLowerCase().includes(searchLower));
         
       const matchesClass = !filterStudentClass || 
         (user.studentClass && user.studentClass === filterStudentClass);
@@ -395,10 +443,10 @@ export default function TutorDashboard() {
       const matchesSubject = !filterStudentSubject || 
         (user.subjects && user.subjects.includes(filterStudentSubject));
 
-      const matchesAddress = !filterStudentAddress ||
-        (user.address && user.address.toLowerCase().includes(filterStudentAddress.toLowerCase())) ||
-        (user.area && user.area.toLowerCase().includes(filterStudentAddress.toLowerCase())) ||
-        (user.district && user.district.toLowerCase().includes(filterStudentAddress.toLowerCase()));
+      const matchesAddress = !addressLower ||
+        (user.address && user.address.toLowerCase().includes(addressLower)) ||
+        (user.area && user.area.toLowerCase().includes(addressLower)) ||
+        (user.district && user.district.toLowerCase().includes(addressLower));
 
       const matchesGender = !filterStudentGender ||
         (user.gender && user.gender.toLowerCase() === filterStudentGender.toLowerCase());
@@ -427,10 +475,10 @@ export default function TutorDashboard() {
     }
 
     return list;
-  }, [users, studentSearchTerm, filterStudentClass, filterStudentSubject, filterStudentAddress, filterStudentGender, sortStudentByLocation, tutorCoords]);
+  }, [tutorMarketplaceAccess.allowed, users, deferredStudentSearchTerm, filterStudentClass, filterStudentSubject, deferredFilterStudentAddress, filterStudentGender, sortStudentByLocation, tutorCoords]);
   const [selectedStudentForProposal, setSelectedStudentForProposal] = useState<User | null>(null);
-  const [proposalDate, setProposalDate] = useState(new Date().toISOString().split("T")[0]);
-  const [proposalSlot, setProposalSlot] = useState("04:00 PM");
+  const [proposalDate, setProposalDate] = useState(() => getDhakaDateString(new Date(), 0));
+  const [proposalSlot, setProposalSlot] = useState("16:00");
   const [proposalSubject, setProposalSubject] = useState("");
   const [proposalNotes, setProposalNotes] = useState("");
   const [isSendingProposal, setIsSendingProposal] = useState(false);
@@ -492,23 +540,20 @@ export default function TutorDashboard() {
     return BookOpen;
   };
 
-  const tutorCompletion = useMemo(
-    () => calculateProfileCompletion(currentUser),
-    [currentUser]
-  );
-
-  const tutorMarketplaceAccess = useMemo(
-    () => evaluateRoleMarketplaceAccess(currentUser),
-    [currentUser]
-  );
-
-  const tutorVerification = useMemo(
-    () => getTutorVerificationStatus(currentUser),
-    [currentUser]
-  );
-
   const isProfileIncomplete =
     !tutorCompletion.isComplete && !currentUser?.hasDismissedProfileNotice;
+
+  const myNotifications = useMemo(() => {
+    if (!currentUser) return [];
+    return (Array.isArray(notifications) ? notifications : [])
+      .filter((n) => n.userId === currentUser.id)
+      .slice(0, 20);
+  }, [notifications, currentUser]);
+
+  const unreadNotificationsCount = useMemo(
+    () => myNotifications.filter((n) => !n.isRead).length,
+    [myNotifications]
+  );
 
   const missingFields = tutorCompletion.missingFields.map((f) => f.label);
 
@@ -1033,6 +1078,77 @@ export default function TutorDashboard() {
                 Preview Public Profile
               </span>
             </button>
+
+            <div className="relative" ref={notificationPopoverRef}>
+              <button
+                type="button"
+                onClick={() => setShowNotifications((prev) => !prev)}
+                className="relative min-w-[44px] min-h-[44px] px-3.5 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 text-[#0B132B] dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-2xl flex items-center justify-center transition-colors cursor-pointer shadow-sm"
+                aria-label="Tutor Notifications"
+                title="Notifications"
+              >
+                <Bell className="w-4 h-4" />
+                {unreadNotificationsCount > 0 && (
+                  <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#E51275] text-white text-[10px] font-black flex items-center justify-center">
+                    {unreadNotificationsCount > 9 ? "9+" : unreadNotificationsCount}
+                  </span>
+                )}
+              </button>
+
+              {showNotifications && (
+                <div className="absolute right-0 mt-2 w-80 sm:w-96 max-h-[420px] overflow-hidden bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl z-50 flex flex-col">
+                  <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+                    <span className="text-xs font-black uppercase tracking-wider text-[#0B132B] dark:text-white">
+                      Notifications ({unreadNotificationsCount} Unread)
+                    </span>
+                    {unreadNotificationsCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => markAllAsRead(currentUser.id)}
+                        className="text-[11px] font-bold text-[#0D5BFF] hover:underline cursor-pointer"
+                      >
+                        Mark all read
+                      </button>
+                    )}
+                  </div>
+                  <div className="overflow-y-auto max-h-[340px] divide-y divide-slate-100 dark:divide-slate-800/80">
+                    {myNotifications.length === 0 ? (
+                      <div className="p-6 text-center text-xs text-slate-500 dark:text-slate-400">
+                        No notifications yet.
+                      </div>
+                    ) : (
+                      myNotifications.map((n) => (
+                        <button
+                          key={n.id}
+                          type="button"
+                          onClick={() => {
+                            if (!n.isRead) markAsRead(n.id);
+                          }}
+                          className={`w-full text-left p-3.5 hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors cursor-pointer ${
+                            !n.isRead ? "bg-blue-50/40 dark:bg-blue-950/20" : ""
+                          }`}
+                        >
+                          <div className="flex items-start justify-between gap-2">
+                            <p className="text-xs font-bold text-[#0B132B] dark:text-white">
+                              {n.title}
+                            </p>
+                            {!n.isRead && (
+                              <span className="w-2 h-2 rounded-full bg-[#0D5BFF] shrink-0 mt-1" />
+                            )}
+                          </div>
+                          <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5 leading-snug">
+                            {n.message}
+                          </p>
+                          <p className="text-[10px] text-slate-400 mt-1 tabular-nums">
+                            {formatDhakaDateTime(n.timestamp)}
+                          </p>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       </div>
@@ -1469,34 +1585,55 @@ export default function TutorDashboard() {
                                   {sess.trialStatus !== 'confirmed' && (
                                     <button
                                       type="button"
+                                      disabled={sessionActionId === sess.id}
                                       onClick={async () => {
-                                        if (sess.isTrial) {
-                                          await confirmTrialSession(sess.id);
-                                        } else {
-                                          await acceptSession(sess.id);
+                                        if (sessionActionId) return;
+                                        setSessionActionId(sess.id);
+                                        try {
+                                          if (sess.isTrial) {
+                                            await confirmTrialSession(sess.id);
+                                          } else {
+                                            await acceptSession(sess.id);
+                                          }
+                                        } finally {
+                                          setSessionActionId(null);
                                         }
                                       }}
-                                      className="flex-1 py-2.5 px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-[10px] font-bold uppercase tracking-wider cursor-pointer"
+                                      className="flex-1 py-2.5 px-3 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-xl text-[10px] font-bold uppercase tracking-wider cursor-pointer"
                                     >
-                                      {sess.isTrial ? 'Confirm Trial Time' : 'Accept Request'}
+                                      {sessionActionId === sess.id
+                                        ? 'Processing...'
+                                        : sess.isTrial
+                                        ? 'Confirm Trial Time'
+                                        : 'Accept Request'}
                                     </button>
                                   )}
                                   <button
                                     type="button"
+                                    disabled={sessionActionId === sess.id}
                                     onClick={() => {
                                       setPipelineRescheduleId(isRescheduling ? null : sess.id);
                                       setPipelineRescheduleDateTime(
-                                        new Date(Date.now() + 86400000).toISOString().slice(0, 16)
+                                        `${getDhakaDateString(new Date(), 1)}T16:00`
                                       );
                                     }}
-                                    className="py-2.5 px-3 bg-white/10 hover:bg-white/20 text-white rounded-xl text-[10px] font-bold uppercase tracking-wider cursor-pointer"
+                                    className="py-2.5 px-3 bg-white/10 hover:bg-white/20 disabled:opacity-50 text-white rounded-xl text-[10px] font-bold uppercase tracking-wider cursor-pointer"
                                   >
                                     {isRescheduling ? 'Close' : 'Suggest Time'}
                                   </button>
                                   <button
                                     type="button"
-                                    onClick={() => rejectSession(sess.id)}
-                                    className="py-2.5 px-3 bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 rounded-xl text-[10px] font-bold uppercase tracking-wider cursor-pointer"
+                                    disabled={sessionActionId === sess.id}
+                                    onClick={async () => {
+                                      if (sessionActionId) return;
+                                      setSessionActionId(sess.id);
+                                      try {
+                                        await rejectSession(sess.id);
+                                      } finally {
+                                        setSessionActionId(null);
+                                      }
+                                    }}
+                                    className="py-2.5 px-3 bg-rose-500/20 hover:bg-rose-500/30 disabled:opacity-50 text-rose-200 rounded-xl text-[10px] font-bold uppercase tracking-wider cursor-pointer"
                                   >
                                     Decline
                                   </button>
@@ -1554,41 +1691,39 @@ export default function TutorDashboard() {
 
                 <div className="space-y-6">
                   <div className="flex items-center justify-between">
-                    <h3 className="text-xl font-black text-[#0B132B] uppercase italic">
+                    <h3 className="text-xl font-black text-[#0B132B] dark:text-white uppercase italic">
                       Live Schedule
                     </h3>
-                    <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest">
+                    <span className="text-[9px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest">
                       {activeSessions.filter(sess => sess.status === "scheduled" || sess.status === "active").length} Confirmed Action{activeSessions.filter(sess => sess.status === "scheduled" || sess.status === "active").length !== 1 ? 's' : ''}
                     </span>
                   </div>
 
                   <div className="space-y-4">
-                    {activeSessions.map((sess) => {
+                    {activeSessions.slice(0, 30).map((sess) => {
                       const student = users.find(
                         (u) => u.id === sess.studentId,
                       );
                       return (
                         <div
                           key={sess.id}
-                          className="bg-white rounded-[2.5rem] p-8 border border-slate-100 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-6 hover:shadow-xl transition-all group"
+                          className="bg-white dark:bg-[#111A2E] rounded-[2.5rem] p-6 sm:p-8 border border-slate-100 dark:border-slate-800 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-6 hover:shadow-xl transition-all group"
                         >
                           <div className="flex items-center space-x-6">
-                            <div className="w-16 h-16 bg-slate-50 rounded-[1.5rem] flex items-center justify-center text-2xl font-black italic text-slate-300 border border-slate-50 group-hover:bg-[#0D5BFF] group-hover:text-white transition-colors">
+                            <div className="w-16 h-16 bg-slate-50 dark:bg-slate-800 rounded-[1.5rem] flex items-center justify-center text-2xl font-black italic text-slate-400 border border-slate-100 dark:border-slate-700 group-hover:bg-[#0D5BFF] group-hover:text-white transition-colors shrink-0">
                               {student?.name?.charAt(0) || "S"}
                             </div>
                             <div>
-                              <h4 className="text-lg font-black text-[#0B132B] uppercase italic">
+                              <h4 className="text-lg font-black text-[#0B132B] dark:text-white uppercase italic">
                                 {student?.name || "Academic Student"}
                               </h4>
-                              <div className="flex items-center space-x-3 mt-1">
+                              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1">
                                 <p className="text-[10px] font-black text-[#0D5BFF] uppercase tracking-widest">
                                   {sess.subject}
                                 </p>
-                                <span className="text-slate-200">•</span>
-                                <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest">
-                                  {new Date(
-                                    sess.scheduledTime,
-                                  ).toLocaleString()}
+                                <span className="text-slate-300 dark:text-slate-600">•</span>
+                                <p className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider tabular-nums">
+                                  {formatDhakaDateTime(sess.scheduledTime)}
                                 </p>
                                 {sess.status === "scheduled" &&
                                   new Date(sess.scheduledTime).getTime() -
@@ -1597,7 +1732,7 @@ export default function TutorDashboard() {
                                   new Date(sess.scheduledTime).getTime() -
                                     new Date().getTime() >
                                     0 && (
-                                    <span className="px-2 py-0.5 bg-amber-100 text-amber-700 text-[8px] font-black uppercase rounded-md animate-pulse">
+                                    <span className="px-2 py-0.5 bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 text-[8px] font-black uppercase rounded-md animate-pulse">
                                       Starts in &lt;24h
                                     </span>
                                   )}
@@ -1608,8 +1743,17 @@ export default function TutorDashboard() {
                           <div className="flex items-center space-x-2">
                             {sess.status === "scheduled" ? (
                               <button
-                                onClick={() => startSession(sess.id)}
-                                className="px-6 py-4 bg-[#0B132B] text-white rounded-2xl text-[10px] font-black uppercase italic tracking-widest flex items-center gap-2 hover:bg-[#0D5BFF] transition-all"
+                                disabled={sessionActionId === sess.id}
+                                onClick={async () => {
+                                  if (sessionActionId) return;
+                                  setSessionActionId(sess.id);
+                                  try {
+                                    await startSession(sess.id);
+                                  } finally {
+                                    setSessionActionId(null);
+                                  }
+                                }}
+                                className="px-6 py-4 bg-[#0B132B] dark:bg-[#0D5BFF] text-white rounded-2xl text-[10px] font-black uppercase italic tracking-widest flex items-center gap-2 hover:bg-[#0D5BFF] disabled:opacity-50 transition-all cursor-pointer"
                               >
                                 <Play className="w-4 h-4 fill-current" /> Start
                                 Lesson
@@ -1617,15 +1761,26 @@ export default function TutorDashboard() {
                             ) : (
                               sess.studentPermissionGranted ? (
                                 <button
-                                  onClick={() => endSession(sess.id)}
-                                  className="px-6 py-4 bg-emerald-500 text-white rounded-2xl text-[10px] font-black uppercase italic tracking-widest flex items-center gap-2 hover:bg-emerald-600 transition-all cursor-pointer shadow-lg shadow-emerald-500/10"
+                                  disabled={sessionActionId === sess.id}
+                                  onClick={async () => {
+                                    if (sessionActionId) return;
+                                    setSessionActionId(sess.id);
+                                    try {
+                                      await endSession(sess.id);
+                                    } finally {
+                                      setSessionActionId(null);
+                                    }
+                                  }}
+                                  className="px-6 py-4 bg-emerald-500 text-white rounded-2xl text-[10px] font-black uppercase italic tracking-widest flex items-center gap-2 hover:bg-emerald-600 disabled:opacity-50 transition-all cursor-pointer shadow-lg shadow-emerald-500/10"
                                 >
                                   <Square className="w-4 h-4 fill-current" />{" "}
                                   Finish Session
                                 </button>
                               ) : (
                                 <button
+                                  disabled={sessionActionId === sess.id}
                                   onClick={async () => {
+                                    if (sessionActionId) return;
                                     if (sess.tutorRequestedEnd) {
                                       useAppStore.getState().sendNotification(
                                         currentUser!.id,
@@ -1634,16 +1789,21 @@ export default function TutorDashboard() {
                                         "warning"
                                       );
                                     } else {
-                                      await requestEndPermission(sess.id);
-                                      useAppStore.getState().sendNotification(
-                                        currentUser!.id,
-                                        "Request Dispatched",
-                                        "Dispatched completion request to the student. Please wait for them to approve.",
-                                        "info"
-                                      );
+                                      setSessionActionId(sess.id);
+                                      try {
+                                        await requestEndPermission(sess.id);
+                                        useAppStore.getState().sendNotification(
+                                          currentUser!.id,
+                                          "Request Dispatched",
+                                          "Dispatched completion request to the student. Please wait for them to approve.",
+                                          "info"
+                                        );
+                                      } finally {
+                                        setSessionActionId(null);
+                                      }
                                     }
                                   }}
-                                  className={`px-6 py-4 text-white rounded-2xl text-[10px] font-black uppercase italic tracking-widest flex items-center gap-2 transition-all cursor-pointer ${
+                                  className={`px-6 py-4 text-white rounded-2xl text-[10px] font-black uppercase italic tracking-widest flex items-center gap-2 disabled:opacity-50 transition-all cursor-pointer ${
                                     sess.tutorRequestedEnd
                                       ? 'bg-amber-600 hover:bg-amber-700'
                                       : 'bg-[#0B132B] hover:bg-slate-900 border border-white/10 animate-pulse'
@@ -1659,14 +1819,24 @@ export default function TutorDashboard() {
                                 setSelectedRecipientId(sess.studentId);
                                 handleTabChange("messages");
                               }}
-                              className="w-12 h-12 flex items-center justify-center text-slate-200 hover:text-[#0D5BFF] transition-colors"
+                              className="w-12 h-12 flex items-center justify-center text-slate-400 hover:text-[#0D5BFF] transition-colors cursor-pointer"
                               title="Message Student"
                             >
                               <Send className="w-5 h-5" />
                             </button>
                             <button
-                              onClick={() => cancelSession(sess.id)}
-                              className="w-12 h-12 flex items-center justify-center text-slate-200 hover:text-rose-500 transition-colors"
+                              disabled={sessionActionId === sess.id}
+                              onClick={async () => {
+                                if (sessionActionId) return;
+                                setSessionActionId(sess.id);
+                                try {
+                                  await cancelSession(sess.id);
+                                } finally {
+                                  setSessionActionId(null);
+                                }
+                              }}
+                              className="w-12 h-12 flex items-center justify-center text-slate-400 hover:text-rose-500 disabled:opacity-50 transition-colors cursor-pointer"
+                              title="Cancel Session"
                             >
                               <ChevronRight className="w-6 h-6" />
                             </button>
@@ -1675,9 +1845,9 @@ export default function TutorDashboard() {
                       );
                     })}
                     {activeSessions.length === 0 && (
-                      <div className="bg-white rounded-[2rem] sm:rounded-[3rem] p-6 sm:p-16 flex flex-col items-start md:items-center justify-center border border-slate-100 shadow-sm text-left md:text-center">
-                        <div className="w-24 h-24 bg-slate-50 rounded-[2rem] flex items-center justify-center ml-0 mr-auto md:mx-auto mb-6">
-                          <Calendar className="w-10 h-10 text-slate-200" />
+                      <div className="bg-white dark:bg-[#111A2E] rounded-[2rem] sm:rounded-[3rem] p-6 sm:p-16 flex flex-col items-start md:items-center justify-center border border-slate-100 dark:border-slate-800 shadow-sm text-left md:text-center">
+                        <div className="w-24 h-24 bg-slate-50 dark:bg-slate-800/60 rounded-[2rem] flex items-center justify-center ml-0 mr-auto md:mx-auto mb-6">
+                          <Calendar className="w-10 h-10 text-slate-300 dark:text-slate-600" />
                         </div>
                         <h4 className="text-xl font-black text-[#0B132B] dark:text-white uppercase italic mb-2">
                           No sessions scheduled yet
@@ -1742,14 +1912,14 @@ export default function TutorDashboard() {
                     </motion.div>
                   ) : (
                     <form onSubmit={handleTutorPaymentSubmit} className="space-y-6">
-                      <div className="p-5 bg-gradient-to-br from-[#E51275]/10 to-rose-50/50 rounded-2xl border border-rose-100">
+                      <div className="p-5 bg-gradient-to-br from-[#E51275]/10 to-rose-50/50 dark:to-rose-950/20 rounded-2xl border border-rose-100 dark:border-rose-900/40">
                         <p className="text-xs font-black text-[#E51275] uppercase tracking-wider mb-2">
                           Manual bKash Instructions
                         </p>
-                        <p className="text-[10px] text-slate-600 uppercase font-bold tracking-wider leading-relaxed">
+                        <p className="text-[10px] text-slate-600 dark:text-slate-300 uppercase font-bold tracking-wider leading-relaxed">
                           Please Send Money  of <span className="text-[#E51275] font-black">৳200</span> to our official admin bKash Personal account:
                         </p>
-                        <p className="text-lg font-black text-slate-800 tracking-wider mt-2 border-2 border-dashed border-[#E51275]/30 bg-white px-3 py-1.5 rounded-xl w-fit font-mono">
+                        <p className="text-lg font-black text-slate-800 dark:text-white tracking-wider mt-2 border-2 border-dashed border-[#E51275]/30 bg-white dark:bg-slate-900 px-3 py-1.5 rounded-xl w-fit font-mono">
                           01575-357811
                         </p>
                       </div>
@@ -1777,8 +1947,8 @@ export default function TutorDashboard() {
 
                       <div className="flex gap-4 items-center pt-2">
                         <div className="flex-1">
-                          <span className="text-[8px] font-black text-slate-400 uppercase tracking-widest block leading-none">Fixed Amount</span>
-                          <span className="text-lg font-black text-[#0B132B]">৳200 TK</span>
+                          <span className="text-[8px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest block leading-none">Fixed Amount</span>
+                          <span className="text-lg font-black text-[#0B132B] dark:text-white">৳200 TK</span>
                         </div>
                         <button
                           disabled={!tutorBkashNumber || !tutorTrxId || isSubmittingTutorPayment}
@@ -1825,15 +1995,15 @@ export default function TutorDashboard() {
                           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                             <div className="flex items-center gap-6">
                               <div
-                                className="w-14 h-14 rounded-2xl flex items-center justify-center font-black italic shadow-inner bg-rose-50 text-[#E51275]"
+                                className="w-14 h-14 rounded-2xl flex items-center justify-center font-black italic shadow-inner bg-rose-50 dark:bg-rose-950/40 text-[#E51275]"
                               >
                                 B
                               </div>
                               <div>
-                                <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1">
-                                  {new Date(p.date).toLocaleString()}
+                                <p className="text-[9px] font-black text-slate-400 uppercase tracking-widest mb-1 tabular-nums">
+                                  {formatDhakaDateTime(p.date)}
                                 </p>
-                                <h4 className="text-sm font-black text-[#0B132B] uppercase italic">
+                                <h4 className="text-sm font-black text-[#0B132B] dark:text-white uppercase italic">
                                   TRX: {p.transactionId}
                                 </h4>
                                 <p className="text-[8px] font-black text-[#E51275] uppercase tracking-widest">
@@ -1842,7 +2012,7 @@ export default function TutorDashboard() {
                               </div>
                             </div>
                             <div className="sm:text-right">
-                              <p className="text-2xl font-black text-[#0B132B] italic mb-1">
+                              <p className="text-2xl font-black text-[#0B132B] dark:text-white italic mb-1">
                                 ৳{p.amount}
                               </p>
                               <div className="flex items-center sm:justify-end gap-2">
@@ -1931,7 +2101,7 @@ export default function TutorDashboard() {
                 </div>
 
                 <div className="space-y-8 flex-1">
-                  <div className="flex items-center justify-between p-8 bg-slate-50 rounded-[2.5rem] border border-slate-100">
+                  <div className="flex items-center justify-between p-8 bg-slate-50 dark:bg-slate-900/60 rounded-[2.5rem] border border-slate-100 dark:border-slate-800">
                     <div>
                       <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">
                         Current Status
@@ -1951,7 +2121,7 @@ export default function TutorDashboard() {
                           !currentUser.isTrackingOn,
                         )
                       }
-                      className={`w-20 h-10 rounded-full p-1 transition-all flex items-center ${currentUser.isTrackingOn ? "bg-emerald-500 pr-1" : "bg-slate-200 pl-1"}`}
+                      className={`w-20 h-10 rounded-full p-1 transition-all flex items-center ${currentUser.isTrackingOn ? "bg-emerald-500 pr-1" : "bg-slate-200 dark:bg-slate-700 pl-1"}`}
                     >
                       <div
                         className={`w-8 h-8 bg-white rounded-full shadow-lg transform transition-transform ${currentUser.isTrackingOn ? "translate-x-10" : ""}`}
@@ -1971,7 +2141,7 @@ export default function TutorDashboard() {
                     </div>
                   </div>
 
-                  <div className="bg-slate-900 rounded-[3rem] h-[500px] overflow-hidden border-8 border-white shadow-2xl relative">
+                  <div className="bg-slate-900 rounded-[3rem] h-[500px] overflow-hidden border-8 border-white dark:border-slate-800 shadow-2xl relative">
                     <AppErrorBoundary level="widget" sectionName="Live Map Tracker">
                       <Suspense fallback={<MapLoading />}>
                         <MapTracker
@@ -2080,14 +2250,14 @@ export default function TutorDashboard() {
                         return (
                           <div
                             key={sess.id}
-                            className="flex items-center justify-between p-6 bg-slate-50 rounded-2xl border border-slate-100"
+                            className="flex items-center justify-between p-6 bg-slate-50 dark:bg-slate-900/60 rounded-2xl border border-slate-100 dark:border-slate-800"
                           >
                             <div className="flex items-center gap-4">
-                              <div className="w-10 h-10 bg-white rounded-xl flex items-center justify-center text-xs font-black italic text-[#0D5BFF]">
+                              <div className="w-10 h-10 bg-white dark:bg-slate-800 rounded-xl flex items-center justify-center text-xs font-black italic text-[#0D5BFF]">
                                 {student?.name?.charAt(0) || "S"}
                               </div>
                               <div>
-                                <p className="text-[10px] font-black text-[#0B132B] uppercase italic">
+                                <p className="text-[10px] font-black text-[#0B132B] dark:text-white uppercase italic">
                                   {student?.name}
                                 </p>
                                 <p className="text-[8px] font-black text-slate-400 uppercase tracking-widest">
@@ -2101,7 +2271,7 @@ export default function TutorDashboard() {
                                   LIVE
                                 </p>
                               ) : (
-                                <p className="text-[10px] font-black text-slate-300">
+                                <p className="text-[10px] font-black text-slate-400">
                                   STATIC
                                 </p>
                               )}
@@ -2123,56 +2293,41 @@ export default function TutorDashboard() {
               exit={{ opacity: 0, y: -20 }}
               className="grid lg:grid-cols-3 gap-8 h-auto lg:h-[700px]"
             >
-              <div className={`lg:col-span-1 bg-white rounded-[3rem] p-8 border border-slate-100 shadow-sm overflow-hidden flex flex-col ${selectedRecipientId ? 'hidden lg:flex' : 'flex'}`}>
-                <h3 className="text-xl font-black text-[#0B132B] uppercase italic mb-8 px-2">
+              <div className={`lg:col-span-1 bg-white dark:bg-[#111A2E] rounded-[3rem] p-8 border border-slate-100 dark:border-slate-800 shadow-sm overflow-hidden flex flex-col ${selectedRecipientId ? 'hidden lg:flex' : 'flex'}`}>
+                <h3 className="text-xl font-black text-[#0B132B] dark:text-white uppercase italic mb-8 px-2">
                   Students
                 </h3>
                 <div className="flex-1 overflow-y-auto space-y-3 pr-2 custom-scrollbar hide-scrollbar">
                   {(() => {
-                    // Logic: Students I have a session record with OR message history + Admin Support
-                    const myStudentIdsFromSessions = sessions.map(
-                      (s) => s.studentId,
-                    );
-                    const myStudentIdsFromMessages = messages.map((m) =>
-                      m.senderId === currentUser.id ? m.receiverId : m.senderId,
-                    );
-                    const adminIds = users.filter((u) => u.role === "admin").map((u) => u.id);
-                    const allContactIds = Array.from(
-                      new Set([
-                        ...myStudentIdsFromSessions,
-                        ...myStudentIdsFromMessages,
-                        ...adminIds,
-                        ...(selectedRecipientId ? [selectedRecipientId] : []),
-                      ]),
-                    );
-                    const contacts = users.filter((u) =>
-                      allContactIds.includes(u.id),
-                    ).sort((a, b) => {
-                      const aMsgs = messages.filter(m => 
-                        (m.senderId === currentUser.id && m.receiverId === a.id) || 
-                        (m.senderId === a.id && m.receiverId === currentUser.id)
-                      );
-                      const bMsgs = messages.filter(m => 
-                        (m.senderId === currentUser.id && m.receiverId === b.id) || 
-                        (m.senderId === b.id && m.receiverId === currentUser.id)
-                      );
-                      const getLatestTime = (msgs: typeof messages) => {
-                        if (msgs.length === 0) return 0;
-                        let maxTime = 0;
-                        for (const m of msgs) {
-                          if (m.timestamp) {
-                            const time = new Date(m.timestamp).getTime();
-                            if (!isNaN(time) && time > maxTime) {
-                              maxTime = time;
-                            }
-                          }
+                    const contactStats = new Map<string, { latestTime: number; unreadCount: number }>();
+                    const contactIdSet = new Set<string>();
+                    for (const s of sessions) {
+                      if (s.studentId) contactIdSet.add(s.studentId);
+                    }
+                    for (const m of messages) {
+                      const peerId = m.senderId === currentUser.id ? m.receiverId : m.senderId;
+                      if (!peerId) continue;
+                      if (m.senderId === currentUser.id || m.receiverId === currentUser.id) {
+                        contactIdSet.add(peerId);
+                        const stat = contactStats.get(peerId) || { latestTime: 0, unreadCount: 0 };
+                        if (m.timestamp) {
+                          const t = new Date(m.timestamp).getTime();
+                          if (!Number.isNaN(t) && t > stat.latestTime) stat.latestTime = t;
                         }
-                        return maxTime;
-                      };
-                      const aLatest = getLatestTime(aMsgs);
-                      const bLatest = getLatestTime(bMsgs);
-                      return bLatest - aLatest;
-                    });
+                        if (m.senderId === peerId && m.receiverId === currentUser.id && !m.isRead) {
+                          stat.unreadCount += 1;
+                        }
+                        contactStats.set(peerId, stat);
+                      }
+                    }
+                    for (const u of users) {
+                      if (u.role === "admin") contactIdSet.add(u.id);
+                    }
+                    if (selectedRecipientId) contactIdSet.add(selectedRecipientId);
+
+                    const contacts = users
+                      .filter((u) => contactIdSet.has(u.id))
+                      .sort((a, b) => (contactStats.get(b.id)?.latestTime || 0) - (contactStats.get(a.id)?.latestTime || 0));
 
                     if (contacts.length === 0) {
                       return (
@@ -2186,22 +2341,17 @@ export default function TutorDashboard() {
                     }
 
                     return contacts.map((contact) => {
-                      const unreadCount = messages.filter(
-                        (m) =>
-                          m.senderId === contact.id &&
-                          m.receiverId === currentUser.id &&
-                          !m.isRead,
-                      ).length;
-                      const isContactOnline = contact.role === 'admin' || contact.isTrackingOn || contact.isOnline || (contact.id.charCodeAt(0) % 2 === 0);
+                      const unreadCount = contactStats.get(contact.id)?.unreadCount || 0;
+                      const isContactOnline = contact.role === 'admin' || contact.isTrackingOn || contact.isOnline;
 
                       return (
                         <button
                           key={contact.id}
                           onClick={() => setSelectedRecipientId(contact.id)}
-                          className={`w-full p-5 rounded-[2rem] border transition-all flex items-center gap-4 text-left group relative ${
+                          className={`w-full p-5 rounded-[2rem] border transition-all flex items-center gap-4 text-left group relative cursor-pointer ${
                             selectedRecipientId === contact.id
-                              ? "bg-[#0D5BFF] border-[#0D5BFF] text-white shadow-xl shadow-blue-100"
-                              : "bg-white border-slate-100 text-[#0B132B] hover:border-slate-200"
+                              ? "bg-[#0D5BFF] border-[#0D5BFF] text-white shadow-xl shadow-blue-100 dark:shadow-none"
+                              : "bg-white dark:bg-slate-900/60 border-slate-100 dark:border-slate-800 text-[#0B132B] dark:text-white hover:border-slate-200 dark:hover:border-slate-700"
                           }`}
                         >
                           <div className="relative shrink-0">
@@ -2209,7 +2359,7 @@ export default function TutorDashboard() {
                               className={`w-10 h-10 rounded-xl flex items-center justify-center font-black italic border ${
                                 selectedRecipientId === contact.id
                                   ? "bg-white/20 border-white/10"
-                                  : "bg-slate-50 border-slate-100"
+                                  : "bg-slate-50 dark:bg-slate-800 border-slate-100 dark:border-slate-700"
                               }`}
                             >
                               {contact.name.charAt(0)}
@@ -2230,7 +2380,7 @@ export default function TutorDashboard() {
                             <p
                               className={`text-[8px] font-black uppercase tracking-widest truncate ${
                                 selectedRecipientId === contact.id
-                                  ? "opacity-60"
+                                  ? "opacity-75"
                                   : "text-slate-400"
                               }`}
                             >
@@ -3790,8 +3940,8 @@ export default function TutorDashboard() {
                                 {p.status}
                               </span>
                             </div>
-                            <p className="text-[10px] font-bold text-slate-600 dark:text-slate-300 uppercase tracking-widest">
-                              {new Date(p.date).toLocaleString()} • From{" "}
+                            <p className="text-[10px] font-bold text-slate-600 dark:text-slate-300 uppercase tracking-widest tabular-nums">
+                              {formatDhakaDateTime(p.date)} • From{" "}
                               {users.find((u) => u.id === p.studentId)?.name ||
                                 "Student"}
                             </p>
@@ -4038,8 +4188,9 @@ export default function TutorDashboard() {
                         }
 
                         return (
+                          <div className="space-y-6">
                           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-                            {filtered.map(student => {
+                            {filtered.slice(0, visibleStudentsCount).map(student => {
                               const distance = (() => {
                                 if (!tutorCoords) return null;
                                 const sCoords = student.location?.lat && student.location?.lng 
@@ -4152,7 +4303,8 @@ export default function TutorDashboard() {
                                     onClick={() => {
                                       setSelectedStudentForProposal(student);
                                       setProposalSubject(student.subjects?.[0] || AVAILABLE_SUBJECTS[0]);
-                                      setProposalDate(new Date().toISOString().split("T")[0]);
+                                      setProposalDate(getDhakaDateString(new Date(), 0));
+                                      setProposalSlot("16:00");
                                       setProposalNotes("");
                                     }}
                                     className="flex-1 py-4 bg-[#0D5BFF] hover:bg-blue-700 text-white rounded-2xl text-[9px] font-black uppercase tracking-widest text-center transition-all shadow-md shadow-blue-100 dark:shadow-none cursor-pointer"
@@ -4163,6 +4315,18 @@ export default function TutorDashboard() {
                               </div>
                             );
                           })}
+                          </div>
+                          {filtered.length > visibleStudentsCount && (
+                            <div className="flex justify-center pt-2">
+                              <button
+                                type="button"
+                                onClick={() => setVisibleStudentsCount((prev) => prev + STUDENTS_PAGE_SIZE)}
+                                className="px-6 py-3 rounded-2xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-bold text-[#0B132B] dark:text-white transition-colors cursor-pointer"
+                              >
+                                Load More Students ({filtered.length - visibleStudentsCount} remaining)
+                              </button>
+                            </div>
+                          )}
                           </div>
                         );
                       })()}
@@ -4190,7 +4354,7 @@ export default function TutorDashboard() {
                           <form
                             onSubmit={async (e) => {
                               e.preventDefault();
-                              if (!proposalSubject || !proposalDate || !proposalSlot) {
+                              if (isSendingProposal || !proposalSubject || !proposalDate || !proposalSlot) {
                                 return;
                               }
                               setProposalError("");
@@ -4281,7 +4445,7 @@ export default function TutorDashboard() {
                                 <input
                                   type="date"
                                   value={proposalDate}
-                                  min={new Date().toISOString().split("T")[0]}
+                                  min={getDhakaDateString(new Date(), 0)}
                                   onFocus={scrollFieldIntoView}
                                   onChange={e => setProposalDate(e.target.value)}
                                   className="w-full min-h-[44px] bg-slate-50 dark:bg-slate-800 border border-slate-100 dark:border-slate-800 rounded-2xl py-3.5 px-4 text-xs font-bold text-[#0B132B] dark:text-white focus:outline-none focus:border-[#0D5BFF]"
@@ -4593,26 +4757,44 @@ export default function TutorDashboard() {
                   viewingProfileSession.status === 'requested_by_student' ? (
                     <>
                       <button
+                        disabled={sessionActionId === viewingProfileSession.id}
                         onClick={async () => {
-                          if (viewingProfileSession.isTrial) {
-                            await confirmTrialSession(viewingProfileSession.id);
-                          } else {
-                            await acceptSession(viewingProfileSession.id);
+                          if (sessionActionId) return;
+                          setSessionActionId(viewingProfileSession.id);
+                          try {
+                            if (viewingProfileSession.isTrial) {
+                              await confirmTrialSession(viewingProfileSession.id);
+                            } else {
+                              await acceptSession(viewingProfileSession.id);
+                            }
+                            setViewingProfileUser(null);
+                            setViewingProfileSession(null);
+                          } finally {
+                            setSessionActionId(null);
                           }
-                          setViewingProfileUser(null);
-                          setViewingProfileSession(null);
                         }}
-                        className="w-full sm:flex-1 py-4 bg-emerald-600 hover:bg-emerald-700 text-white rounded-2xl text-[10px] font-black uppercase tracking-widest text-center transition-all shadow-md shadow-emerald-100 dark:shadow-none cursor-pointer"
+                        className="w-full sm:flex-1 py-4 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white rounded-2xl text-[10px] font-black uppercase tracking-widest text-center transition-all shadow-md shadow-emerald-100 dark:shadow-none cursor-pointer"
                       >
-                        {viewingProfileSession.isTrial ? 'Confirm Trial Time' : 'Accept Tuition Request'}
+                        {sessionActionId === viewingProfileSession.id
+                          ? 'Processing...'
+                          : viewingProfileSession.isTrial
+                          ? 'Confirm Trial Time'
+                          : 'Accept Tuition Request'}
                       </button>
                       <button
+                        disabled={sessionActionId === viewingProfileSession.id}
                         onClick={async () => {
-                          await rejectSession(viewingProfileSession.id);
-                          setViewingProfileUser(null);
-                          setViewingProfileSession(null);
+                          if (sessionActionId) return;
+                          setSessionActionId(viewingProfileSession.id);
+                          try {
+                            await rejectSession(viewingProfileSession.id);
+                            setViewingProfileUser(null);
+                            setViewingProfileSession(null);
+                          } finally {
+                            setSessionActionId(null);
+                          }
                         }}
-                        className="w-full sm:w-auto px-6 py-4 bg-rose-50 hover:bg-rose-100 text-rose-600 rounded-2xl text-[10px] font-black uppercase tracking-widest text-center transition-all cursor-pointer"
+                        className="w-full sm:w-auto px-6 py-4 bg-rose-50 hover:bg-rose-100 disabled:opacity-50 text-rose-600 rounded-2xl text-[10px] font-black uppercase tracking-widest text-center transition-all cursor-pointer"
                       >
                         Reject Request
                       </button>
@@ -4639,7 +4821,8 @@ export default function TutorDashboard() {
                       onClick={() => {
                         setSelectedStudentForProposal(viewingProfileUser);
                         setProposalSubject(viewingProfileUser.subjects?.[0] || "Mathematics");
-                        setProposalDate(new Date().toISOString().split("T")[0]);
+                        setProposalDate(getDhakaDateString(new Date(), 0));
+                        setProposalSlot("16:00");
                         setProposalNotes("");
                         setViewingProfileUser(null);
                         setViewingProfileSession(null);

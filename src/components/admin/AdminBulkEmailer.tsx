@@ -30,9 +30,10 @@ import {
   Globe
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { collection, query, orderBy, onSnapshot, addDoc, deleteDoc, doc, Timestamp } from 'firebase/firestore';
+import { collection, query, orderBy, limit, onSnapshot, addDoc } from 'firebase/firestore';
 import { db } from '../../lib/firebase';
-import { sendBulkCampaignMail, BulkCampaignMailParams } from '../../services/mailService';
+import { sendBulkCampaignMail } from '../../services/mailService';
+import ModalPortal from '../ModalPortal';
 
 interface AdminBulkEmailerProps {
   users: User[];
@@ -190,6 +191,7 @@ export default function AdminBulkEmailer({
   // History State
   const [campaignHistory, setCampaignHistory] = useState<CampaignRecord[]>([]);
   const [historyLoading, setHistoryLoading] = useState(true);
+  const [confirmDispatchOpen, setConfirmDispatchOpen] = useState(false);
 
   // Extract unique districts from users
   const availableDistricts = useMemo(() => {
@@ -302,7 +304,7 @@ export default function AdminBulkEmailer({
   useEffect(() => {
     let unsubscribe = () => {};
     try {
-      const q = query(collection(db, 'bulk_email_campaigns'), orderBy('timestamp', 'desc'));
+      const q = query(collection(db, 'bulk_email_campaigns'), orderBy('timestamp', 'desc'), limit(100));
       unsubscribe = onSnapshot(q, (snapshot) => {
         const list: CampaignRecord[] = [];
         snapshot.forEach((d) => {
@@ -321,20 +323,34 @@ export default function AdminBulkEmailer({
   }, []);
 
   // Dispatch campaign
-  const handleDispatchCampaign = async () => {
+  const handleDispatchCampaign = () => {
     if (finalTargetRecipients.length === 0) {
-      alert("No recipients selected! Please adjust your filters or selection.");
+      setLastResult({
+        success: false,
+        sentCount: 0,
+        failedCount: 0,
+        total: 0,
+        message: "No recipients selected! Please adjust your filters or selection.",
+      });
       return;
     }
 
     if (!subject.trim() || !messageBody.trim()) {
-      alert("Please specify both an Email Subject and Message Body.");
+      setLastResult({
+        success: false,
+        sentCount: 0,
+        failedCount: 0,
+        total: finalTargetRecipients.length,
+        message: "Please specify both an Email Subject and Message Body.",
+      });
       return;
     }
 
-    const confirmMsg = `Are you ready to dispatch this email campaign to ${finalTargetRecipients.length} recipients via Brevo?\n\nSubject: ${subject}\nCategory: ${category.toUpperCase()}`;
-    if (!window.confirm(confirmMsg)) return;
+    setConfirmDispatchOpen(true);
+  };
 
+  const executeDispatchCampaign = async () => {
+    setConfirmDispatchOpen(false);
     setIsSending(true);
     setLastResult(null);
     setSendProgress({ sent: 0, failed: 0, total: finalTargetRecipients.length });
@@ -1132,6 +1148,45 @@ export default function AdminBulkEmailer({
         )}
 
       </div>
+
+      <ModalPortal
+        isOpen={confirmDispatchOpen}
+        onClose={() => setConfirmDispatchOpen(false)}
+        level="elevated"
+        labelledBy="bulk-email-confirm-title"
+        overlayClassName="bg-slate-950/70 backdrop-blur-sm p-3 sm:p-4"
+      >
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-800 rounded-3xl shadow-2xl p-6 w-[min(440px,calc(100vw-24px))] space-y-5 my-auto"
+        >
+          <div className="space-y-2">
+            <h3 id="bulk-email-confirm-title" className="text-base font-black text-slate-900 dark:text-white">
+              Dispatch Bulk Email Campaign?
+            </h3>
+            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+              Send <strong className="text-slate-900 dark:text-white">{subject}</strong> ({category.toUpperCase()}) to{" "}
+              <strong className="text-[#0D5BFF]">{finalTargetRecipients.length} recipients</strong> via Brevo?
+            </p>
+          </div>
+          <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-end gap-2.5">
+            <button
+              type="button"
+              onClick={() => setConfirmDispatchOpen(false)}
+              className="min-h-[44px] px-4 py-2 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-bold cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={executeDispatchCampaign}
+              className="min-h-[44px] px-5 py-2 bg-[#0D5BFF] hover:bg-blue-700 text-white rounded-xl text-xs font-bold cursor-pointer"
+            >
+              Confirm & Send
+            </button>
+          </div>
+        </div>
+      </ModalPortal>
 
     </div>
   );

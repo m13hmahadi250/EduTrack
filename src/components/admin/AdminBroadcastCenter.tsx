@@ -22,8 +22,9 @@ import {
   Mail
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { collection, query, orderBy, onSnapshot, addDoc, deleteDoc, doc, Timestamp } from 'firebase/firestore';
+import { collection, query, orderBy, limit, onSnapshot, addDoc, deleteDoc, doc } from 'firebase/firestore';
 import { db } from '../../lib/firebase';
+import ModalPortal from '../ModalPortal';
 
 interface BroadcastRecord {
   id: string;
@@ -108,6 +109,11 @@ export default function AdminBroadcastCenter({
   // Search & Filter
   const [historySearch, setHistorySearch] = useState('');
   const [audienceFilter, setAudienceFilter] = useState<'all' | 'tutors' | 'students' | 'any'>('any');
+  const [pendingAction, setPendingAction] = useState<
+    | { kind: 'dispatch'; recipientsCount: number }
+    | { kind: 'delete'; recordId: string; title: string }
+    | null
+  >(null);
 
   const showToast = (msg: string, type: 'success' | 'error' = 'success') => {
     setFeedbackToast({ message: msg, type });
@@ -118,7 +124,7 @@ export default function AdminBroadcastCenter({
   useEffect(() => {
     let unsubscribe = () => {};
     try {
-      const q = query(collection(db, 'system_broadcasts'), orderBy('timestamp', 'desc'));
+      const q = query(collection(db, 'system_broadcasts'), orderBy('timestamp', 'desc'), limit(100));
       unsubscribe = onSnapshot(q, (snapshot) => {
         const records: BroadcastRecord[] = [];
         snapshot.forEach((d) => {
@@ -154,7 +160,7 @@ export default function AdminBroadcastCenter({
   }, [users, targetAudience]);
 
   // Handle Dispatch Broadcast
-  const handleDispatch = async (e?: React.FormEvent) => {
+  const handleDispatch = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (!title.trim() || !message.trim()) {
       showToast("Please enter both a title and message for the broadcast.", "error");
@@ -173,10 +179,18 @@ export default function AdminBroadcastCenter({
       return;
     }
 
-    const confirmSend = window.confirm(
-      `Confirm Dispatch:\n\nSend "${title}" to ${recipients.length} ${targetAudience.toUpperCase()} users across EduTrack Bangladesh?`
-    );
-    if (!confirmSend) return;
+    setPendingAction({ kind: 'dispatch', recipientsCount: recipients.length });
+  };
+
+  const executeDispatch = async () => {
+    setPendingAction(null);
+    const recipients = users.filter(u => {
+      if (targetAudience === 'all') return true;
+      if (targetAudience === 'tutors') return u.role === 'tutor';
+      if (targetAudience === 'students') return u.role === 'student';
+      return true;
+    });
+    if (recipients.length === 0) return;
 
     setIsDispatching(true);
 
@@ -214,7 +228,6 @@ export default function AdminBroadcastCenter({
         await addDoc(collection(db, 'system_broadcasts'), newRecord);
       } catch (saveErr) {
         console.warn("Could not save to system_broadcasts collection:", saveErr);
-        // Add to local state if firestore write fails
         setBroadcasts(prev => [{ id: `local_${Date.now()}`, ...newRecord }, ...prev]);
       }
 
@@ -240,8 +253,12 @@ export default function AdminBroadcastCenter({
     showToast(`Loaded template: "${tpl.title.slice(0, 30)}..."`);
   };
 
-  const handleDeleteRecord = async (recordId: string) => {
-    if (!window.confirm("Remove this broadcast log from history?")) return;
+  const handleDeleteRecord = (recordId: string, recordTitle = 'this broadcast log') => {
+    setPendingAction({ kind: 'delete', recordId, title: recordTitle });
+  };
+
+  const executeDeleteRecord = async (recordId: string) => {
+    setPendingAction(null);
     try {
       await deleteDoc(doc(db, 'system_broadcasts', recordId));
       setBroadcasts(prev => prev.filter(b => b.id !== recordId));
@@ -795,7 +812,7 @@ export default function AdminBroadcastCenter({
 
                   <button
                     type="button"
-                    onClick={() => handleDeleteRecord(b.id)}
+                    onClick={() => handleDeleteRecord(b.id, b.title)}
                     className="p-1.5 rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition-all cursor-pointer"
                     title="Delete log"
                   >
@@ -807,6 +824,56 @@ export default function AdminBroadcastCenter({
           </div>
         )}
       </div>
+
+      <ModalPortal
+        isOpen={Boolean(pendingAction)}
+        onClose={() => setPendingAction(null)}
+        level="elevated"
+        labelledBy="broadcast-confirm-title"
+        overlayClassName="bg-slate-950/70 backdrop-blur-sm p-3 sm:p-4"
+      >
+        {pendingAction && (
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-800 rounded-3xl shadow-2xl p-6 w-[min(420px,calc(100vw-24px))] space-y-5 my-auto"
+          >
+            <div className="space-y-2">
+              <h3 id="broadcast-confirm-title" className="text-base font-black text-slate-900 dark:text-white">
+                {pendingAction.kind === 'dispatch' ? 'Confirm Global Broadcast?' : 'Remove Broadcast Log?'}
+              </h3>
+              <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                {pendingAction.kind === 'dispatch'
+                  ? `Send "${title}" to ${pendingAction.recipientsCount} ${targetAudience.toUpperCase()} user(s)?`
+                  : `Remove "${pendingAction.title}" from the broadcast history ledger?`}
+              </p>
+            </div>
+            <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-end gap-2.5">
+              <button
+                type="button"
+                onClick={() => setPendingAction(null)}
+                className="min-h-[44px] px-4 py-2 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 rounded-xl text-xs font-bold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  pendingAction.kind === 'dispatch'
+                    ? executeDispatch()
+                    : executeDeleteRecord(pendingAction.recordId)
+                }
+                className={`min-h-[44px] px-5 py-2 text-white rounded-xl text-xs font-bold cursor-pointer ${
+                  pendingAction.kind === 'delete'
+                    ? 'bg-rose-600 hover:bg-rose-700'
+                    : 'bg-[#0D5BFF] hover:bg-blue-700'
+                }`}
+              >
+                {pendingAction.kind === 'dispatch' ? 'Confirm Dispatch' : 'Remove Log'}
+              </button>
+            </div>
+          </div>
+        )}
+      </ModalPortal>
     </div>
   );
 }

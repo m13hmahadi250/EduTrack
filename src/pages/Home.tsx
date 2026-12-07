@@ -30,7 +30,6 @@ import {
   Shield, 
   CheckCircle, 
   ArrowRight,
-  TrendingUp,
   Award,
   Search,
   ExternalLink,
@@ -110,9 +109,9 @@ export default function Home() {
     setTutorsLoading(true);
     setTutorsError(null);
     try {
-      const { getDocs, collection, query, where } = await import('firebase/firestore');
+      const { getDocs, collection, query, where, limit } = await import('firebase/firestore');
       const { db } = await import('../lib/firebase');
-      const q = query(collection(db, 'users'), where('role', '==', 'tutor'));
+      const q = query(collection(db, 'users'), where('role', '==', 'tutor'), limit(120));
       const querySnapshot = await getDocs(q);
       const fetched = querySnapshot.docs
         .map(docSnap => {
@@ -169,6 +168,7 @@ export default function Home() {
   const [selectedTags, setSelectedTags] = React.useState<string[]>([]);
   const [showFavoritesOnly, setShowFavoritesOnly] = React.useState(false);
   const [showAllTutors, setShowAllTutors] = React.useState(false);
+  const [visibleTutorsLimit, setVisibleTutorsLimit] = React.useState(18);
   const [howItWorksRole, setHowItWorksRole] = React.useState<'student' | 'tutor'>('student');
 
   const [localFavorites, setLocalFavorites] = React.useState<string[]>(() => {
@@ -304,9 +304,18 @@ export default function Home() {
     setShowFavoritesOnly(false);
   }, []);
 
+  React.useEffect(() => {
+    setVisibleTutorsLimit(18);
+  }, [deferredSearchQuery, selectedSubject, selectedClass, selectedDistrict, selectedMode, selectedCurriculum, selectedMaxBudget, onlyAvailableToday, selectedTags, showFavoritesOnly, showAllTutors]);
+
   const displayedTutors = React.useMemo(() => {
-    return hasActiveFilter || showAllTutors ? filteredTutors : filteredTutors.slice(0, 6);
-  }, [filteredTutors, hasActiveFilter, showAllTutors]);
+    if (hasActiveFilter || showAllTutors) {
+      return filteredTutors.slice(0, visibleTutorsLimit);
+    }
+    return filteredTutors.slice(0, 6);
+  }, [filteredTutors, hasActiveFilter, showAllTutors, visibleTutorsLimit]);
+
+  const hasMoreTutorsToLoad = (hasActiveFilter || showAllTutors) && filteredTutors.length > displayedTutors.length;
 
   const handleSearchTrigger = () => {
     const el = document.getElementById('tutor-results');
@@ -562,14 +571,15 @@ export default function Home() {
                       placeholder="Name, university, or area..."
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
-                      className="w-full pl-9 pr-8 py-2 bg-slate-50 dark:bg-[#0B132B] text-xs sm:text-sm font-medium text-[#0B132B] dark:text-white rounded-xl border border-slate-200 dark:border-slate-700 focus:border-[#0D5BFF] outline-none transition-colors placeholder:text-slate-400"
+                      className="w-full min-h-[44px] pl-9 pr-9 py-2 bg-slate-50 dark:bg-[#0B132B] text-xs sm:text-sm font-medium text-[#0B132B] dark:text-white rounded-xl border border-slate-200 dark:border-slate-700 focus:border-[#0D5BFF] outline-none transition-colors placeholder:text-slate-400"
                     />
                     {searchQuery && (
                       <button
                         type="button"
                         onClick={() => setSearchQuery('')}
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                        className="absolute right-2 top-1/2 -translate-y-1/2 min-w-[32px] min-h-[32px] flex items-center justify-center text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
                         title="Clear search"
+                        aria-label="Clear search"
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>
@@ -579,12 +589,13 @@ export default function Home() {
                   <button
                     type="button"
                     onClick={() => setShowFavoritesOnly(!showFavoritesOnly)}
-                    className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs font-bold transition-colors cursor-pointer shrink-0 ${
+                    className={`inline-flex items-center justify-center gap-1.5 min-h-[44px] px-3.5 py-2 rounded-xl border text-xs font-bold transition-colors cursor-pointer shrink-0 ${
                       showFavoritesOnly
                         ? 'bg-rose-500 text-white border-rose-500'
                         : 'bg-slate-50 dark:bg-[#0B132B] text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-rose-400 hover:text-rose-500'
                     }`}
                     title="Filter Saved Tutors"
+                    aria-pressed={showFavoritesOnly}
                   >
                     <Heart className={`w-3.5 h-3.5 ${showFavoritesOnly ? 'fill-white text-white' : 'text-rose-500'}`} />
                     <span className="hidden sm:inline">Saved</span>
@@ -704,7 +715,7 @@ export default function Home() {
                           setSelectedTags([...selectedTags, tag]);
                         }
                       }}
-                      className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+                      className={`min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
                         isSelected
                           ? 'bg-[#0D5BFF] border-[#0D5BFF] text-white'
                           : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200/80 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-[#0D5BFF] hover:text-[#0D5BFF]'
@@ -720,7 +731,7 @@ export default function Home() {
                     aria-label="Filter by Curriculum"
                     value={selectedCurriculum}
                     onChange={(e) => setSelectedCurriculum(e.target.value)}
-                    className="min-h-[38px] px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 outline-none focus:border-[#0D5BFF] cursor-pointer"
+                    className="min-h-[40px] px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 outline-none focus:border-[#0D5BFF] cursor-pointer"
                   >
                     <option value="All">All Curriculums</option>
                     <option value="Bangla Medium">NCTB Bangla Medium</option>
@@ -732,7 +743,7 @@ export default function Home() {
                     aria-label="Filter by Monthly Salary Range"
                     value={selectedMaxBudget}
                     onChange={(e) => setSelectedMaxBudget(e.target.value)}
-                    className="min-h-[38px] px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 outline-none focus:border-[#0D5BFF] cursor-pointer"
+                    className="min-h-[40px] px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 outline-none focus:border-[#0D5BFF] cursor-pointer"
                   >
                     <option value="All">Any Monthly Salary</option>
                     <option value="5000">Up to ৳5,000/month</option>
@@ -743,7 +754,7 @@ export default function Home() {
                   <button
                     type="button"
                     onClick={() => setOnlyAvailableToday((prev) => !prev)}
-                    className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+                    className={`min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
                       onlyAvailableToday
                         ? 'bg-emerald-600 border-emerald-600 text-white'
                         : 'bg-slate-50 dark:bg-slate-800/60 border-slate-200/80 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:border-emerald-500'
@@ -752,31 +763,11 @@ export default function Home() {
                     Available Now
                   </button>
 
-                  {(selectedSubject !== 'All' ||
-                    selectedClass !== 'All' ||
-                    selectedDistrict !== 'All' ||
-                    selectedMode !== 'All' ||
-                    selectedCurriculum !== 'All' ||
-                    selectedMaxBudget !== 'All' ||
-                    onlyAvailableToday ||
-                    selectedTags.length > 0 ||
-                    searchQuery !== '' ||
-                    showFavoritesOnly) && (
+                  {hasActiveFilter && (
                     <button
                       type="button"
-                      onClick={() => {
-                        setSearchQuery('');
-                        setSelectedSubject('All');
-                        setSelectedClass('All');
-                        setSelectedDistrict('All');
-                        setSelectedMode('All');
-                        setSelectedCurriculum('All');
-                        setSelectedMaxBudget('All');
-                        setOnlyAvailableToday(false);
-                        setSelectedTags([]);
-                        setShowFavoritesOnly(false);
-                      }}
-                      className="text-xs font-bold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer pl-1"
+                      onClick={resetAllFilters}
+                      className="min-h-[40px] px-2 text-xs font-bold text-rose-600 dark:text-rose-400 hover:underline cursor-pointer"
                     >
                       Reset Filters
                     </button>
@@ -893,19 +884,33 @@ export default function Home() {
                   </div>
                 )
               ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-4 items-stretch">
-                  {displayedTutors.map((t) => {
-                    const isFavorite = currentUser?.savedTutors?.includes(t.id) || localFavorites.includes(t.id);
-                    return (
-                      <TutorPreviewCard
-                        key={t.id}
-                        tutor={t}
-                        isFavorite={isFavorite}
-                        onToggleFavorite={() => toggleFavorite(t.id)}
-                      />
-                    );
-                  })}
-                </div>
+                <>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-4 items-stretch">
+                    {displayedTutors.map((t) => {
+                      const isFavorite = currentUser?.savedTutors?.includes(t.id) || localFavorites.includes(t.id);
+                      return (
+                        <TutorPreviewCard
+                          key={t.id}
+                          tutor={t}
+                          isFavorite={isFavorite}
+                          onToggleFavorite={() => toggleFavorite(t.id)}
+                        />
+                      );
+                    })}
+                  </div>
+                  {hasMoreTutorsToLoad && (
+                    <div className="mt-5 flex justify-center">
+                      <button
+                        type="button"
+                        onClick={() => setVisibleTutorsLimit((prev) => prev + 18)}
+                        className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-700 hover:border-[#0D5BFF] text-xs sm:text-sm font-bold text-[#0B132B] dark:text-white hover:text-[#0D5BFF] transition-colors cursor-pointer shadow-2xs"
+                      >
+                        <span>Load More Tutors ({filteredTutors.length - displayedTutors.length} remaining)</span>
+                        <ArrowRight className="w-4 h-4" />
+                      </button>
+                    </div>
+                  )}
+                </>
               )}
             </div>
 
@@ -1143,14 +1148,14 @@ export default function Home() {
             </div>
 
             {/* Dual Journey Toggle */}
-            <div className="inline-flex p-1.5 rounded-2xl bg-white dark:bg-[#0B132B] border border-slate-200 dark:border-slate-800 shadow-xs self-start lg:self-auto">
+            <div className="inline-flex flex-wrap sm:flex-nowrap p-1.5 rounded-2xl bg-white dark:bg-[#0B132B] border border-slate-200 dark:border-slate-800 shadow-xs self-start lg:self-auto w-full sm:w-auto gap-1">
               <button
                 type="button"
                 onClick={() => setHowItWorksRole('student')}
-                className={`px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer ${
+                className={`flex-1 sm:flex-initial min-h-[42px] px-4 sm:px-5 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer whitespace-nowrap ${
                   howItWorksRole === 'student'
                     ? 'bg-[#0D5BFF] text-white shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-[#0B132B] dark:hover:text-white'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-[#0B132B] dark:hover:text-white'
                 }`}
               >
                 For Students &amp; Guardians
@@ -1158,10 +1163,10 @@ export default function Home() {
               <button
                 type="button"
                 onClick={() => setHowItWorksRole('tutor')}
-                className={`px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer ${
+                className={`flex-1 sm:flex-initial min-h-[42px] px-4 sm:px-5 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer whitespace-nowrap ${
                   howItWorksRole === 'tutor'
                     ? 'bg-[#0D5BFF] text-white shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-[#0B132B] dark:hover:text-white'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-[#0B132B] dark:hover:text-white'
                 }`}
               >
                 For Tutors &amp; Educators
@@ -1297,97 +1302,97 @@ export default function Home() {
       </section>
 
       {/* SEO Directory & Academic Curriculums across Bangladesh */}
-      <section className="relative z-10 py-16 sm:py-24 bg-slate-50/20 dark:bg-[#111A2E]/25 border-t border-slate-100/80 dark:border-slate-800/60 transition-colors duration-300" id="curriculums">
+      <section className="relative z-10 py-14 sm:py-20 bg-slate-50/20 dark:bg-[#111A2E]/25 border-t border-slate-100/80 dark:border-slate-800/60 transition-colors duration-300" id="curriculums">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           
           {/* Header */}
-          <div className="text-center mb-16">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-50 dark:bg-blue-950/40 border border-blue-100 dark:border-blue-900/50 text-[#0D5BFF] dark:text-blue-400 text-[10px] font-black uppercase tracking-widest mb-4">
-              <span>Nationwide Educational Coverage</span>
-            </div>
-            <h2 className="text-3xl sm:text-4xl lg:text-5xl font-black font-heading text-[#0B132B] dark:text-white uppercase italic">
-              Home & Online Tutors for <span className="text-[#0D5BFF]">Every Curriculum</span>
+          <div className="text-center mb-10 sm:mb-12">
+            <p className="text-xs font-black text-[#0D5BFF] dark:text-blue-400 uppercase tracking-[0.25em] mb-3">
+              Nationwide Educational Coverage
+            </p>
+            <h2 className="text-2xl sm:text-4xl lg:text-[2.75rem] font-black font-heading text-[#0B132B] dark:text-white uppercase italic tracking-tight text-balance max-w-3xl mx-auto leading-[1.1]">
+              Home &amp; Online Tutors for <span className="text-[#0D5BFF]">Every Curriculum</span>
             </h2>
-            <p className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mt-3 max-w-2xl mx-auto">
-              From English Medium Cambridge & Edexcel to National Curriculum SSC, HSC, and BUET/Medical Admission Mentors.
+            <p className="text-xs sm:text-sm font-semibold text-slate-600 dark:text-slate-300 mt-3 max-w-2xl mx-auto leading-relaxed">
+              From English Medium Cambridge &amp; Edexcel to National Curriculum SSC, HSC, and BUET/Medical Admission Mentors.
             </p>
             <p
               lang="bn"
-              className="font-bn text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-1.5 max-w-xl mx-auto"
+              className="font-bn text-xs sm:text-sm text-slate-600 dark:text-slate-300 mt-1.5 max-w-xl mx-auto leading-[1.65]"
             >
               বাংলা মিডিয়াম, ইংলিশ ভার্সন, ইংলিশ মিডিয়াম এবং ভর্তি পরীক্ষার জন্য অভিজ্ঞ গৃহশিক্ষক।
             </p>
           </div>
 
-          {/* Curriculum Categories Bento Grid */}
-          <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-6">
+          {/* Curriculum Categories Grid */}
+          <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-5 sm:gap-6">
             
-            <div className="bg-white dark:bg-[#1E293B] p-6 rounded-3xl border border-slate-100 dark:border-slate-800 shadow-sm hover:shadow-md transition-all">
-              <div className="w-12 h-12 rounded-2xl bg-blue-50 dark:bg-blue-950/40 text-[#0D5BFF] flex items-center justify-center mb-4">
-                <BookOpen className="w-6 h-6" />
+            <div className="bg-white dark:bg-[#1E293B] p-6 rounded-3xl border border-slate-200/80 dark:border-slate-800 shadow-xs hover:shadow-md transition-all flex flex-col justify-between">
+              <div>
+                <div className="w-11 h-11 rounded-2xl bg-blue-50 dark:bg-blue-950/50 text-[#0D5BFF] flex items-center justify-center mb-4">
+                  <BookOpen className="w-5 h-5" />
+                </div>
+                <h3 className="text-base font-extrabold text-[#0B132B] dark:text-white tracking-tight mb-2">
+                  English Medium
+                </h3>
+                <p className="text-xs sm:text-[13px] text-slate-600 dark:text-slate-300 leading-relaxed font-medium mb-4">
+                  Specialized tutors for Cambridge (CIE) &amp; Edexcel curriculums: IGCSE, O Level, and A Level Pure Math, Physics, Chemistry, Economics &amp; Biology.
+                </p>
               </div>
-              <h3 className="text-base font-black text-[#0B132B] dark:text-white uppercase tracking-tight mb-2">
-                English Medium
-              </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed font-medium mb-4">
-                Specialized tutors for Cambridge (CIE) & Edexcel curriculums: IGCSE, O Level, and A Level Pure Math, Physics, Chemistry, Economics & Biology.
+              <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 pt-3 border-t border-slate-100 dark:border-slate-800">
+                O Level · A Level · Edexcel / CIE
               </p>
-              <div className="flex flex-wrap gap-1.5">
-                <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[10px] font-bold text-slate-600 dark:text-slate-300">O Level</span>
-                <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[10px] font-bold text-slate-600 dark:text-slate-300">A Level</span>
-                <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[10px] font-bold text-slate-600 dark:text-slate-300">Edexcel / CIE</span>
-              </div>
             </div>
 
-            <div className="bg-white dark:bg-[#1E293B] p-6 rounded-3xl border border-slate-100 dark:border-slate-800 shadow-sm hover:shadow-md transition-all">
-              <div className="w-12 h-12 rounded-2xl bg-emerald-50 dark:bg-emerald-950/40 text-emerald-500 flex items-center justify-center mb-4">
-                <GraduationCap className="w-6 h-6" />
+            <div className="bg-white dark:bg-[#1E293B] p-6 rounded-3xl border border-slate-200/80 dark:border-slate-800 shadow-xs hover:shadow-md transition-all flex flex-col justify-between">
+              <div>
+                <div className="w-11 h-11 rounded-2xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mb-4">
+                  <GraduationCap className="w-5 h-5" />
+                </div>
+                <h3 className="text-base font-extrabold text-[#0B132B] dark:text-white tracking-tight mb-2">
+                  SSC &amp; HSC Science
+                </h3>
+                <p className="text-xs sm:text-[13px] text-slate-600 dark:text-slate-300 leading-relaxed font-medium mb-4">
+                  High-scoring mentors for National Curriculum Bangla &amp; English Version: Higher Mathematics, Physics, Chemistry, Biology, and ICT.
+                </p>
               </div>
-              <h3 className="text-base font-black text-[#0B132B] dark:text-white uppercase tracking-tight mb-2">
-                SSC & HSC Science
-              </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed font-medium mb-4">
-                High-scoring mentors for National Curriculum Bangla & English Version: Higher Mathematics, Physics, Chemistry, Biology, and ICT.
+              <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 pt-3 border-t border-slate-100 dark:border-slate-800">
+                SSC 2025/26 · HSC Science · English Version
               </p>
-              <div className="flex flex-wrap gap-1.5">
-                <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[10px] font-bold text-slate-600 dark:text-slate-300">SSC 2025/26</span>
-                <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[10px] font-bold text-slate-600 dark:text-slate-300">HSC Science</span>
-                <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[10px] font-bold text-slate-600 dark:text-slate-300">English Version</span>
-              </div>
             </div>
 
-            <div className="bg-white dark:bg-[#1E293B] p-6 rounded-3xl border border-slate-100 dark:border-slate-800 shadow-sm hover:shadow-md transition-all">
-              <div className="w-12 h-12 rounded-2xl bg-amber-50 dark:bg-amber-950/40 text-amber-500 flex items-center justify-center mb-4">
-                <Award className="w-6 h-6" />
+            <div className="bg-white dark:bg-[#1E293B] p-6 rounded-3xl border border-slate-200/80 dark:border-slate-800 shadow-xs hover:shadow-md transition-all flex flex-col justify-between">
+              <div>
+                <div className="w-11 h-11 rounded-2xl bg-amber-50 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400 flex items-center justify-center mb-4">
+                  <Award className="w-5 h-5" />
+                </div>
+                <h3 className="text-base font-extrabold text-[#0B132B] dark:text-white tracking-tight mb-2">
+                  Admission Coaching
+                </h3>
+                <p className="text-xs sm:text-[13px] text-slate-600 dark:text-slate-300 leading-relaxed font-medium mb-4">
+                  Learn from top university toppers from BUET, Dhaka University (DU &apos;Ka&apos; &amp; IBA), Medical Colleges, and GST University Clusters.
+                </p>
               </div>
-              <h3 className="text-base font-black text-[#0B132B] dark:text-white uppercase tracking-tight mb-2">
-                Admission Coaching
-              </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed font-medium mb-4">
-                Learn from top university toppers from BUET, Dhaka University (DU 'Ka' & IBA), Medical Colleges, and GST University Clusters.
+              <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 pt-3 border-t border-slate-100 dark:border-slate-800">
+                BUET Engg · Medical / DMC · DU &apos;Ka&apos; / IBA
               </p>
-              <div className="flex flex-wrap gap-1.5">
-                <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[10px] font-bold text-slate-600 dark:text-slate-300">BUET Engg</span>
-                <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[10px] font-bold text-slate-600 dark:text-slate-300">Medical / DMC</span>
-                <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[10px] font-bold text-slate-600 dark:text-slate-300">DU 'Ka' / IBA</span>
-              </div>
             </div>
 
-            <div className="bg-white dark:bg-[#1E293B] p-6 rounded-3xl border border-slate-100 dark:border-slate-800 shadow-sm hover:shadow-md transition-all">
-              <div className="w-12 h-12 rounded-2xl bg-purple-50 dark:bg-purple-950/40 text-purple-500 flex items-center justify-center mb-4">
-                <Building2 className="w-6 h-6" />
+            <div className="bg-white dark:bg-[#1E293B] p-6 rounded-3xl border border-slate-200/80 dark:border-slate-800 shadow-xs hover:shadow-md transition-all flex flex-col justify-between">
+              <div>
+                <div className="w-11 h-11 rounded-2xl bg-purple-50 dark:bg-purple-950/50 text-purple-600 dark:text-purple-400 flex items-center justify-center mb-4">
+                  <Building2 className="w-5 h-5" />
+                </div>
+                <h3 className="text-base font-extrabold text-[#0B132B] dark:text-white tracking-tight mb-2">
+                  Languages &amp; Skills
+                </h3>
+                <p className="text-xs sm:text-[13px] text-slate-600 dark:text-slate-300 leading-relaxed font-medium mb-4">
+                  Personalized 1-on-1 tutoring for Spoken English, IELTS preparation, Holy Quran &amp; Tajweed recitation, and Python / Web Programming.
+                </p>
               </div>
-              <h3 className="text-base font-black text-[#0B132B] dark:text-white uppercase tracking-tight mb-2">
-                Languages & Skills
-              </h3>
-              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed font-medium mb-4">
-                Personalized 1-on-1 tutoring for Spoken English, IELTS preparation, Holy Quran & Tajweed recitation, and Python / Web Programming.
+              <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 pt-3 border-t border-slate-100 dark:border-slate-800">
+                Spoken English · IELTS 7.5+ · Quran / Arabic
               </p>
-              <div className="flex flex-wrap gap-1.5">
-                <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[10px] font-bold text-slate-600 dark:text-slate-300">Spoken English</span>
-                <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[10px] font-bold text-slate-600 dark:text-slate-300">IELTS 7.5+</span>
-                <span className="px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-[10px] font-bold text-slate-600 dark:text-slate-300">Quran / Arabic</span>
-              </div>
             </div>
 
           </div>
@@ -1395,57 +1400,95 @@ export default function Home() {
         </div>
       </section>
 
-      {/* Footer CTA */}
-      <section className="relative z-10 py-16 sm:py-20 bg-white/20 dark:bg-transparent transition-colors duration-300">
-        <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="bg-[#0B132B] rounded-3xl p-8 sm:p-12 text-center relative overflow-hidden">
-             <div className="absolute top-0 right-0 w-64 h-64 bg-[#0D5BFF]/20 rounded-full blur-3xl -mr-32 -mt-32"></div>
-             <div className="relative z-10">
-               <h2 className="text-[2.5rem] sm:text-[3rem] lg:text-[4.25rem] font-black font-heading text-white leading-none uppercase mb-6">
-                 Ready to <span className="text-[#0D5BFF]">Start?</span>
-               </h2>
-               <p className="text-slate-300 text-base sm:text-lg mb-3 max-w-xl mx-auto">
-                 Join thousands of parents who have already upgraded their child's education with EduTrack.
-               </p>
-               <p
-                 lang="bn"
-                 className="font-bn text-sm sm:text-base font-medium text-blue-300 mb-9 max-w-xl mx-auto leading-[1.7]"
-               >
-                 আপনার সন্তানের জন্য উপযুক্ত শিক্ষক খুঁজুন সহজেই।
-               </p>
-               <div className="flex flex-col sm:flex-row justify-center items-center space-y-4 sm:space-y-0 sm:space-x-6">
-                 <motion.div whileTap={{ scale: 0.96 }} whileHover={{ scale: 1.02 }} className="w-full sm:w-auto">
-                   <Link to="/signup" onMouseEnter={() => prefetchPage('Signup')} onFocus={() => prefetchPage('Signup')} className="w-full sm:w-auto px-10 py-4 bg-[#0D5BFF] text-white font-black rounded-2xl text-sm uppercase tracking-wider hover:bg-blue-700 transition-all text-center block cursor-pointer">
-                     Get Started Now
-                   </Link>
-                 </motion.div>
-                 <motion.div whileTap={{ scale: 0.96 }} whileHover={{ scale: 1.02 }} className="w-full sm:w-auto">
-                   <a 
-                      href={androidAppLink}
-                     target="_blank" 
-                     rel="noopener noreferrer" 
-                     onClick={() => logDownloadAttempt('footer_cta')}
-                     className="w-full sm:w-auto px-10 py-4 bg-emerald-500 hover:bg-emerald-600 text-white font-black rounded-2xl text-sm uppercase tracking-wider transition-all text-center flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/10 cursor-pointer"
-                   >
-                     <Smartphone className="w-4.5 h-4.5" />
-                     Download APK
-                   </a>
-                 </motion.div>
-                 <motion.div whileTap={{ scale: 0.96 }} whileHover={{ scale: 1.02 }} className="w-full sm:w-auto">
-                   <Link to="/signup" onMouseEnter={() => prefetchPage('Signup')} onFocus={() => prefetchPage('Signup')} className="w-full sm:w-auto px-10 py-4 bg-white dark:bg-slate-100 text-[#0B132B] font-black rounded-2xl text-sm uppercase tracking-wider hover:bg-slate-200 transition-all text-center block cursor-pointer">
-                     Learn More
-                   </Link>
-                 </motion.div>
-               </div>
-             </div>
+      {/* Lower CTA & Official Android App Download Card */}
+      <section className="relative z-10 py-14 sm:py-20 bg-white/20 dark:bg-transparent transition-colors duration-300">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="bg-[#0B132B] rounded-3xl sm:rounded-[2rem] p-6 sm:p-10 lg:p-12 relative overflow-hidden border border-slate-800/80 shadow-xl">
+            <div className="absolute top-0 right-0 w-72 h-72 bg-[#0D5BFF]/20 rounded-full blur-3xl -mr-28 -mt-28 pointer-events-none" />
+            <div className="grid lg:grid-cols-12 gap-8 lg:gap-10 items-center relative z-10">
+              {/* Left: Primary Conversion Action */}
+              <div className="lg:col-span-7 text-center lg:text-left">
+                <h2 className="text-3xl sm:text-5xl lg:text-[3.5rem] font-black font-heading text-white leading-[1.02] uppercase italic mb-4 text-balance">
+                  Ready to <span className="text-[#0D5BFF]">Start?</span>
+                </h2>
+                <p className="text-slate-200 text-sm sm:text-base mb-2.5 max-w-xl mx-auto lg:mx-0 leading-relaxed">
+                  Join thousands of parents and verified educators across Bangladesh using EduTrack for transparent home and online tutoring.
+                </p>
+                <p
+                  lang="bn"
+                  className="font-bn text-sm sm:text-base font-medium text-blue-300 mb-7 max-w-xl mx-auto lg:mx-0 leading-[1.7]"
+                >
+                  আপনার সন্তানের জন্য উপযুক্ত শিক্ষক খুঁজুন সহজেই।
+                </p>
+                <div className="flex flex-col sm:flex-row justify-center lg:justify-start items-stretch sm:items-center gap-3.5">
+                  <Link
+                    to={currentUser ? '/dashboard' : '/signup'}
+                    onMouseEnter={() => prefetchPage('Signup')}
+                    onFocus={() => prefetchPage('Signup')}
+                    className="min-h-[48px] px-7 py-3.5 bg-[#0D5BFF] hover:bg-blue-600 text-white font-bold rounded-xl text-sm flex items-center justify-center gap-2 transition-all active:scale-[0.98] shadow-md shadow-blue-500/20 whitespace-nowrap"
+                  >
+                    <span>{currentUser ? 'Open Dashboard' : 'Get Started Now'}</span>
+                    <ArrowRight className="w-4 h-4" />
+                  </Link>
+                  <Link
+                    to="/#find-tutors"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      document.getElementById('find-tutors')?.scrollIntoView({ behavior: 'smooth' });
+                    }}
+                    className="min-h-[48px] px-7 py-3.5 bg-white/10 hover:bg-white/15 border border-white/20 text-white font-bold rounded-xl text-sm flex items-center justify-center gap-2 transition-all active:scale-[0.98] whitespace-nowrap"
+                  >
+                    <Search className="w-4 h-4" />
+                    <span>Browse Tutors</span>
+                  </Link>
+                </div>
+              </div>
+
+              {/* Right: Dedicated Android App Download Card */}
+              <div className="lg:col-span-5">
+                <div className="bg-slate-900/90 border border-slate-700/80 rounded-2xl sm:rounded-3xl p-5 sm:p-6 shadow-lg">
+                  <div className="flex items-center gap-3.5 mb-4">
+                    <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 border border-emerald-400/30 flex items-center justify-center text-emerald-400 shrink-0">
+                      <Smartphone className="w-6 h-6" />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-[11px] font-bold uppercase tracking-widest text-emerald-400">
+                        Official Mobile App
+                      </p>
+                      <h3 className="text-lg font-extrabold text-white leading-tight">
+                        EduTrack for Android
+                      </h3>
+                    </div>
+                  </div>
+
+                  <p className="text-xs sm:text-sm text-slate-300 leading-relaxed mb-2">
+                    Track live GPS tutor arrival, approve session logs, and receive instant tuition alerts right on your phone.
+                  </p>
+                  <p lang="bn" className="font-bn text-xs text-slate-400 leading-[1.65] mb-5">
+                    লাইভ জিপিএস ট্র্যাকিং ও ক্লাসের তাৎক্ষণিক আপডেটের জন্য অ্যান্ড্রয়েড অ্যাপ ডাউনলোড করুন।
+                  </p>
+
+                  <a
+                    href={androidAppLink}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => logDownloadAttempt('footer_cta')}
+                    className="w-full min-h-[46px] px-5 py-3 bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold rounded-xl text-xs sm:text-sm uppercase tracking-wider transition-all flex items-center justify-center gap-2 shadow-md shadow-emerald-500/20 cursor-pointer active:scale-[0.98]"
+                  >
+                    <Download className="w-4 h-4" />
+                    <span>Download Android APK</span>
+                  </a>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       </section>
 
       {/* Footer Section */}
-      <footer className="relative z-10 bg-white/85 dark:bg-[#0B132B]/90 border-t border-slate-100 dark:border-slate-800/60 py-14 px-4 md:px-0 transition-colors duration-300">
-        <div className="max-w-7xl mx-auto grid grid-cols-1 md:grid-cols-5 gap-10 mb-14">
-          <div className="col-span-1 md:col-span-2">
+      <footer className="relative z-10 bg-white/85 dark:bg-[#0B132B]/90 border-t border-slate-200/70 dark:border-slate-800/70 py-14 px-4 sm:px-6 lg:px-8 transition-colors duration-300">
+        <div className="max-w-7xl mx-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-10 mb-12">
+          <div className="sm:col-span-2">
             <div className="flex items-center gap-3 mb-4 select-none group w-fit">
               <Logo className="w-10 h-10 sm:w-11 sm:h-11 group-hover:shadow-md group-hover:shadow-blue-500/20" />
               <h4 className="text-2xl font-black text-[#0B132B] dark:text-white tracking-tight transition-colors duration-200 group-hover:text-[#0D5BFF] dark:group-hover:text-blue-400">
@@ -1458,59 +1501,99 @@ export default function Home() {
             <p lang="bn" className="font-bn text-xs text-slate-600 dark:text-slate-400 max-w-sm leading-[1.65] mb-6">
               নিরাপদ ও যাচাইকৃত হোম ও অনলাইন টিউশনের বিশ্বস্ত প্ল্যাটফর্ম।
             </p>
-            <div className="flex gap-3.5">
-              <motion.a
+            <div className="flex flex-wrap items-center gap-3">
+              <a
                 href="https://www.facebook.com/people/EduTrack-Bangladesh/61593739314956/"
                 target="_blank"
                 rel="noopener noreferrer"
                 aria-label="EduTrack Bangladesh Official Facebook Page"
                 title="Follow EduTrack Bangladesh on Facebook"
-                whileHover={{ scale: 1.08, y: -2 }}
-                whileTap={{ scale: 0.95 }}
-                className="w-11 h-11 bg-slate-50 dark:bg-slate-800 rounded-2xl border border-slate-200/80 dark:border-slate-700 flex items-center justify-center text-[#1877F2] dark:text-blue-400 hover:bg-[#1877F2] hover:text-white dark:hover:bg-[#1877F2] dark:hover:text-white hover:border-[#1877F2] hover:shadow-lg hover:shadow-blue-500/20 transition-all cursor-pointer"
+                className="inline-flex items-center gap-2 min-h-[44px] px-4 py-2 bg-slate-50 dark:bg-slate-800 rounded-xl border border-slate-200/80 dark:border-slate-700 text-[#1877F2] dark:text-blue-400 hover:bg-[#1877F2] hover:text-white dark:hover:bg-[#1877F2] dark:hover:text-white hover:border-[#1877F2] text-xs font-bold transition-all cursor-pointer"
               >
-                <svg className="w-5 h-5 fill-current" viewBox="0 0 24 24" aria-hidden="true">
+                <svg className="w-4 h-4 fill-current shrink-0" viewBox="0 0 24 24" aria-hidden="true">
                   <path d="M22.675 0H1.325C.593 0 0 .593 0 1.325v21.351C0 23.407.593 24 1.325 24H12.82v-9.294H9.692v-3.622h3.128V8.413c0-3.1 1.893-4.788 4.659-4.788 1.325 0 2.463.099 2.795.143v3.24l-1.918.001c-1.504 0-1.795.715-1.795 1.763v2.313h3.587l-.467 3.622h-3.12V24h6.116c.73 0 1.323-.593 1.323-1.325V1.325C24 .593 23.407 0 22.675 0z" />
                 </svg>
-              </motion.a>
-              <motion.div 
-                whileHover={{ scale: 1.08, y: -2 }}
-                whileTap={{ scale: 0.95 }}
-                className="w-11 h-11 bg-slate-50 dark:bg-slate-800 rounded-2xl border border-slate-200/80 dark:border-slate-700 flex items-center justify-center text-slate-500 dark:text-slate-300 hover:text-[#0D5BFF] hover:border-[#0D5BFF] hover:shadow-lg hover:shadow-blue-500/10 transition-all cursor-pointer"
-                title="Trending Tutors"
+                <span>Facebook</span>
+              </a>
+              <Link
+                to="/#find-tutors"
+                onClick={(e) => {
+                  e.preventDefault();
+                  document.getElementById('find-tutors')?.scrollIntoView({ behavior: 'smooth' });
+                }}
+                className="inline-flex items-center gap-2 min-h-[44px] px-4 py-2 bg-slate-50 dark:bg-slate-800 rounded-xl border border-slate-200/80 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:text-[#0D5BFF] hover:border-[#0D5BFF] text-xs font-bold transition-all cursor-pointer"
               >
-                <TrendingUp className="w-5 h-5" />
-              </motion.div>
-              <motion.div 
-                whileHover={{ scale: 1.08, y: -2 }}
-                whileTap={{ scale: 0.95 }}
-                className="w-11 h-11 bg-slate-50 dark:bg-slate-800 rounded-2xl border border-slate-200/80 dark:border-slate-700 flex items-center justify-center text-slate-500 dark:text-slate-300 hover:text-[#0D5BFF] hover:border-[#0D5BFF] hover:shadow-lg hover:shadow-blue-500/10 transition-all cursor-pointer"
-                title="Community Directory"
-              >
-                <Users className="w-5 h-5" />
-              </motion.div>
+                <Search className="w-4 h-4 shrink-0" />
+                <span>Find Tutors</span>
+              </Link>
             </div>
           </div>
           
           <div>
-            <h5 className="text-[10px] font-black text-[#0B132B] dark:text-white uppercase tracking-[0.2em] mb-5">Quick Links</h5>
-            <ul className="space-y-3.5">
-              <li><Link to="/signup" onMouseEnter={() => prefetchPage('Signup')} onFocus={() => prefetchPage('Signup')} className="text-slate-600 dark:text-slate-300 hover:text-[#0D5BFF] transition-all text-sm font-bold uppercase">Find a Tutor</Link></li>
-              <li><Link to="/signup" onMouseEnter={() => prefetchPage('Signup')} onFocus={() => prefetchPage('Signup')} className="text-slate-600 dark:text-slate-300 hover:text-[#0D5BFF] transition-all text-sm font-bold uppercase">Join as Tutor</Link></li>
-              <li><Link to="/login" onMouseEnter={() => prefetchPage('Login')} onFocus={() => prefetchPage('Login')} className="text-slate-600 dark:text-slate-300 hover:text-[#0D5BFF] transition-all text-sm font-bold uppercase">Login</Link></li>
+            <h5 className="text-[11px] font-black text-[#0B132B] dark:text-white uppercase tracking-[0.18em] mb-4">Quick Links</h5>
+            <ul className="space-y-3">
+              <li>
+                <Link
+                  to="/#find-tutors"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    document.getElementById('find-tutors')?.scrollIntoView({ behavior: 'smooth' });
+                  }}
+                  className="text-slate-600 dark:text-slate-300 hover:text-[#0D5BFF] dark:hover:text-blue-400 transition-colors text-sm font-semibold"
+                >
+                  Find a Tutor
+                </Link>
+              </li>
+              <li>
+                <Link
+                  to="/signup?role=tutor"
+                  onMouseEnter={() => prefetchPage('Signup')}
+                  onFocus={() => prefetchPage('Signup')}
+                  className="text-slate-600 dark:text-slate-300 hover:text-[#0D5BFF] dark:hover:text-blue-400 transition-colors text-sm font-semibold"
+                >
+                  Join as Tutor
+                </Link>
+              </li>
+              <li>
+                <Link
+                  to="/#how-it-works"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    document.getElementById('how-it-works')?.scrollIntoView({ behavior: 'smooth' });
+                  }}
+                  className="text-slate-600 dark:text-slate-300 hover:text-[#0D5BFF] dark:hover:text-blue-400 transition-colors text-sm font-semibold"
+                >
+                  How It Works
+                </Link>
+              </li>
+              <li>
+                <Link
+                  to="/login"
+                  onMouseEnter={() => prefetchPage('Login')}
+                  onFocus={() => prefetchPage('Login')}
+                  className="text-slate-600 dark:text-slate-300 hover:text-[#0D5BFF] dark:hover:text-blue-400 transition-colors text-sm font-semibold"
+                >
+                  Sign In
+                </Link>
+              </li>
             </ul>
           </div>
 
           <div>
-            <h5 className="text-[10px] font-black text-[#0B132B] dark:text-white uppercase tracking-[0.2em] mb-5">Contact</h5>
-            <p className="text-slate-600 dark:text-slate-300 text-sm font-bold uppercase mb-2">Chattogram, Bangladesh</p>
-            <p className="text-[#0D5BFF] text-sm font-bold uppercase">m13hmahadi@gmail.com</p>
+            <h5 className="text-[11px] font-black text-[#0B132B] dark:text-white uppercase tracking-[0.18em] mb-4">Contact</h5>
+            <p className="text-slate-600 dark:text-slate-300 text-sm font-semibold mb-2">Chattogram, Bangladesh</p>
+            <a
+              href="mailto:m13hmahadi@gmail.com"
+              className="text-[#0D5BFF] dark:text-blue-400 hover:underline text-sm font-semibold break-all"
+            >
+              m13hmahadi@gmail.com
+            </a>
           </div>
 
           <div>
-            <h5 className="text-[10px] font-black text-[#0B132B] dark:text-white uppercase tracking-[0.2em] mb-5">Android App</h5>
-            <p className="text-slate-600 dark:text-slate-300 text-xs font-semibold leading-relaxed mb-2">
-              Download our official mobile app for real-time tracking, alerts, and more.
+            <h5 className="text-[11px] font-black text-[#0B132B] dark:text-white uppercase tracking-[0.18em] mb-4">Android App</h5>
+            <p className="text-slate-600 dark:text-slate-300 text-xs font-medium leading-relaxed mb-2">
+              Download our official mobile app for real-time tracking, alerts, and class updates.
             </p>
             <p lang="bn" className="font-bn text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed mb-4">
               লাইভ লোকেশন ট্র্যাকিং ও ক্লাস আপডেটের জন্য অ্যান্ড্রয়েড অ্যাপ ডাউনলোড করুন।
@@ -1520,17 +1603,17 @@ export default function Home() {
               target="_blank" 
               rel="noopener noreferrer" 
               onClick={() => logDownloadAttempt('footer')}
-              className="inline-flex items-center gap-2 px-5 py-3 bg-emerald-500 hover:bg-emerald-600 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-[10px] font-black uppercase tracking-widest rounded-2xl transition-all shadow-md shadow-emerald-500/10 hover:shadow-lg hover:shadow-emerald-500/20 cursor-pointer"
+              className="inline-flex items-center justify-center gap-2 min-h-[44px] px-5 py-2.5 bg-emerald-500 hover:bg-emerald-600 dark:bg-emerald-600 dark:hover:bg-emerald-500 text-white text-xs font-bold uppercase tracking-wider rounded-xl transition-all shadow-sm shadow-emerald-500/15 cursor-pointer"
             >
               <Smartphone className="w-4 h-4" />
-              Download APK
+              <span>Download APK</span>
             </a>
           </div>
         </div>
         
-        <div className="max-w-7xl mx-auto pt-8 border-t border-slate-50 dark:border-slate-850 flex flex-col md:flex-row items-center justify-between gap-6">
-          <p className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest">
-            © {new Date().getFullYear()} EduTrack. All rights reserved.
+        <div className="max-w-7xl mx-auto pt-8 border-t border-slate-200/70 dark:border-slate-800 flex flex-col md:flex-row items-center justify-between gap-6">
+          <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-widest">
+            © {new Date().getFullYear()} EduTrack Bangladesh. All rights reserved.
           </p>
           <motion.a
             href="https://mahadihossain.vercel.app"
@@ -1540,14 +1623,14 @@ export default function Home() {
             whileInView={{ opacity: 1, y: 0 }}
             viewport={{ once: true }}
             transition={{ type: "spring", stiffness: 100, delay: 0.2 }}
-            whileHover={{ scale: 1.05, y: -2 }}
-            className="flex items-center gap-2.5 group cursor-pointer bg-slate-50/50 dark:bg-[#1E293B]/40 px-4 py-2 rounded-2xl border border-slate-100/50 dark:border-slate-800/50 hover:border-[#0D5BFF]/30 hover:bg-white dark:hover:bg-[#1E293B]/60 hover:shadow-xl hover:shadow-[#0D5BFF]/5 transition-all duration-300"
+            whileHover={{ scale: 1.03, y: -2 }}
+            className="flex items-center gap-2.5 group cursor-pointer bg-slate-50/70 dark:bg-[#1E293B]/60 px-4 py-2 rounded-2xl border border-slate-200/70 dark:border-slate-800 hover:border-[#0D5BFF]/40 hover:bg-white dark:hover:bg-[#1E293B] transition-all duration-300"
           >
-            <span className="text-[8px] font-black text-slate-400 dark:text-slate-500 uppercase italic tracking-widest group-hover:text-slate-500 dark:group-hover:text-slate-400 transition-colors duration-300">
-              Designed & Built by
+            <span className="text-[9px] font-bold text-slate-500 dark:text-slate-400 uppercase italic tracking-widest">
+              Designed &amp; Built by
             </span>
             <div className="relative">
-              <span className="text-[10px] font-black text-[#0B132B] dark:text-white uppercase italic tracking-wider group-hover:text-[#0D5BFF] transition-colors duration-300">
+              <span className="text-[11px] font-black text-[#0B132B] dark:text-white uppercase italic tracking-wider group-hover:text-[#0D5BFF] transition-colors duration-300">
                 Mohammed Mahadi Hossain
               </span>
               <span className="absolute -bottom-1 left-0 w-0 h-[2px] bg-gradient-to-r from-[#0D5BFF] to-[#1EA5FC] group-hover:w-full transition-all duration-300 rounded-full" />
@@ -1641,7 +1724,7 @@ const DEFAULT_FALLBACK_STORIES = [
     role: "Parent of Grade 9 Student",
     location: "Gulshan, Dhaka",
     rating: 5,
-    avatar: "https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&q=80&w=120",
+    avatar: "",
     badge: "ambassador"
   },
   {
@@ -1651,17 +1734,17 @@ const DEFAULT_FALLBACK_STORIES = [
     role: "Mathematics Tutor",
     location: "BUET, CSE '24",
     rating: 5,
-    avatar: "https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?auto=format&fit=crop&q=80&w=120",
+    avatar: "",
     badge: "verified_member"
   },
   {
     id: "story_3",
-    quote: "The automated bKash sandbox payment saves us from awkward monthly salary conversations. Everything is transparently logged. Our tutor from DU is exceptionally disciplined and knowledgeable.",
+    quote: "The automated bKash payment tracking saves us from awkward monthly salary conversations. Everything is transparently logged. Our tutor from DU is exceptionally disciplined and knowledgeable.",
     author: "Dr. M. A. Karim",
     role: "Parent of Grade 12 Student",
     location: "Halishahar, Chattogram",
     rating: 5,
-    avatar: "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&q=80&w=120",
+    avatar: "",
     badge: "verified_match"
   }
 ];
@@ -1685,30 +1768,30 @@ const RealUserSuccessStories = () => {
 
     const setupListener = async () => {
       try {
-        const { collection, query, where, onSnapshot, getDocs, setDoc, doc } = await import('firebase/firestore');
+        const { collection, query, where, onSnapshot, getDocs, setDoc, doc, limit } = await import('firebase/firestore');
         const { db } = await import('../lib/firebase');
 
         const reviewsRef = collection(db, 'reviews');
         
-        // Ensure the reviews collection has initial fallback stories if it is empty
-        const snap = await getDocs(reviewsRef);
-        if (snap.empty) {
-          for (const s of DEFAULT_FALLBACK_STORIES) {
-            await setDoc(doc(db, 'reviews', s.id), {
-              ...s,
-              featured: true,
-              showOnHomePage: true,
-              createdAt: new Date().toISOString()
-            });
+        // Only admins may auto-seed initial fallback stories if collection is empty
+        if (isAdmin) {
+          const snap = await getDocs(query(reviewsRef, limit(1)));
+          if (snap.empty) {
+            for (const s of DEFAULT_FALLBACK_STORIES) {
+              await setDoc(doc(db, 'reviews', s.id), {
+                ...s,
+                featured: true,
+                showOnHomePage: true,
+                createdAt: new Date().toISOString()
+              });
+            }
           }
         }
 
-        // Real-time query matching user intent:
-        // Query the reviews collection with a 'featured: true' filter to ensure data consistency.
-        // For admin, we query the entire collection so they can see everything and toggle their featured status!
+        // Bounded real-time query for featured reviews
         const q = isAdmin 
-          ? query(reviewsRef) 
-          : query(reviewsRef, where('featured', '==', true));
+          ? query(reviewsRef, limit(50)) 
+          : query(reviewsRef, where('featured', '==', true), limit(12));
 
         unsubscribe = onSnapshot(q, (snapshot) => {
           const list: any[] = [];
@@ -1902,98 +1985,91 @@ const RealUserSuccessStories = () => {
             viewport={{ once: true, margin: "-50px" }}
             transition={{ duration: 0.5, delay: idx * 0.1 }}
             whileHover={{ y: -6, scale: 1.01 }}
-            className={`bg-white dark:bg-[#1E293B]/50 p-8 rounded-[2rem] border transition-all duration-300 relative flex flex-col justify-between ${
+            className={`bg-white dark:bg-[#1E293B]/60 p-6 sm:p-7 rounded-3xl border transition-all duration-300 relative flex flex-col justify-between ${
               item.showOnHomePage === false
                 ? "opacity-60 border-dashed border-red-300 dark:border-red-900 bg-red-50/5 dark:bg-red-950/5"
-                : "border-slate-100 dark:border-slate-800/80 shadow-sm hover:shadow-2xl"
+                : "border-slate-200/80 dark:border-slate-800/80 shadow-xs hover:shadow-lg"
             }`}
           >
-            {/* Direct toggle visibility button on card for admins */}
-            {isAdmin && (
-              <div className="absolute top-5 right-5 z-20 flex gap-1.5">
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    toggleStoryVisibility(item.id);
-                  }}
-                  title={item.showOnHomePage === false ? "Show on Homepage" : "Hide from Homepage"}
-                  className={`p-1.5 rounded-xl border flex items-center gap-1.5 text-[8.5px] font-black uppercase tracking-wider transition-all cursor-pointer ${
-                    item.showOnHomePage === false
-                      ? "bg-red-500/15 border-red-500/30 text-red-500 hover:bg-red-500 hover:text-white"
-                      : "bg-emerald-500/15 border-emerald-500/30 text-emerald-500 hover:bg-emerald-500 hover:text-white"
-                  }`}
-                >
-                  {item.showOnHomePage === false ? (
-                    <>
-                      <EyeOff className="w-3.5 h-3.5" />
-                      Hidden
-                    </>
-                  ) : (
-                    <>
-                      <Eye className="w-3.5 h-3.5" />
-                      Visible
-                    </>
+            <div>
+              {/* Top row: Verification status label + optional Admin toggle */}
+              <div className="flex items-center justify-between gap-2 mb-4">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  {(item.isRealSession || item.badge === 'verified_match') && (
+                    <span className="text-emerald-600 dark:text-emerald-400 text-[11px] font-bold flex items-center gap-1">
+                      <Check className="w-3.5 h-3.5 stroke-[2.5]" /> Real Match Review
+                    </span>
                   )}
-                </button>
-              </div>
-            )}
+                  {(item.isRealTutor || item.badge === 'verified_member') && !item.isRealSession && item.badge !== 'verified_match' && (
+                    <span className="text-[#0D5BFF] dark:text-blue-400 text-[11px] font-bold flex items-center gap-1">
+                      <Check className="w-3.5 h-3.5 stroke-[2.5]" /> Verified Member
+                    </span>
+                  )}
+                  {item.badge === 'ambassador' && !item.isRealSession && !item.isRealTutor && (
+                    <span className="text-purple-600 dark:text-purple-400 text-[11px] font-bold">
+                      ★ Platform Ambassador
+                    </span>
+                  )}
+                  {(item.isFallback || (!item.badge && !item.isRealSession && !item.isRealTutor)) && (
+                    <span className="text-slate-500 dark:text-slate-400 text-[11px] font-bold">
+                      Platform Ambassador
+                    </span>
+                  )}
+                </div>
 
-            {/* Dynamic badge indicator showing real verification status */}
-            <div className="absolute top-6 left-8 flex items-center gap-1.5">
-              {item.isRealSession && (
-                <span className="bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-[8px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full flex items-center gap-1">
-                  <Check className="w-2.5 h-2.5 stroke-[3]" /> Real Match Review
-                </span>
-              )}
-              {item.isRealTutor && (
-                <span className="bg-[#0D5BFF]/10 text-[#0D5BFF] text-[8px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full flex items-center gap-1">
-                  <Check className="w-2.5 h-2.5 stroke-[3]" /> Verified Member
-                </span>
-              )}
-              {item.badge === 'verified_match' && !item.isRealSession && (
-                <span className="bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-[8px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full flex items-center gap-1">
-                  <Check className="w-2.5 h-2.5 stroke-[3]" /> Real Match Review
-                </span>
-              )}
-              {item.badge === 'verified_member' && !item.isRealTutor && (
-                <span className="bg-[#0D5BFF]/10 text-[#0D5BFF] text-[8px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full flex items-center gap-1">
-                  <Check className="w-2.5 h-2.5 stroke-[3]" /> Verified Member
-                </span>
-              )}
-              {item.badge === 'ambassador' && (
-                <span className="bg-purple-500/10 text-purple-600 dark:text-purple-400 text-[8px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full flex items-center gap-1">
-                  ★ Platform Ambassador
-                </span>
-              )}
-              {(item.isFallback || (!item.badge && !item.isRealSession && !item.isRealTutor)) && (
-                <span className="bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 text-[8px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full">
-                  Platform Ambassador
-                </span>
-              )}
-            </div>
-
-            {!isAdmin && (
-              <div className="absolute top-6 right-8 text-blue-500/10 dark:text-blue-400/5 pointer-events-none">
-                <Quote className="w-14 h-14 rotate-180" />
+                {isAdmin ? (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      toggleStoryVisibility(item.id);
+                    }}
+                    title={item.showOnHomePage === false ? "Show on Homepage" : "Hide from Homepage"}
+                    className={`p-1.5 rounded-xl border flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider transition-all cursor-pointer shrink-0 ${
+                      item.showOnHomePage === false
+                        ? "bg-red-500/15 border-red-500/30 text-red-500 hover:bg-red-500 hover:text-white"
+                        : "bg-emerald-500/15 border-emerald-500/30 text-emerald-500 hover:bg-emerald-500 hover:text-white"
+                    }`}
+                  >
+                    {item.showOnHomePage === false ? (
+                      <>
+                        <EyeOff className="w-3.5 h-3.5" />
+                        <span>Hidden</span>
+                      </>
+                    ) : (
+                      <>
+                        <Eye className="w-3.5 h-3.5" />
+                        <span>Visible</span>
+                      </>
+                    )}
+                  </button>
+                ) : (
+                  <Quote className="w-6 h-6 text-blue-500/20 dark:text-blue-400/15 rotate-180 shrink-0" />
+                )}
               </div>
-            )}
-            <div className="pt-6">
-              <div className="flex gap-1 mb-5">
+
+              <div className="flex gap-1 mb-4">
                 {Array.from({ length: Math.round(item.rating || 5) }).map((_, i) => (
                   <Star key={i} className="w-4 h-4 text-amber-400 fill-amber-400" />
                 ))}
               </div>
               <p className="text-slate-600 dark:text-slate-300 font-medium text-sm leading-relaxed mb-6 italic relative z-10">
-                "{item.quote}"
+                &ldquo;{item.quote}&rdquo;
               </p>
             </div>
-            <div className="flex items-center gap-4 mt-auto pt-6 border-t border-slate-50 dark:border-slate-800/40">
-              <div>
-                <h4 className="text-xs font-black text-[#0B132B] dark:text-white uppercase tracking-wider">{item.author}</h4>
-                <p className="text-[10px] font-black text-[#0D5BFF] uppercase tracking-wider mt-0.5">{item.role}</p>
-                <p className="text-[9px] font-bold text-slate-400 dark:text-slate-500 uppercase tracking-widest mt-0.5">
-                  {item.location} {item.tutorUni ? `• ${item.tutorUni}` : ''}
+            <div className="flex items-center gap-3 mt-auto pt-4 border-t border-slate-100 dark:border-slate-800/60">
+              <UserAvatar
+                src={item.avatar}
+                name={item.author || 'User'}
+                className="w-9 h-9 rounded-full border border-slate-200/70 dark:border-slate-700 shrink-0"
+                fallbackClassName="bg-blue-50 dark:bg-blue-950/60 text-[#0D5BFF] dark:text-blue-300"
+                textClassName="text-xs font-extrabold"
+              />
+              <div className="min-w-0">
+                <h4 className="text-xs font-extrabold text-[#0B132B] dark:text-white tracking-wide truncate">{item.author}</h4>
+                <p className="text-[11px] font-bold text-[#0D5BFF] dark:text-blue-400 mt-0.5 truncate">{item.role}</p>
+                <p className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                  {item.location} {item.tutorUni ? `· ${item.tutorUni}` : ''}
                 </p>
               </div>
             </div>
@@ -2069,11 +2145,11 @@ const AdminTestimonialManager = ({
       const fetchCandidates = async () => {
         try {
           setCandidatesLoading(true);
-          const { collection, query, where, getDocs, doc, getDoc } = await import('firebase/firestore');
+          const { collection, query, where, getDocs, doc, getDoc, limit } = await import('firebase/firestore');
           const { db } = await import('../lib/firebase');
 
           const sessionsRef = collection(db, 'sessions');
-          const qSessions = query(sessionsRef, where('rating', '>', 0));
+          const qSessions = query(sessionsRef, where('rating', '>', 0), limit(40));
           const sessionsSnap = await getDocs(qSessions);
           
           const candidates: any[] = [];
@@ -2165,11 +2241,7 @@ const AdminTestimonialManager = ({
   }, [selectedStoryId]);
 
   const avatarPresets = [
-    { name: "Female Parent", url: "https://images.unsplash.com/photo-1544005313-94ddf0286df2?auto=format&fit=crop&q=80&w=120" },
-    { name: "Male Student/Tutor", url: "https://images.unsplash.com/photo-1506794778202-cad84cf45f1d?auto=format&fit=crop&q=80&w=120" },
-    { name: "Male Parent", url: "https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&q=80&w=120" },
-    { name: "Female Student/Tutor", url: "https://images.unsplash.com/photo-1494790108377-be9c29b29330?auto=format&fit=crop&q=80&w=120" },
-    { name: "Female Educator", url: "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=120" }
+    { name: "Initials Monogram", url: "" }
   ];
 
   const handleUpdateStoryInList = () => {
@@ -2732,26 +2804,27 @@ const FAQAccordionList = () => {
   ];
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3.5">
       {faqs.map((faq, idx) => {
         const isOpen = openIndex === idx;
         return (
           <div 
             key={idx} 
-            className="border border-slate-100 dark:border-slate-800/80 rounded-2xl overflow-hidden bg-slate-50/50 dark:bg-[#1E293B]/20 hover:bg-white dark:hover:bg-[#1E293B]/40 transition-all duration-300"
+            className="border border-slate-200/80 dark:border-slate-800/80 rounded-2xl overflow-hidden bg-slate-50/70 dark:bg-[#1E293B]/30 hover:bg-white dark:hover:bg-[#1E293B]/50 transition-all duration-200"
           >
             <button
               type="button"
               onClick={() => setOpenIndex(isOpen ? null : idx)}
-              className="w-full px-6 py-5 flex items-center justify-between gap-4 text-left select-none focus:outline-none cursor-pointer"
+              aria-expanded={isOpen}
+              className="w-full min-h-[56px] px-5 sm:px-6 py-4 sm:py-5 flex items-center justify-between gap-4 text-left select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0D5BFF] cursor-pointer"
             >
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-3 min-w-0">
                 <HelpCircle className="w-5 h-5 text-[#0D5BFF] shrink-0" />
-                <span className="text-sm font-black text-[#0B132B] dark:text-white uppercase tracking-wide">
+                <span className="text-sm sm:text-base font-bold text-[#0B132B] dark:text-white leading-snug">
                   {faq.q}
                 </span>
               </div>
-              <div className="p-1 bg-slate-100 dark:bg-slate-800 rounded-lg text-slate-500 dark:text-slate-400">
+              <div className="p-1.5 bg-slate-100 dark:bg-slate-800 rounded-lg text-slate-600 dark:text-slate-300 shrink-0">
                 {isOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
               </div>
             </button>
@@ -2762,9 +2835,9 @@ const FAQAccordionList = () => {
                   initial={{ height: 0, opacity: 0 }}
                   animate={{ height: "auto", opacity: 1 }}
                   exit={{ height: 0, opacity: 0 }}
-                  transition={{ duration: 0.25, ease: "easeInOut" }}
+                  transition={{ duration: 0.22, ease: "easeInOut" }}
                 >
-                  <div className="px-6 pb-6 pt-1 text-slate-600 dark:text-slate-300 text-sm font-medium leading-relaxed border-t border-slate-100/50 dark:border-slate-800/40">
+                  <div className="px-5 sm:px-6 pb-5 pt-3 text-slate-600 dark:text-slate-300 text-sm font-medium leading-relaxed border-t border-slate-200/60 dark:border-slate-800/60">
                     {faq.a}
                   </div>
                 </motion.div>

@@ -10,6 +10,7 @@ import {
 } from '../../shared/profileCompletion';
 import { resolveApplicationTrackerState, formatDhakaDateTime } from '../../shared/tuitionLifecycle';
 import { sendWorkflowEmailNotification } from '../services/mailService';
+import { useBackHandler } from '../utils/mobileWebView';
 import {
   ArrowLeft,
   MapPin,
@@ -167,7 +168,10 @@ export default function TuitionDetail() {
   const [applyMessage, setApplyMessage] = useState<string>('');
   const [proposedRate, setProposedRate] = useState<string>('');
   const [submittingApp, setSubmittingApp] = useState<boolean>(false);
+  const [selectingTutorId, setSelectingTutorId] = useState<string | null>(null);
   const [appStatusMsg, setAppStatusMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+
+  useBackHandler(applyModalOpen, () => setApplyModalOpen(false), 'tuition-detail-apply-modal');
 
   const tutorCompletion = calculateProfileCompletion(currentUser);
   const tutorMarketplaceAccess = evaluateRoleMarketplaceAccess(currentUser);
@@ -318,7 +322,7 @@ export default function TuitionDetail() {
 
   const handleSubmitApplication = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!tuition || !currentUser) return;
+    if (!tuition || !currentUser || submittingApp) return;
     if (currentUser.role === 'tutor' && !tutorMarketplaceAccess.allowed) {
       setAppStatusMsg({
         type: 'error',
@@ -404,7 +408,8 @@ export default function TuitionDetail() {
   };
 
   const handleSelectTutorForTuition = async (tuitionId: string, targetTutorId: string) => {
-    if (!tuition || !currentUser) return;
+    if (!tuition || !currentUser || selectingTutorId) return;
+    setSelectingTutorId(targetTutorId);
     try {
       const targetApp = tuition.applications?.find((a) => a.tutorId === targetTutorId);
       const updatedApps = (tuition.applications || []).map((app) =>
@@ -455,6 +460,8 @@ export default function TuitionDetail() {
       setTuition((prev) => (prev ? { ...prev, applications: updatedApps, status: 'assigned' } : prev));
     } catch (err) {
       console.error('Error selecting tutor for tuition:', err);
+    } finally {
+      setSelectingTutorId(null);
     }
   };
 
@@ -798,10 +805,11 @@ export default function TuitionDetail() {
                       ) : (
                         <button
                           type="button"
+                          disabled={Boolean(selectingTutorId)}
                           onClick={() => handleSelectTutorForTuition(tuition.id, app.tutorId)}
-                          className="px-4 py-2 rounded-lg bg-[#0B132B] dark:bg-[#0D5BFF] text-white text-xs font-semibold hover:opacity-90 transition-opacity cursor-pointer"
+                          className="px-4 py-2 rounded-lg bg-[#0B132B] dark:bg-[#0D5BFF] text-white text-xs font-semibold hover:opacity-90 disabled:opacity-50 transition-opacity cursor-pointer"
                         >
-                          Select Tutor
+                          {selectingTutorId === app.tutorId ? 'Selecting...' : 'Select Tutor'}
                         </button>
                       )}
                     </div>
@@ -838,8 +846,14 @@ export default function TuitionDetail() {
 
         {/* Tutor Application Modal */}
         {applyModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs">
-            <div className="w-full max-w-md bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200 dark:border-slate-800 p-6 shadow-xl">
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs"
+            onClick={() => setApplyModalOpen(false)}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200 dark:border-slate-800 p-6 shadow-xl"
+            >
               <h3 className="text-lg font-bold text-slate-900 dark:text-white">
                 Apply for Tuition Circular
               </h3>

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useMemo, memo, lazy, Suspense } from 'react';
+import React, { useState, useEffect, useRef, useMemo, memo, lazy, Suspense, useDeferredValue } from 'react';
 import { useLocation, useNavigate, Link } from 'react-router-dom';
 import { useAppStore, User, Session } from '../../store';
 import { useShallow } from 'zustand/react/shallow';
@@ -90,7 +90,7 @@ import {
   matchesClassFilter,
   matchesDistrictFilter,
 } from '../../../shared/tutorListing';
-import { canViewTutorPhoto } from '../../../shared/tutorPrivacy';
+import { canUnlockTutorContact, canViewTutorPhoto, hasActiveOrPendingBooking } from '../../../shared/tutorPrivacy';
 import UserAvatar from '../../components/UserAvatar';
 import ProfileCompletionGate from '../../components/ProfileCompletionGate';
 import { lazyWithRetry } from '../../utils/lazyWithRetry';
@@ -335,6 +335,9 @@ export default function StudentDashboard() {
     confirmTrialSession,
     proposeSessionReschedule,
     updateNotificationPreferences,
+    notifications,
+    markAsRead,
+    markAllAsRead,
   } = useAppStore(useShallow((state) => ({
     currentUser: state.currentUser,
     users: state.users,
@@ -359,9 +362,18 @@ export default function StudentDashboard() {
     confirmTrialSession: state.confirmTrialSession,
     proposeSessionReschedule: state.proposeSessionReschedule,
     updateNotificationPreferences: state.updateNotificationPreferences,
+    notifications: state.notifications,
+    markAsRead: state.markAsRead,
+    markAllAsRead: state.markAllAsRead,
   })));
   const [searchTerm, setSearchTerm] = useState('');
+  const deferredSearch = useDeferredValue(searchTerm);
   const [debouncedSearch, setDebouncedSearch] = useState('');
+  const TUTORS_PAGE_SIZE = 20;
+  const [tutorDisplayCount, setTutorDisplayCount] = useState(TUTORS_PAGE_SIZE);
+  const [showNotifDropdown, setShowNotifDropdown] = useState(false);
+  const notifDropdownRef = useRef<HTMLDivElement>(null);
+  const [confirmDeleteChildId, setConfirmDeleteChildId] = useState<string | null>(null);
 
   const [recentSearches, setRecentSearches] = useState<string[]>(() => {
     try {
@@ -428,6 +440,9 @@ export default function StudentDashboard() {
       if (subjectDropdownRef.current && !subjectDropdownRef.current.contains(event.target as Node)) {
         setIsSubjectDropdownOpen(false);
       }
+      if (notifDropdownRef.current && !notifDropdownRef.current.contains(event.target as Node)) {
+        setShowNotifDropdown(false);
+      }
     };
     document.addEventListener('mousedown', handleClickOutside);
     return () => {
@@ -435,6 +450,14 @@ export default function StudentDashboard() {
     };
   }, []);
   const [selectedTutor, setSelectedTutor] = useState<User | null>(null);
+
+  useEffect(() => {
+    if (!selectedTutor) return;
+    const live = users.find((u) => u.id === selectedTutor.id);
+    if (live && live !== selectedTutor) {
+      setSelectedTutor(live);
+    }
+  }, [users, selectedTutor?.id]);
   const [isRefreshingLocation, setIsRefreshingLocation] = useState(false);
   const [showLocationDeniedModal, setShowLocationDeniedModal] = useState(false);
   const [locationErrorMessage, setLocationErrorMessage] = useState('');
@@ -1091,12 +1114,16 @@ export default function StudentDashboard() {
 
   
   // Booking state
-  const [bookingDate, setBookingDate] = useState(new Date().toISOString().split('T')[0]);
+  const [bookingDate, setBookingDate] = useState(() => getDhakaDateString(new Date(), 0));
   const [bookingSlot, setBookingSlot] = useState('');
   const [bookingSubject, setBookingSubject] = useState<string[]>([]);
   const [bookingIsTrial, setBookingIsTrial] = useState(false);
   const [bookingSuccess, setBookingSuccess] = useState(false);
   const [isBooking, setIsBooking] = useState(false);
+
+  useEffect(() => {
+    setTutorDisplayCount(TUTORS_PAGE_SIZE);
+  }, [deferredSearch, debouncedSearch, filterSubjects, filterVersion, filterClass, filterArea, filterDistrict, filterThana, filterRating, filterGender, showShortlistedOnly]);
   const [pipelineRescheduleId, setPipelineRescheduleId] = useState<string | null>(null);
   const [pipelineRescheduleDateTime, setPipelineRescheduleDateTime] = useState('');
   const [savingNotifPref, setSavingNotifPref] = useState(false);
@@ -1188,11 +1215,22 @@ export default function StudentDashboard() {
 
   const handleBookingSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isBooking) return;
     if (!selectedTutor || !currentUser || !bookingDate || !bookingSlot || bookingSubject.length === 0) {
       useAppStore.getState().sendNotification(
-        currentUser.id,
+        currentUser?.id || '',
         'Incomplete Session Criteria',
         'Please define all required properties (date, slot, and subjects) first.',
+        'warning'
+      );
+      return;
+    }
+
+    if (hasActiveOrPendingBooking(currentUser.id, selectedTutor.id, mySessions)) {
+      useAppStore.getState().sendNotification(
+        currentUser.id,
+        'Booking Already Active',
+        'You already have an active or pending booking with this tutor.',
         'warning'
       );
       return;
@@ -1468,9 +1506,73 @@ export default function StudentDashboard() {
              <Compass className="w-4 h-4 shrink-0" />
              <span className="hidden sm:inline text-xs font-bold">Quick Start</span>
            </button>
-           <button className="w-12 h-12 bg-white border border-slate-100 rounded-2xl flex items-center justify-center text-slate-400 hover:text-[#0B132B] hover:shadow-lg transition-all">
-              <Bell className="w-5 h-5" />
-           </button>
+           <div className="relative" ref={notifDropdownRef}>
+             <button
+               type="button"
+               onClick={() => setShowNotifDropdown((prev) => !prev)}
+               aria-label="Notifications"
+               className="relative w-11 h-11 bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-700 rounded-xl flex items-center justify-center text-slate-600 dark:text-slate-300 hover:text-[#0D5BFF] transition-colors cursor-pointer"
+             >
+               <Bell className="w-5 h-5" />
+               {notifications.filter((n) => n.userId === currentUser.id && !n.isRead).length > 0 && (
+                 <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-rose-500 text-white text-[10px] font-black flex items-center justify-center">
+                   {notifications.filter((n) => n.userId === currentUser.id && !n.isRead).length}
+                 </span>
+               )}
+             </button>
+             {showNotifDropdown && (
+               <div className="absolute right-0 mt-2 w-80 max-w-[calc(100vw-24px)] bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl z-50 overflow-hidden">
+                 <div className="px-4 py-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
+                   <span className="text-xs font-black uppercase tracking-wider text-[#0B132B] dark:text-white">
+                     Notifications
+                   </span>
+                   {notifications.some((n) => n.userId === currentUser.id && !n.isRead) && (
+                     <button
+                       type="button"
+                       onClick={() => markAllAsRead()}
+                       className="text-[11px] font-bold text-[#0D5BFF] hover:underline cursor-pointer"
+                     >
+                       Mark all read
+                     </button>
+                   )}
+                 </div>
+                 <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
+                   {notifications
+                     .filter((n) => n.userId === currentUser.id)
+                     .slice(0, 12)
+                     .map((n) => (
+                       <button
+                         key={n.id}
+                         type="button"
+                         onClick={() => {
+                           if (!n.isRead) markAsRead(n.id);
+                         }}
+                         className={`w-full text-left px-4 py-3 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors cursor-pointer ${
+                           !n.isRead ? 'bg-blue-50/40 dark:bg-blue-950/20' : ''
+                         }`}
+                       >
+                         <div className="flex items-start justify-between gap-2">
+                           <p className="text-xs font-bold text-[#0B132B] dark:text-white leading-snug">
+                             {n.title}
+                           </p>
+                           {!n.isRead && (
+                             <span className="w-2 h-2 rounded-full bg-[#0D5BFF] shrink-0 mt-1" />
+                           )}
+                         </div>
+                         <p className="text-[11px] text-slate-600 dark:text-slate-300 mt-0.5 leading-relaxed">
+                           {n.message}
+                         </p>
+                       </button>
+                     ))}
+                   {notifications.filter((n) => n.userId === currentUser.id).length === 0 && (
+                     <p className="px-4 py-8 text-center text-xs text-slate-500 dark:text-slate-400">
+                       No recent notifications.
+                     </p>
+                   )}
+                 </div>
+               </div>
+             )}
+           </div>
         </div>
       </div>
 
@@ -2082,13 +2184,13 @@ export default function StudentDashboard() {
 
             <div className="grid lg:grid-cols-3 gap-8">
               <div className="lg:col-span-2 space-y-6">
-                <h3 className="text-2xl font-black text-[#0B132B] uppercase italic">Accepted Tuitions & Engagements</h3>
+                <h3 className="text-2xl font-black text-[#0B132B] dark:text-white uppercase italic">Accepted Tuitions &amp; Engagements</h3>
                 <div className="space-y-4">
                   {mySessions.filter(s => s.status === 'scheduled' || s.status === 'active').length === 0 ? (
-                    <div className="bg-slate-50 rounded-[2.5rem] p-10 border border-slate-100 text-center space-y-4">
+                    <div className="bg-slate-50 dark:bg-[#111A2E] rounded-[2.5rem] p-10 border border-slate-100 dark:border-slate-800 text-center space-y-4">
                       <Calendar className="w-10 h-10 text-slate-400 mx-auto" />
                       <div>
-                        <p className="text-xs font-black text-slate-800 uppercase tracking-wider">No Accepted Tuitions Found</p>
+                        <p className="text-xs font-black text-slate-800 dark:text-white uppercase tracking-wider">No Accepted Tuitions Found</p>
                         <p className="text-[10px] font-medium text-slate-600 dark:text-slate-300 uppercase tracking-widest mt-1">
                           You don't have any accepted/confirmed tuition connections yet.
                         </p>
@@ -2184,8 +2286,8 @@ export default function StudentDashboard() {
                 </div>
               </div>
                            <div className="space-y-6">
-                <h3 className="text-2xl font-black text-[#0B132B] uppercase italic">Expert Radius</h3>
-                 <div className="bg-slate-50 rounded-[3rem] p-4 border border-slate-100 h-64 overflow-hidden relative">
+                <h3 className="text-2xl font-black text-[#0B132B] dark:text-white uppercase italic">Expert Radius</h3>
+                 <div className="bg-slate-50 dark:bg-[#111A2E] rounded-[3rem] p-4 border border-slate-100 dark:border-slate-800 h-64 overflow-hidden relative">
                     {currentUser?.location ? (
                       <AppErrorBoundary level="widget" sectionName="Expert Radius Map">
                         <Suspense fallback={<MapLoading />}>
@@ -2827,7 +2929,7 @@ export default function StudentDashboard() {
                           </AnimatePresence>
                         ) : (
                           <div className="lg:max-h-[720px] lg:overflow-y-auto custom-scrollbar flex flex-col gap-3.5 lg:pr-1">
-                            {filteredTutors.map((tutor, index) => (
+                            {filteredTutors.slice(0, tutorDisplayCount).map((tutor, index) => (
                               <TutorRow
                                 key={tutor.id}
                                 index={index}
@@ -2844,6 +2946,15 @@ export default function StudentDashboard() {
                                 }}
                               />
                             ))}
+                            {filteredTutors.length > tutorDisplayCount && (
+                              <button
+                                type="button"
+                                onClick={() => setTutorDisplayCount((c) => c + TUTORS_PAGE_SIZE)}
+                                className="w-full py-3 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-bold text-[#0B132B] dark:text-white transition-colors cursor-pointer"
+                              >
+                                Load More Tutors ({filteredTutors.length - tutorDisplayCount} remaining)
+                              </button>
+                            )}
                           </div>
                         )}
                       </div>
@@ -3166,7 +3277,46 @@ export default function StudentDashboard() {
 
                         <div className="h-px bg-slate-100 dark:bg-slate-800 mb-8" />
 
-                        {bookingSuccess ? (
+                        {(() => {
+                          const existingWithSelected = hasActiveOrPendingBooking(
+                            currentUser.id,
+                            selectedTutor.id,
+                            mySessions
+                          );
+                          if (existingWithSelected) {
+                            return (
+                              <div className="p-6 bg-blue-50/70 dark:bg-blue-950/30 rounded-3xl border border-blue-200/80 dark:border-blue-800/60 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                                <div>
+                                  <p className="text-xs font-black uppercase tracking-wider text-[#0D5BFF]">
+                                    Booking Already Active or Pending
+                                  </p>
+                                  <p className="text-xs text-slate-600 dark:text-slate-300 mt-1">
+                                    You already have a {existingWithSelected.status.replace(/_/g, ' ')} tuition record with {selectedTutor.name}.
+                                  </p>
+                                </div>
+                                <div className="flex items-center gap-2 shrink-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleTabChange('overview')}
+                                    className="px-4 py-2.5 rounded-xl bg-[#0D5BFF] hover:bg-blue-700 text-white text-xs font-bold cursor-pointer"
+                                  >
+                                    View Status
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setSelectedRecipientId(selectedTutor.id);
+                                      handleTabChange('messages');
+                                    }}
+                                    className="px-4 py-2.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-bold text-[#0B132B] dark:text-white cursor-pointer"
+                                  >
+                                    Message
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          }
+                          return bookingSuccess ? (
                           <motion.div initial={{ opacity: 0, scale: 0.9 }} animate={{ opacity: 1, scale: 1 }} className="p-8 bg-emerald-50 dark:bg-emerald-950/40 rounded-[2.5rem] text-left md:text-center border border-emerald-100 dark:border-emerald-900/40">
                             <CheckCircle className="w-10 h-10 text-emerald-500 ml-0 mr-auto md:mx-auto mb-4" />
                             <h4 className="text-lg font-black text-emerald-900 dark:text-emerald-200 uppercase italic">Binding Success</h4>
@@ -3483,13 +3633,13 @@ export default function StudentDashboard() {
                               </label>
 
                               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                                <button 
+                                  <button 
                                   type="button"
                                   onClick={() => {
                                     setSelectedRecipientId(selectedTutor.id);
                                     handleTabChange('messages');
                                   }}
-                                  className="py-5 bg-white border-2 border-slate-100 text-[#0B132B] rounded-3xl text-[11px] font-black uppercase italic tracking-[0.2em] hover:bg-slate-50 transition-all flex items-center justify-center gap-3"
+                                  className="py-5 bg-white dark:bg-slate-800 border-2 border-slate-100 dark:border-slate-700 text-[#0B132B] dark:text-white rounded-3xl text-[11px] font-black uppercase italic tracking-[0.2em] hover:bg-slate-50 dark:hover:bg-slate-700 transition-all flex items-center justify-center gap-3 cursor-pointer"
                                 >
                                   <Send className="w-4 h-4" />
                                   Message Expert
@@ -3514,7 +3664,8 @@ export default function StudentDashboard() {
                                 </motion.button>
                               </div>
                             </form>
-                          )}
+                          );
+                        })()}
                         </div>
                     </>
                   ) : (
@@ -3559,40 +3710,67 @@ export default function StudentDashboard() {
              </div>
              <div className="w-full">
                 <section className="bg-white dark:bg-[#111A2E] rounded-2xl sm:rounded-3xl p-5 sm:p-7 border border-slate-200/80 dark:border-slate-800 shadow-sm transition-colors h-fit w-full">
-                   <h4 className="text-lg sm:text-xl font-black text-[#0B132B] dark:text-white uppercase italic mb-5">Lesson History</h4>
-                   <div className="space-y-4">
-                      {mySessions.map(sess => (
-                        <div key={sess.id} className="flex items-center justify-between p-6 bg-slate-50 dark:bg-slate-950/40 rounded-2xl border border-slate-100 dark:border-slate-800/80">
-                           <div>
-                              <p className="text-xs font-black text-[#0B132B] uppercase italic">{sess.subject}</p>
-                              <p className="text-[8px] font-black text-slate-400 uppercase tracking-widest">{new Date(sess.scheduledTime).toLocaleDateString()}</p>
-                           </div>
-                           <div className="flex flex-col items-end gap-2">
-                             <span className={`px-3 py-1 rounded-full text-[8px] font-black uppercase tracking-widest ${
-                               sess.status === 'completed' ? 'bg-emerald-50 text-emerald-600' : 'bg-slate-200 text-slate-500'
-                             }`}>
-                               {sess.status}
-                             </span>
-                             {sess.status === 'completed' && !sess.rating && (
-                               <button 
-                                 onClick={() => setPendingRatingSession(sess)}
-                                 className="text-[8px] font-black text-[#0D5BFF] uppercase tracking-widest hover:underline flex items-center gap-1"
-                               >
-                                 <Star className="w-2 h-2 fill-[#0D5BFF]" />
-                                 Rate Tutor
-                               </button>
-                             )}
-                             {sess.rating && (
-                               <div className="flex items-center gap-1">
-                                 {[1,2,3,4,5].map(st => (
-                                   <Star key={st} className={`w-2 h-2 ${st <= sess.rating! ? 'fill-amber-400 text-amber-400' : 'text-slate-200'}`} />
-                                 ))}
-                               </div>
-                             )}
-                           </div>
-                        </div>
-                      ))}
+                   <div className="flex items-center justify-between gap-3 mb-5">
+                     <h4 className="text-lg sm:text-xl font-black text-[#0B132B] dark:text-white uppercase italic">Lesson History</h4>
+                     <span className="text-[10px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest tabular-nums">
+                       {mySessions.length} Total
+                     </span>
                    </div>
+                   {mySessions.length === 0 ? (
+                     <div className="p-8 rounded-2xl border border-dashed border-slate-200 dark:border-slate-800 text-center space-y-1.5">
+                       <p className="text-xs font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider">
+                         No Lesson History Yet
+                       </p>
+                       <p lang="bn" className="font-bn text-xs text-slate-500 dark:text-slate-400">
+                         কোনো টিউটরের সাথে ক্লাস বুক বা সম্পন্ন করলে এখানে ইতিহাস দেখা যাবে।
+                       </p>
+                     </div>
+                   ) : (
+                     <div className="space-y-3">
+                        {mySessions.slice(0, 40).map(sess => {
+                          const sessionTutor = users.find(u => u.id === sess.tutorId);
+                          return (
+                          <div key={sess.id} className="flex items-center justify-between gap-4 p-4 sm:p-5 bg-slate-50 dark:bg-slate-950/40 rounded-2xl border border-slate-100 dark:border-slate-800/80">
+                             <div className="min-w-0">
+                                <p className="text-xs sm:text-sm font-black text-[#0B132B] dark:text-white uppercase italic truncate">
+                                  {sess.subject}{sessionTutor ? ` • ${sessionTutor.name}` : ''}
+                                </p>
+                                <p className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mt-0.5 tabular-nums">
+                                  {formatDhakaDateTime(sess.scheduledTime)}
+                                </p>
+                             </div>
+                             <div className="flex flex-col items-end gap-2 shrink-0">
+                               <span className={`px-3 py-1 rounded-full text-[9px] font-black uppercase tracking-widest ${
+                                 sess.status === 'completed'
+                                   ? 'bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400'
+                                   : sess.status === 'cancelled' || sess.status === 'rejected'
+                                   ? 'bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400'
+                                   : 'bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300'
+                               }`}>
+                                 {sess.status.replace(/_/g, ' ')}
+                               </span>
+                               {sess.status === 'completed' && !sess.rating && (
+                                 <button 
+                                   type="button"
+                                   onClick={() => setPendingRatingSession(sess)}
+                                   className="text-[9px] font-black text-[#0D5BFF] dark:text-blue-400 uppercase tracking-widest hover:underline flex items-center gap-1 cursor-pointer"
+                                 >
+                                   <Star className="w-2.5 h-2.5 fill-[#0D5BFF]" />
+                                   Rate Tutor
+                                 </button>
+                               )}
+                               {sess.rating && (
+                                 <div className="flex items-center gap-1">
+                                   {[1,2,3,4,5].map(st => (
+                                     <Star key={st} className={`w-2.5 h-2.5 ${st <= sess.rating! ? 'fill-amber-400 text-amber-400' : 'text-slate-300 dark:text-slate-700'}`} />
+                                   ))}
+                                 </div>
+                               )}
+                             </div>
+                          </div>
+                        );})}
+                     </div>
+                   )}
                 </section>
              </div>
           </motion.div>
@@ -3936,63 +4114,55 @@ export default function StudentDashboard() {
             transition={{ duration: 0.04, ease: "easeOut" }}
             className="grid lg:grid-cols-3 gap-8 h-auto lg:h-[700px]"
           >
-            <div className={`lg:col-span-1 bg-white rounded-[3rem] p-8 border border-slate-100 shadow-sm overflow-hidden flex flex-col ${selectedRecipientId ? 'hidden lg:flex' : 'flex'}`}>
-               <h3 className="text-xl font-black text-[#0B132B] uppercase italic mb-8 px-2">Contacts</h3>
+            <div className={`lg:col-span-1 bg-white dark:bg-[#111A2E] rounded-[3rem] p-6 sm:p-8 border border-slate-100 dark:border-slate-800 shadow-sm overflow-hidden flex flex-col ${selectedRecipientId ? 'hidden lg:flex' : 'flex'}`}>
+               <h3 className="text-xl font-black text-[#0B132B] dark:text-white uppercase italic mb-6 px-2">Contacts</h3>
                <div className="flex-1 overflow-y-auto space-y-3 pr-2 custom-scrollbar hide-scrollbar">
                   {(() => {
-                    // Logic: Tutors I have a session record with OR message history + Admin Support
+                    // O(M) single-pass contact stats aggregation (replaces O(N*M) nested filter)
+                    const statsByContact = new Map<string, { latest: number; unread: number }>();
+                    for (const m of messages) {
+                      if (m.senderId !== currentUser.id && m.receiverId !== currentUser.id) continue;
+                      const otherId = m.senderId === currentUser.id ? m.receiverId : m.senderId;
+                      const entry = statsByContact.get(otherId) || { latest: 0, unread: 0 };
+                      if (m.timestamp) {
+                        const t = new Date(m.timestamp).getTime();
+                        if (!isNaN(t) && t > entry.latest) entry.latest = t;
+                      }
+                      if (m.senderId === otherId && m.receiverId === currentUser.id && !m.isRead) {
+                        entry.unread += 1;
+                      }
+                      statsByContact.set(otherId, entry);
+                    }
+
                     const myTutorIdsFromSessions = mySessions.map(s => s.tutorId);
-                    const myTutorIdsFromMessages = messages.map(m => m.senderId === currentUser.id ? m.receiverId : m.senderId);
+                    const myTutorIdsFromMessages = Array.from(statsByContact.keys());
                     const adminIds = users.filter(u => u.role === 'admin').map(u => u.id);
-                    const allContactIds = Array.from(new Set([...myTutorIdsFromSessions, ...myTutorIdsFromMessages, ...adminIds, ...(selectedRecipientId ? [selectedRecipientId] : [])]));
-                    const contacts = users.filter(u => allContactIds.includes(u.id)).sort((a, b) => {
-                      const aMsgs = messages.filter(m => 
-                        (m.senderId === currentUser.id && m.receiverId === a.id) || 
-                        (m.senderId === a.id && m.receiverId === currentUser.id)
-                      );
-                      const bMsgs = messages.filter(m => 
-                        (m.senderId === currentUser.id && m.receiverId === b.id) || 
-                        (m.senderId === b.id && m.receiverId === currentUser.id)
-                      );
-                      const getLatestTime = (msgs: typeof messages) => {
-                        if (msgs.length === 0) return 0;
-                        let maxTime = 0;
-                        for (const m of msgs) {
-                          if (m.timestamp) {
-                            const time = new Date(m.timestamp).getTime();
-                            if (!isNaN(time) && time > maxTime) {
-                              maxTime = time;
-                            }
-                          }
-                        }
-                        return maxTime;
-                      };
-                      const aLatest = getLatestTime(aMsgs);
-                      const bLatest = getLatestTime(bMsgs);
-                      return bLatest - aLatest;
-                    });
+                    const allContactSet = new Set([...myTutorIdsFromSessions, ...myTutorIdsFromMessages, ...adminIds, ...(selectedRecipientId ? [selectedRecipientId] : [])]);
+                    const contacts = users
+                      .filter(u => allContactSet.has(u.id))
+                      .sort((a, b) => (statsByContact.get(b.id)?.latest || 0) - (statsByContact.get(a.id)?.latest || 0));
 
                     if (contacts.length === 0) {
                       return (
-                        <div className="py-20 text-left md:text-center opacity-20">
-                          <Users className="w-12 h-12 ml-0 mr-auto md:mx-auto mb-4" />
-                          <p className="text-[10px] font-black uppercase tracking-widest">No active secure links established.</p>
+                        <div className="py-20 text-left md:text-center opacity-40">
+                          <Users className="w-12 h-12 ml-0 mr-auto md:mx-auto mb-4 text-slate-400" />
+                          <p className="text-[10px] font-black uppercase tracking-widest text-slate-500">No active secure links established.</p>
                         </div>
                       );
                     }
 
                     return contacts.map(contact => {
-                      const unreadCount = messages.filter(m => m.senderId === contact.id && m.receiverId === currentUser.id && !m.isRead).length;
+                      const unreadCount = statsByContact.get(contact.id)?.unread || 0;
                       const isContactOnline = contact.role === 'admin' || contact.isTrackingOn || contact.isOnline || (contact.id.charCodeAt(0) % 2 === 0);
                       
                       return (
                         <button
                           key={contact.id}
                           onClick={() => setSelectedRecipientId(contact.id)}
-                          className={`w-full p-5 rounded-[2rem] border transition-all flex items-center gap-4 text-left group relative ${
+                          className={`w-full p-5 rounded-[2rem] border transition-all flex items-center gap-4 text-left group relative cursor-pointer ${
                             selectedRecipientId === contact.id 
-                            ? 'bg-[#0D5BFF] border-[#0D5BFF] text-white shadow-xl shadow-blue-100' 
-                            : 'bg-white border-slate-100 text-[#0B132B] hover:border-slate-200'
+                            ? 'bg-[#0D5BFF] border-[#0D5BFF] text-white shadow-xl shadow-blue-100 dark:shadow-none' 
+                            : 'bg-white dark:bg-slate-900 border-slate-100 dark:border-slate-800 text-[#0B132B] dark:text-white hover:border-slate-200 dark:hover:border-slate-700'
                           }`}
                         >
                            <div className="relative shrink-0">
@@ -4609,14 +4779,36 @@ export default function StudentDashboard() {
                                   >
                                     <Edit3 className="w-4 h-4" />
                                   </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => deleteStudentProfile(sp.id)}
-                                    className="p-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-rose-500 hover:bg-rose-50 cursor-pointer"
-                                    title="Remove student profile"
-                                  >
-                                    <Trash2 className="w-4 h-4" />
-                                  </button>
+                                  {confirmDeleteChildId === sp.id ? (
+                                    <div className="flex items-center gap-1">
+                                      <button
+                                        type="button"
+                                        onClick={async () => {
+                                          await deleteStudentProfile(sp.id);
+                                          setConfirmDeleteChildId(null);
+                                        }}
+                                        className="px-2.5 py-1.5 rounded-xl bg-rose-600 text-white text-[10px] font-bold cursor-pointer"
+                                      >
+                                        Confirm
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setConfirmDeleteChildId(null)}
+                                        className="px-2 py-1.5 rounded-xl bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 text-[10px] font-bold cursor-pointer"
+                                      >
+                                        Cancel
+                                      </button>
+                                    </div>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmDeleteChildId(sp.id)}
+                                      className="p-2 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-rose-500 hover:bg-rose-50 cursor-pointer"
+                                      title="Remove student profile"
+                                    >
+                                      <Trash2 className="w-4 h-4" />
+                                    </button>
+                                  )}
                                 </div>
                               </div>
                               {sp.subjects && sp.subjects.length > 0 && (
@@ -5149,7 +5341,9 @@ export default function StudentDashboard() {
                   </div>
                 )}
                 
-                {viewingProfileUser && (viewingProfileUser.whatsappNumber || viewingProfileUser.phone) && (
+                {viewingProfileUser &&
+                  canUnlockTutorContact({ id: currentUser.id, role: currentUser.role }, viewingProfileUser.id, mySessions) &&
+                  (viewingProfileUser.whatsappNumber || viewingProfileUser.phone) && (
                   <a 
                     href={`https://wa.me/${(() => {
                       const num = viewingProfileUser.whatsappNumber || viewingProfileUser.phone || '';

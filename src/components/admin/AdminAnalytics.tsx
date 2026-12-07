@@ -76,16 +76,6 @@ export default function AdminAnalytics({ users, payments, withdrawals, sessions 
       count
     }));
 
-    // If empty, supply mock placeholder statistics so the chart looks brilliant
-    if (data.length === 0) {
-      return [
-        { name: 'MATHEMATICS', count: 12 },
-        { name: 'PHYSICS', count: 8 },
-        { name: 'CHEMISTRY', count: 6 },
-        { name: 'ENGLISH', count: 15 },
-        { name: 'BIOLOGY', count: 5 },
-      ];
-    }
     return data.sort((a, b) => b.count - a.count);
   }, [sessions]);
 
@@ -97,14 +87,6 @@ export default function AdminAnalytics({ users, payments, withdrawals, sessions 
       else if (p.status === 'approved') approved++;
       else if (p.status === 'rejected') rejected++;
     });
-    
-    if (payments.length === 0) {
-      return [
-        { name: 'Approved', value: 10, color: '#10B981' },
-        { name: 'Pending', value: 3, color: '#F59E0B' },
-        { name: 'Rejected', value: 1, color: '#EF4444' }
-      ];
-    }
 
     return [
       { name: 'Approved', value: approved, color: '#10B981' },
@@ -221,6 +203,13 @@ export default function AdminAnalytics({ users, payments, withdrawals, sessions 
           </div>
           
           <div className="h-64 sm:h-72 w-full flex-1 min-h-[250px]">
+            {subjectChartData.length === 0 ? (
+              <div className="h-full rounded-2xl border border-dashed border-slate-200 dark:border-slate-800 flex flex-col items-center justify-center text-center p-6 text-slate-400">
+                <BookOpen className="w-8 h-8 mb-2 opacity-60" />
+                <p className="text-xs font-bold uppercase tracking-wider">No sessions logged yet</p>
+                <p className="text-[11px] mt-1">Subject distribution will appear automatically as sessions are created.</p>
+              </div>
+            ) : (
             <ResponsiveContainer width="100%" height="100%" minWidth={100} minHeight={200} initialDimension={{ width: 300, height: 250 }}>
               <BarChart data={subjectChartData} margin={{ top: 10, right: 10, left: -20, bottom: 5 }}>
                 <XAxis 
@@ -261,6 +250,7 @@ export default function AdminAnalytics({ users, payments, withdrawals, sessions 
                 </Bar>
               </BarChart>
             </ResponsiveContainer>
+            )}
           </div>
         </div>
 

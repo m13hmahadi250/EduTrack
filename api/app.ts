@@ -92,6 +92,8 @@ export type EmailSender = (params: {
   brevoLink?: string;
 }>;
 
+export type VerificationDocKind = "nid-front" | "nid-back" | "academic";
+
 export interface MediaAuthorizationStore {
   getUserRoleAndStatus: (
     uid: string,
@@ -99,6 +101,12 @@ export interface MediaAuthorizationStore {
   ) => Promise<{ role: string; isBlocked?: boolean } | null>;
   getTutorPhotoSource: (
     tutorId: string,
+    callerIdToken?: string
+  ) => Promise<{ key?: string; url?: string } | null>;
+  getVerificationDocSource?: (
+    tutorId: string,
+    docKind: VerificationDocKind,
+    index: number,
     callerIdToken?: string
   ) => Promise<{ key?: string; url?: string } | null>;
   hasConfirmedSession: (
@@ -221,29 +229,123 @@ function isSensitiveStorageKeyOrUrl(candidate: string): boolean {
   );
 }
 
+const SUPER_ADMIN_EMAILS = new Set([
+  "edutrackbangladesh@gmail.com",
+  "m13hmahadi.personal@gmail.com",
+  "admin@gmail.com",
+]);
+
 function extractR2KeyFromUrl(urlOrKey: string): string | null {
   const raw = String(urlOrKey || "").trim();
-  if (!raw) return null;
+  if (!raw || raw.startsWith("data:") || raw.startsWith("blob:")) return null;
   if (!raw.startsWith("http://") && !raw.startsWith("https://")) {
-    return raw.replace(/^\/+/, "");
+    return raw.split("?")[0].split("#")[0].replace(/^\/+/, "");
   }
   try {
     const parsed = new URL(raw);
+    const cleanPath = decodeURIComponent(parsed.pathname || "");
     const pubBase = process.env.R2_PUBLIC_URL?.trim().replace(/\/$/, "");
     if (pubBase && raw.startsWith(pubBase + "/")) {
-      return decodeURIComponent(raw.slice(pubBase.length + 1));
+      return decodeURIComponent(raw.slice(pubBase.length + 1).split("?")[0].split("#")[0]);
     }
     const bucket = process.env.R2_BUCKET_NAME?.trim();
-    if (bucket && parsed.pathname.startsWith(`/${bucket}/`)) {
-      return decodeURIComponent(parsed.pathname.slice(bucket.length + 2));
+    if (bucket && cleanPath.startsWith(`/${bucket}/`)) {
+      return cleanPath.slice(bucket.length + 2).replace(/^\/+/, "");
     }
     if (parsed.hostname.endsWith(".r2.dev") || parsed.hostname.endsWith(".r2.cloudflarestorage.com")) {
-      return decodeURIComponent(parsed.pathname.replace(/^\/+/, ""));
+      return cleanPath.replace(/^\/+/, "");
+    }
+    const folderMatch = cleanPath.match(/\/((?:nid|documents|profiles|homework)\/[^?#]+)$/i);
+    if (folderMatch && folderMatch[1]) {
+      return folderMatch[1].replace(/^\/+/, "");
     }
   } catch {
     return null;
   }
   return null;
+}
+
+function isSafeExternalMediaUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== "https:") return false;
+    const host = parsed.hostname.toLowerCase();
+    if (
+      host === "localhost" ||
+      host === "0.0.0.0" ||
+      host === "::1" ||
+      host.startsWith("127.") ||
+      host.startsWith("10.") ||
+      host.startsWith("192.168.") ||
+      host.startsWith("169.254.") ||
+      /^172\.(1[6-9]|2\d|3[0-1])\./.test(host) ||
+      host.endsWith(".local") ||
+      host.endsWith(".internal")
+    ) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const SAFE_MEDIA_MIME_SET = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/gif",
+  "application/pdf",
+]);
+
+function detectMediaContentType(buffer: Buffer, hintedType?: string, keyOrUrl?: string): string {
+  if (buffer && buffer.length >= 4) {
+    const headAscii = buffer.subarray(0, Math.min(32, buffer.length)).toString("ascii").trimStart();
+    if (headAscii.startsWith("%PDF-")) {
+      return "application/pdf";
+    }
+    if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
+      return "image/jpeg";
+    }
+    if (buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47) {
+      return "image/png";
+    }
+    if (
+      buffer.length >= 12 &&
+      buffer.subarray(0, 4).toString("ascii") === "RIFF" &&
+      buffer.subarray(8, 12).toString("ascii") === "WEBP"
+    ) {
+      return "image/webp";
+    }
+    if (buffer.subarray(0, 4).toString("ascii") === "GIF8") {
+      return "image/gif";
+    }
+    // Never trust attacker-controlled MIME hints or file extensions when actual magic bytes do not match
+    return "application/octet-stream";
+  }
+
+  const cleanHint = String(hintedType || "").split(";")[0].trim().toLowerCase();
+  if (SAFE_MEDIA_MIME_SET.has(cleanHint)) {
+    return cleanHint;
+  }
+
+  const lowerPath = String(keyOrUrl || "").split("?")[0].split("#")[0].toLowerCase();
+  if (lowerPath.endsWith(".pdf")) return "application/pdf";
+  if (lowerPath.endsWith(".png")) return "image/png";
+  if (lowerPath.endsWith(".jpg") || lowerPath.endsWith(".jpeg")) return "image/jpeg";
+  if (lowerPath.endsWith(".gif")) return "image/gif";
+  if (lowerPath.endsWith(".webp")) return "image/webp";
+
+  return "application/octet-stream";
+}
+
+function isR2Configured(): boolean {
+  return Boolean(
+    process.env.R2_BUCKET_NAME?.trim() &&
+      process.env.R2_ACCESS_KEY_ID?.trim() &&
+      process.env.R2_SECRET_ACCESS_KEY?.trim() &&
+      process.env.R2_ENDPOINT?.trim()
+  );
 }
 
 // Lazy S3 client initialization
@@ -309,6 +411,37 @@ const defaultMediaStore: MediaAuthorizationStore = {
     }
     return null;
   },
+  getVerificationDocSource: async (
+    tutorId: string,
+    docKind: VerificationDocKind,
+    index: number,
+    callerIdToken?: string
+  ) => {
+    const pickFromData = (data: Record<string, any> | undefined | null) => {
+      if (!data) return null;
+      if (docKind === "nid-front") {
+        const val = typeof data.nidFrontImg === "string" ? data.nidFrontImg.trim() : "";
+        return val ? { url: val } : null;
+      }
+      if (docKind === "nid-back") {
+        const val = typeof data.nidBackImg === "string" ? data.nidBackImg.trim() : "";
+        return val ? { url: val } : null;
+      }
+      if (docKind === "academic") {
+        const docs = Array.isArray(data.documents) ? data.documents : [];
+        const val = typeof docs[index] === "string" ? docs[index].trim() : "";
+        return val ? { url: val } : null;
+      }
+      return null;
+    };
+
+    const privateDoc = await firestoreGetSubdoc("users", tutorId, "private", "media", callerIdToken).catch(() => null);
+    const fromPrivate = pickFromData(privateDoc?.data);
+    if (fromPrivate) return fromPrivate;
+
+    const publicDoc = await firestoreGetDocWithToken("users", tutorId, callerIdToken).catch(() => null);
+    return pickFromData(publicDoc?.data);
+  },
   hasConfirmedSession: async (studentId: string, tutorId: string, callerIdToken?: string) => {
     return firestoreHasConfirmedSession(studentId, tutorId, callerIdToken);
   },
@@ -351,12 +484,28 @@ export function createApp(deps?: AppDeps) {
     }
   }
 
+  async function requireAdminUser(req: express.Request): Promise<{
+    uid: string;
+    email?: string;
+    token: string;
+  } | null> {
+    const authCtx = await requireAuthenticatedUser(req);
+    if (!authCtx) return null;
+    const requester = await mediaStore.getUserRoleAndStatus(authCtx.uid, authCtx.token).catch(() => null);
+    if (requester?.isBlocked) return null;
+    const callerEmail = String(authCtx.email || "").trim().toLowerCase();
+    if (requester?.role === "admin" || SUPER_ADMIN_EMAILS.has(callerEmail)) {
+      return authCtx;
+    }
+    return null;
+  }
+
   // Enable Gzip/Brotli compression middleware for all responses
   app.use(compression({ threshold: 0 }));
 
   // Basic middleware
   app.use(cors());
-  app.use(express.json());
+  app.use(express.json({ limit: "1mb" }));
 
 const ALLOWED_STORAGE_FOLDERS = ["profiles", "documents", "nid", "homework"];
 const ALLOWED_STORAGE_MIME_TYPES = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
@@ -508,11 +657,185 @@ app.get("/api/media/tutor-photo/:tutorId", async (req, res) => {
 });
 
 /**
- * Modern Server-side Image Upload & Compression Endpoint
+ * Authenticated Private Identity & Verification Document Proxy
+ * - Never exposes raw Cloudflare R2 URLs for NID or Academic ID cards publicly
+ * - Strictly restricted to authorized Admin users and the owning Tutor
+ * - Supports JPEG, PNG, WEBP, GIF images and inline PDF documents
+ */
+app.get("/api/media/verification-doc/:tutorId/:docKind", async (req, res) => {
+  try {
+    res.setHeader("Cache-Control", "private, no-store, no-cache, must-revalidate, max-age=0");
+    res.setHeader("Pragma", "no-cache");
+    res.setHeader("Expires", "0");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+
+    const tutorId = String(req.params.tutorId || "").trim();
+    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(tutorId)) {
+      return res.status(400).json({ error: "Invalid tutor identifier", code: "INVALID_TUTOR_ID" });
+    }
+
+    const docKindRaw = String(req.params.docKind || "").trim().toLowerCase();
+    if (docKindRaw !== "nid-front" && docKindRaw !== "nid-back" && docKindRaw !== "academic") {
+      return res.status(400).json({ error: "Invalid verification document type", code: "INVALID_DOC_KIND" });
+    }
+    const docKind = docKindRaw as VerificationDocKind;
+
+    const indexRaw = Number(req.query?.index ?? 0);
+    const index = Number.isInteger(indexRaw) && indexRaw >= 0 && indexRaw <= 25 ? indexRaw : 0;
+
+    const authCtx = await requireAuthenticatedUser(req);
+    if (!authCtx) {
+      return res.status(401).json({
+        error: "Authentication required to access verification documents.",
+        code: "UNAUTHORIZED",
+      });
+    }
+
+    const requester = await mediaStore.getUserRoleAndStatus(authCtx.uid, authCtx.token);
+    if (requester?.isBlocked) {
+      return res.status(403).json({ error: "Account suspended. Access denied.", code: "ACCOUNT_BLOCKED" });
+    }
+
+    const callerEmail = String(authCtx.email || "").trim().toLowerCase();
+    const isAdminUser = requester?.role === "admin" || SUPER_ADMIN_EMAILS.has(callerEmail);
+    const isOwnerTutor = authCtx.uid === tutorId;
+
+    if (!isAdminUser && !isOwnerTutor) {
+      return res.status(403).json({
+        error: "Only authorized EduTrack administrators may inspect verification documents.",
+        code: "FORBIDDEN",
+      });
+    }
+
+    const resolver = mediaStore.getVerificationDocSource || defaultMediaStore.getVerificationDocSource!;
+    const docSource = await resolver(tutorId, docKind, index, authCtx.token);
+    const sourceTarget = (docSource?.key || docSource?.url || "").trim();
+    if (!sourceTarget) {
+      return res.status(404).json({
+        error: "No uploaded document found for this verification slot.",
+        code: "DOC_NOT_FOUND",
+      });
+    }
+
+    // Handle legacy base64 Data URIs safely (images or PDFs only)
+    if (sourceTarget.startsWith("data:")) {
+      const match = sourceTarget.match(/^data:(image\/(?:jpeg|jpg|png|webp|gif)|application\/pdf);base64,([a-zA-Z0-9+/=]+)$/i);
+      if (!match) {
+        return res.status(400).json({ error: "Unsupported inline document format", code: "UNSUPPORTED_FORMAT" });
+      }
+      const buffer = Buffer.from(match[2], "base64");
+      const contentType = detectMediaContentType(buffer, match[1]);
+      if (!SAFE_MEDIA_MIME_SET.has(contentType)) {
+        return res.status(403).json({ error: "Disallowed document MIME type", code: "DISALLOWED_MIME" });
+      }
+      res.setHeader("Content-Type", contentType);
+      res.setHeader("Content-Disposition", "inline");
+      return res.status(200).send(buffer);
+    }
+
+    if (deps?.r2ObjectFetcher) {
+      const mocked = await deps.r2ObjectFetcher(docSource?.key || sourceTarget);
+      if (!mocked) {
+        return res.status(404).json({ error: "Document asset not found in storage.", code: "R2_OBJECT_NOT_FOUND" });
+      }
+      const detected = detectMediaContentType(mocked.buffer, mocked.contentType, docSource?.key || sourceTarget);
+      if (!SAFE_MEDIA_MIME_SET.has(detected)) {
+        return res.status(403).json({ error: "Unsupported verification document file type", code: "DISALLOWED_MIME" });
+      }
+      res.setHeader("Content-Type", detected);
+      res.setHeader("Content-Disposition", "inline");
+      return res.status(200).send(mocked.buffer);
+    }
+
+    const r2Key = docSource?.key || extractR2KeyFromUrl(sourceTarget);
+    if (r2Key) {
+      if (!isR2Configured()) {
+        // If R2 creds are not present locally, try safe external fetch only if sourceTarget is a non-S3 public HTTPS URL
+        if (sourceTarget.startsWith("https://") && !sourceTarget.includes(".r2.cloudflarestorage.com") && isSafeExternalMediaUrl(sourceTarget)) {
+          const upstream = await fetch(sourceTarget, { redirect: "follow", signal: AbortSignal.timeout(12_000) }).catch(() => null);
+          if (upstream?.ok) {
+            const buf = Buffer.from(await upstream.arrayBuffer());
+            const detected = detectMediaContentType(buf, upstream.headers.get("content-type") || undefined, sourceTarget);
+            if (SAFE_MEDIA_MIME_SET.has(detected)) {
+              res.setHeader("Content-Type", detected);
+              res.setHeader("Content-Disposition", "inline");
+              return res.status(200).send(buf);
+            }
+          }
+        }
+        return res.status(503).json({
+          error: "Document storage service is unavailable or not configured.",
+          code: "STORAGE_NOT_CONFIGURED",
+        });
+      }
+
+      try {
+        const client = getS3Client();
+        const command = new GetObjectCommand({
+          Bucket: process.env.R2_BUCKET_NAME!,
+          Key: r2Key,
+        });
+        const obj = await client.send(command);
+        if (!obj.Body) {
+          return res.status(404).json({ error: "Document file body is missing.", code: "R2_OBJECT_NOT_FOUND" });
+        }
+        const byteArray = await obj.Body.transformToByteArray();
+        const buffer = Buffer.from(byteArray);
+        const detected = detectMediaContentType(buffer, obj.ContentType, r2Key);
+        if (!SAFE_MEDIA_MIME_SET.has(detected)) {
+          return res.status(403).json({ error: "Unsupported verification document type", code: "DISALLOWED_MIME" });
+        }
+        res.setHeader("Content-Type", detected);
+        res.setHeader("Content-Disposition", "inline");
+        return res.status(200).send(buffer);
+      } catch (r2Err: any) {
+        const httpStatus = r2Err?.$metadata?.httpStatusCode;
+        const errName = String(r2Err?.name || r2Err?.Code || "");
+        if (httpStatus === 404 || errName === "NoSuchKey" || errName === "NotFound") {
+          return res.status(404).json({
+            error: "This verification document no longer exists in storage or has expired.",
+            code: "R2_OBJECT_NOT_FOUND",
+          });
+        }
+        console.error("[Media Proxy] R2 fetch failed for verification doc:", errName, r2Err?.message);
+        return res.status(502).json({
+          error: "Could not retrieve the document from encrypted storage. Please retry.",
+          code: "R2_FETCH_FAILED",
+        });
+      }
+    }
+
+    if (sourceTarget.startsWith("https://") && isSafeExternalMediaUrl(sourceTarget)) {
+      const upstream = await fetch(sourceTarget, { redirect: "follow", signal: AbortSignal.timeout(12_000) }).catch(() => null);
+      if (!upstream || !upstream.ok) {
+        return res.status(404).json({
+          error: "Document URL could not be reached or has expired.",
+          code: "UPSTREAM_UNAVAILABLE",
+        });
+      }
+      const buf = Buffer.from(await upstream.arrayBuffer());
+      const detected = detectMediaContentType(buf, upstream.headers.get("content-type") || undefined, sourceTarget);
+      if (!SAFE_MEDIA_MIME_SET.has(detected)) {
+        return res.status(403).json({ error: "Invalid document content type", code: "DISALLOWED_MIME" });
+      }
+      res.setHeader("Content-Type", detected);
+      res.setHeader("Content-Disposition", "inline");
+      return res.status(200).send(buf);
+    }
+
+    return res.status(404).json({ error: "Verification document source is invalid or unavailable.", code: "DOC_UNAVAILABLE" });
+  } catch (error: any) {
+    console.error("[Media Proxy] Error serving verification doc:", error?.message || error);
+    return res.status(500).json({ error: "Failed to load verification document.", code: "INTERNAL_ERROR" });
+  }
+});
+
+/**
+ * Modern Server-side File Upload & Compression Endpoint
  * - Requires verified Firebase ID token
- * - Automatically resizes images to a maximum width of 800px
- * - Converts any incoming image to WebP format
- * - Saves high quality yet highly compressed file directly to Cloudflare R2 / S3
+ * - Compresses images to WebP (up to 1400px for crisp NID/ID cards, 800px for avatars)
+ * - Supports direct PDF storage without passing PDFs through sharp
+ * - Saves directly to Cloudflare R2 / S3
  */
 app.post("/api/storage/upload", upload.single("image"), async (req, res) => {
   try {
@@ -523,7 +846,7 @@ app.post("/api/storage/upload", upload.single("image"), async (req, res) => {
 
     const file = req.file;
     if (!file) {
-      return res.status(400).json({ error: "No image file uploaded" });
+      return res.status(400).json({ error: "No file uploaded" });
     }
 
     const folder = String(req.body.folder || "profiles").trim();
@@ -539,7 +862,8 @@ app.post("/api/storage/upload", upload.single("image"), async (req, res) => {
       });
     }
 
-    if (!file.mimetype || !ALLOWED_STORAGE_MIME_TYPES.includes(file.mimetype)) {
+    const detectedMime = detectMediaContentType(file.buffer, file.mimetype, file.originalname);
+    if (!ALLOWED_STORAGE_MIME_TYPES.includes(detectedMime) && detectedMime !== "image/gif") {
       return res.status(400).json({
         error: "Unsupported file type. Allowed formats: JPEG, PNG, WebP, and PDF.",
       });
@@ -549,36 +873,49 @@ app.post("/api/storage/upload", upload.single("image"), async (req, res) => {
       const uploaded = await deps.storageUploader({
         folder,
         fileName: file.originalname,
-        mimetype: file.mimetype,
+        mimetype: detectedMime,
         buffer: file.buffer,
       });
       return res.json({
         publicUrl: uploaded.publicUrl,
         key: uploaded.key,
+        contentType: detectedMime,
         ...(folder === "profiles" ? { securePhotoPath: `/api/media/tutor-photo/${encodeURIComponent(authCtx.uid)}` } : {}),
       });
     }
-
-    // 1. Process with sharp: resize (max 800px wide), compress & output WebP format
-    const webpBuffer = await sharp(file.buffer)
-      .resize({ width: 800, withoutEnlargement: true })
-      .webp({ quality: 80 })
-      .toBuffer();
 
     const client = getS3Client();
     const bucket = process.env.R2_BUCKET_NAME;
     if (!bucket) throw new Error("R2_BUCKET_NAME not defined");
 
-    // Replace original extension with .webp
     const originalName = file.originalname.substring(0, file.originalname.lastIndexOf(".")) || file.originalname;
-    const sanitizedName = originalName.replace(/[^a-zA-Z0-9_-]/g, "_").toLowerCase();
-    const key = `${folder}/${Date.now()}-${sanitizedName}.webp`;
+    const sanitizedName = originalName.replace(/[^a-zA-Z0-9_-]/g, "_").toLowerCase() || "upload";
+
+    let outputBuffer: Buffer;
+    let outputMime: string;
+    let key: string;
+
+    if (detectedMime === "application/pdf") {
+      outputBuffer = file.buffer;
+      outputMime = "application/pdf";
+      key = `${folder}/${Date.now()}-${sanitizedName}.pdf`;
+    } else {
+      const maxWidth = folder === "nid" || folder === "documents" || folder === "homework" ? 1400 : 800;
+      const webpQuality = folder === "nid" || folder === "documents" ? 85 : 80;
+      outputBuffer = await sharp(file.buffer)
+        .rotate()
+        .resize({ width: maxWidth, withoutEnlargement: true })
+        .webp({ quality: webpQuality })
+        .toBuffer();
+      outputMime = "image/webp";
+      key = `${folder}/${Date.now()}-${sanitizedName}.webp`;
+    }
 
     const command = new PutObjectCommand({
       Bucket: bucket,
       Key: key,
-      Body: webpBuffer,
-      ContentType: "image/webp",
+      Body: outputBuffer,
+      ContentType: outputMime,
     });
 
     await client.send(command);
@@ -589,12 +926,17 @@ app.post("/api/storage/upload", upload.single("image"), async (req, res) => {
     res.json({
       publicUrl,
       key,
+      contentType: outputMime,
       ...(folder === "profiles" ? { securePhotoPath: `/api/media/tutor-photo/${encodeURIComponent(authCtx.uid)}` } : {}),
     });
   } catch (error: any) {
-    console.error("[Storage] Upload & compression error:", error);
-    res.status(500).json({
-      error: "Unable to upload your file right now. Please check the file and try again.",
+    console.error("[Storage] Upload error:", error?.message || error);
+    const status = String(error?.message || "").includes("Missing Cloudflare R2") ? 503 : 500;
+    res.status(status).json({
+      error:
+        status === 503
+          ? "File storage is temporarily unavailable. Please try again later."
+          : "Unable to upload your file right now. Please check the file and try again.",
     });
   }
 });
@@ -1736,6 +2078,15 @@ app.post("/api/mail/send-welcome", async (req, res) => {
 
 app.post("/api/mail/send-custom", async (req, res) => {
   try {
+    const authCtx = await requireAuthenticatedUser(req);
+    if (!authCtx) {
+      return res.status(401).json({ success: false, error: "Authentication required for administrative mail." });
+    }
+    const adminCtx = await requireAdminUser(req);
+    if (!adminCtx) {
+      return res.status(403).json({ success: false, error: "Administrator access required." });
+    }
+
     const { 
       userId, 
       id, 
@@ -1824,6 +2175,15 @@ app.post("/api/mail/send-custom", async (req, res) => {
 // 3. Bulk Promotional & System Update Email Campaign Endpoint
 app.post("/api/mail/send-bulk", async (req, res) => {
   try {
+    const authCtx = await requireAuthenticatedUser(req);
+    if (!authCtx) {
+      return res.status(401).json({ success: false, error: "Authentication required for bulk email campaigns." });
+    }
+    const adminCtx = await requireAdminUser(req);
+    if (!adminCtx) {
+      return res.status(403).json({ success: false, error: "Administrator access required." });
+    }
+
     const {
       recipients,
       subject,

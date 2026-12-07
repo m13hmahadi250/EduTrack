@@ -5,6 +5,7 @@ import { User, useAppStore } from '../../store';
 import { BANGLADESH_DISTRICTS, BANGLADESH_DIVISIONS, BANGLADESH_DIV_TO_DIST, BANGLADESH_THANAS } from '../../data/bangladeshData';
 import { getCoordinatesForLocation } from '../../utils/geocoding';
 import { formatJoinDate } from './AdminUserDirectory';
+import UserAvatar from '../UserAvatar';
 import {
   MapPin,
   Users,
@@ -76,6 +77,15 @@ const MAP_LAYERS = {
 
 // Bangladesh Center default coordinates
 const BANGLADESH_CENTER: [number, number] = [23.6850, 90.3563];
+
+function escapeHtml(val: unknown): string {
+  return String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
 
 // Helper to create HTML DivIcon for Tutors and Students
 function createAdminUserMarkerIcon(user: User, isSelected: boolean) {
@@ -382,13 +392,13 @@ export default function AdminUserMap({ users, onMessageUser, onSelectUser }: Adm
 
       const popupHtml = `
         <div style="font-family: system-ui, -apple-system, sans-serif; min-width: 220px; max-width: 280px; padding: 4px;">
-          <div style="display: flex; items-center; gap: 10px; margin-bottom: 8px;">
+          <div style="display: flex; align-items: center; gap: 10px; margin-bottom: 8px;">
             <div style="width: 44px; height: 44px; border-radius: 12px; overflow: hidden; background: #F1F5F9; border: 2px solid white; box-shadow: 0 4px 10px rgba(0,0,0,0.1); flex-shrink: 0; display: flex; align-items: center; justify-content: center; font-weight: 900; color: ${roleBadgeBg};">
-              ${user.profileImage && !user.profileImage.startsWith('/api/media/') ? `<img src="${user.profileImage.replace(/"/g, '&quot;')}" style="width: 100%; height: 100%; object-fit: cover;" referrerpolicy="no-referrer" />` : (user.name || 'U').charAt(0).toUpperCase()}
+              ${user.profileImage && !user.profileImage.startsWith('/api/media/') ? `<img src="${escapeHtml(user.profileImage)}" style="width: 100%; height: 100%; object-fit: cover;" referrerpolicy="no-referrer" />` : escapeHtml((user.name || 'U').charAt(0).toUpperCase())}
             </div>
             <div style="min-width: 0; flex: 1;">
               <div style="display: flex; align-items: center; gap: 4px; flex-wrap: wrap;">
-                <span style="font-size: 13px; font-weight: 900; color: #0B132B; text-transform: uppercase;">${user.name || 'Unnamed User'}</span>
+                <span style="font-size: 13px; font-weight: 900; color: #0B132B; text-transform: uppercase;">${escapeHtml(user.name || 'Unnamed User')}</span>
               </div>
               <span style="display: inline-block; background: ${roleBadgeBg}; color: white; font-size: 8px; font-weight: 900; text-transform: uppercase; padding: 1.5px 6px; border-radius: 4px; margin-top: 2px;">
                 ${isTutor ? 'TEACHER / TUTOR' : 'STUDENT'} ${isVerified ? '✓' : ''}
@@ -398,15 +408,15 @@ export default function AdminUserMap({ users, onMessageUser, onSelectUser }: Adm
 
           <div style="font-size: 10px; color: #475569; line-height: 1.5; border-top: 1px solid #E2E8F0; padding-top: 6px; margin-top: 6px;">
             <div style="margin-bottom: 3px;">
-              <strong>📍 Location:</strong> ${user.thana || user.area ? `${user.thana || user.area}, ` : ''}${user.district || 'Dhaka'}
+              <strong>📍 Location:</strong> ${user.thana || user.area ? `${escapeHtml(user.thana || user.area)}, ` : ''}${escapeHtml(user.district || 'Dhaka')}
               ${locationSource === 'gps' ? '<span style="color: #10B981; font-weight: bold; margin-left: 4px;">[Live GPS]</span>' : locationSource === 'last_gps' ? '<span style="color: #F59E0B; font-weight: bold; margin-left: 4px;">[Last Known GPS]</span>' : ''}
             </div>
-            ${user.university ? `<div style="margin-bottom: 3px;"><strong>🎓 University:</strong> ${user.university}</div>` : ''}
-            ${user.school ? `<div style="margin-bottom: 3px;"><strong>🏫 School:</strong> ${user.school}</div>` : ''}
-            ${user.course ? `<div style="margin-bottom: 3px;"><strong>📚 Course:</strong> ${user.course}</div>` : ''}
-            ${user.subjects && user.subjects.length > 0 ? `<div style="margin-bottom: 3px;"><strong>📖 Subjects:</strong> ${user.subjects.join(', ')}</div>` : ''}
+            ${user.university ? `<div style="margin-bottom: 3px;"><strong>🎓 University:</strong> ${escapeHtml(user.university)}</div>` : ''}
+            ${user.school ? `<div style="margin-bottom: 3px;"><strong>🏫 School:</strong> ${escapeHtml(user.school)}</div>` : ''}
+            ${user.course ? `<div style="margin-bottom: 3px;"><strong>📚 Course:</strong> ${escapeHtml(user.course)}</div>` : ''}
+            ${user.subjects && user.subjects.length > 0 ? `<div style="margin-bottom: 3px;"><strong>📖 Subjects:</strong> ${escapeHtml(user.subjects.join(', '))}</div>` : ''}
             <div style="margin-bottom: 3px; font-family: monospace; font-size: 9px; color: #64748B;">
-              <strong>📅 Joined:</strong> ${joinInfo.date} ${joinInfo.time || ''}
+              <strong>📅 Joined:</strong> ${escapeHtml(joinInfo.date)} ${escapeHtml(joinInfo.time || '')}
             </div>
           </div>
 
@@ -864,13 +874,13 @@ export default function AdminUserMap({ users, onMessageUser, onSelectUser }: Adm
           {selectedUser && (
             <div className="absolute bottom-6 left-6 right-6 z-[1000] bg-white/95 backdrop-blur-md p-4 rounded-2xl border border-slate-200/90 shadow-2xl flex items-center justify-between gap-4 animate-in fade-in slide-in-from-bottom-3 duration-200">
               <div className="flex items-center gap-3 min-w-0">
-                <div className="w-10 h-10 rounded-xl bg-slate-100 border border-slate-200 flex items-center justify-center font-black text-slate-700 overflow-hidden shrink-0">
-                  {selectedUser.profileImage && !selectedUser.profileImage.startsWith('/api/media/') ? (
-                    <img src={selectedUser.profileImage} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
-                  ) : (
-                    (selectedUser.name || 'U').charAt(0)
-                  )}
-                </div>
+                <UserAvatar
+                  src={selectedUser.profileImage}
+                  name={selectedUser.name}
+                  className="w-10 h-10 rounded-xl border border-slate-200 shrink-0"
+                  fallbackClassName="bg-slate-100 text-slate-700"
+                  textClassName="text-sm font-black"
+                />
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
                     <h5 className="text-xs font-black text-[#0B132B] uppercase truncate">{selectedUser.name}</h5>
@@ -940,13 +950,13 @@ export default function AdminUserMap({ users, onMessageUser, onSelectUser }: Adm
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <div className="relative shrink-0">
-                      <div className="w-10 h-10 rounded-xl bg-white border border-slate-200 flex items-center justify-center font-black text-slate-700 overflow-hidden shadow-xs">
-                        {user.profileImage && !user.profileImage.startsWith('/api/media/') ? (
-                          <img src={user.profileImage} alt="" className="w-full h-full object-cover" referrerPolicy="no-referrer" />
-                        ) : (
-                          (user.name || 'U').charAt(0)
-                        )}
-                      </div>
+                      <UserAvatar
+                        src={user.profileImage}
+                        name={user.name}
+                        className="w-10 h-10 rounded-xl border border-slate-200 shadow-xs"
+                        fallbackClassName="bg-white text-slate-700"
+                        textClassName="text-sm font-black"
+                      />
                       {user.isOnline && (
                         <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-500 border-2 border-white" />
                       )}

@@ -58,6 +58,7 @@ import { motion, AnimatePresence } from 'motion/react';
 import {
   DAYS_OF_WEEK,
   SHORT_DAYS_UPPER,
+  getDhakaDateString,
   normalizeAvailabilitySlots,
   formatHourLabel,
 } from '../../shared/availabilityUtils';
@@ -108,7 +109,7 @@ export default function TeacherProfile() {
   // Shortlist & booking modal states
   const [isTogglingShortlist, setIsTogglingShortlist] = useState(false);
   const [showBookingModal, setShowBookingModal] = useState(false);
-  const [bookingDate, setBookingDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [bookingDate, setBookingDate] = useState(() => getDhakaDateString(new Date(), 0));
   const [bookingSlot, setBookingSlot] = useState('05:00 PM');
   const [bookingSubjects, setBookingSubjects] = useState<string[]>([]);
   const [bookingIsTrial, setBookingIsTrial] = useState(false);
@@ -243,7 +244,7 @@ export default function TeacherProfile() {
     const subscribeReviews = async () => {
       setReviewsLoading(true);
       try {
-        const [{ collection, query, where, onSnapshot }, { db }] =
+        const [{ collection, query, where, limit, onSnapshot }, { db }] =
           await Promise.all([
             import('firebase/firestore'),
             import('../lib/firebase'),
@@ -253,7 +254,8 @@ export default function TeacherProfile() {
         const q = query(
           collection(db, 'sessions'),
           where('tutorId', '==', id),
-          where('rating', '>', 0)
+          where('rating', '>', 0),
+          limit(30)
         );
         unsubscribe = onSnapshot(
           q,
@@ -375,6 +377,7 @@ export default function TeacherProfile() {
 
   const handleSubmitBooking = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmittingBooking) return;
     if (!currentUser || !tutor || !id) return;
 
     if (!isTutorVerified(tutor) || tutor.isBlocked === true) {
@@ -1424,7 +1427,7 @@ export default function TeacherProfile() {
                     <input
                       type="date"
                       required
-                      min={new Date().toISOString().split('T')[0]}
+                      min={getDhakaDateString(new Date(), 0)}
                       value={bookingDate}
                       onFocus={(e) => scrollFieldIntoView(e.currentTarget)}
                       onChange={(e) => setBookingDate(e.target.value)}

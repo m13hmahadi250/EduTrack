@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useDeferredValue, useEffect } from 'react';
 import { Session, User } from '../../store';
 import { 
   Search, 
@@ -12,7 +12,9 @@ import {
   MessageSquare,
   Calendar,
   Layers,
-  X
+  X,
+  ChevronLeft,
+  ChevronRight
 } from 'lucide-react';
 import { useBackHandler } from '../../utils/mobileWebView';
 import ModalPortal from '../ModalPortal';
@@ -26,27 +28,35 @@ interface AdminSessionAuditsProps {
 
 export default function AdminSessionAudits({ sessions, users, cancelSession, sendNotification }: AdminSessionAuditsProps) {
   const [searchTerm, setSearchTerm] = useState('');
+  const deferredSearchTerm = useDeferredValue(searchTerm);
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'completed' | 'cancelled' | 'proposed_by_tutor' | 'requested_by_student'>('all');
   const [ratingFilter, setRatingFilter] = useState<'all' | 'rated' | 'poor' | 'unrated'>('all');
+  const [currentPage, setCurrentPage] = useState(1);
   const [cancellingSessionId, setCancellingSessionId] = useState<string | null>(null);
   const [pendingCancelTarget, setPendingCancelTarget] = useState<{ sessionId: string; studentId: string; tutorId: string; subject?: string } | null>(null);
   const [statusBanner, setStatusBanner] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
   useBackHandler(Boolean(pendingCancelTarget), () => setPendingCancelTarget(null), 'admin-cancel-session-modal');
 
-  // Quick lookup helper for user records
-  const getUserById = (id: string) => {
-    return users.find(u => u.id === id);
-  };
+  const userByIdMap = useMemo(() => {
+    const map = new Map<string, User>();
+    for (const u of users) {
+      map.set(u.id, u);
+    }
+    return map;
+  }, [users]);
+
+  const getUserById = (id: string) => userByIdMap.get(id);
 
   // Filtered session records
   const filteredSessions = useMemo(() => {
+    const q = deferredSearchTerm.toLowerCase().trim();
     return sessions.filter(session => {
-      const student = getUserById(session.studentId);
-      const tutor = getUserById(session.tutorId);
+      const student = userByIdMap.get(session.studentId);
+      const tutor = userByIdMap.get(session.tutorId);
       
       const searchStr = `${session.subject || ''} ${student?.name || ''} ${tutor?.name || ''}`.toLowerCase();
-      const matchesSearch = searchStr.includes(searchTerm.toLowerCase());
+      const matchesSearch = !q || searchStr.includes(q);
 
       // Status translation matches
       let matchesStatus = true;
@@ -70,7 +80,18 @@ export default function AdminSessionAudits({ sessions, users, cancelSession, sen
 
       return matchesSearch && matchesStatus && matchesRating;
     });
-  }, [sessions, users, searchTerm, statusFilter, ratingFilter]);
+  }, [sessions, userByIdMap, deferredSearchTerm, statusFilter, ratingFilter]);
+
+  const PAGE_SIZE = 20;
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [deferredSearchTerm, statusFilter, ratingFilter]);
+  const totalPages = Math.max(1, Math.ceil(filteredSessions.length / PAGE_SIZE));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedSessions = useMemo(() => {
+    const start = (safePage - 1) * PAGE_SIZE;
+    return filteredSessions.slice(start, start + PAGE_SIZE);
+  }, [filteredSessions, safePage]);
 
   // Feed of student feedbacks
   const studentFeedbacks = useMemo(() => {
@@ -78,11 +99,11 @@ export default function AdminSessionAudits({ sessions, users, cancelSession, sen
       .filter(s => s.rating && s.rating > 0)
       .map(s => ({
         ...s,
-        student: getUserById(s.studentId),
-        tutor: getUserById(s.tutorId)
+        student: userByIdMap.get(s.studentId),
+        tutor: userByIdMap.get(s.tutorId)
       }))
-      .sort((a, b) => b.scheduledTime.localeCompare(a.scheduledTime));
-  }, [sessions, users]);
+      .sort((a, b) => (b.scheduledTime || '').localeCompare(a.scheduledTime || ''));
+  }, [sessions, userByIdMap]);
 
   const executeConfirmCancel = async () => {
     if (!pendingCancelTarget) return;
@@ -232,7 +253,7 @@ export default function AdminSessionAudits({ sessions, users, cancelSession, sen
 
           {/* Mobile Card Layout */}
           <div className="md:hidden divide-y divide-slate-100 dark:divide-slate-800/60">
-            {filteredSessions.map((sess) => {
+            {paginatedSessions.map((sess) => {
               const student = getUserById(sess.studentId);
               const tutor = getUserById(sess.tutorId);
               const canCancel = sess.status === 'active' || sess.status === 'scheduled' || sess.status === 'proposed_by_tutor' || sess.status === 'requested_by_student';
@@ -322,7 +343,7 @@ export default function AdminSessionAudits({ sessions, users, cancelSession, sen
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/50">
-                {filteredSessions.map((sess) => {
+                {paginatedSessions.map((sess) => {
                   const student = getUserById(sess.studentId);
                   const tutor = getUserById(sess.tutorId);
 
@@ -433,6 +454,34 @@ export default function AdminSessionAudits({ sessions, users, cancelSession, sen
               </tbody>
             </table>
           </div>
+
+          {filteredSessions.length > PAGE_SIZE && (
+            <div className="px-4 py-3 border-t border-slate-100 dark:border-slate-800/60 flex items-center justify-between gap-2 bg-slate-50/50 dark:bg-slate-900/30">
+              <span className="text-[11px] font-bold text-slate-500 dark:text-slate-400">
+                Page {safePage} of {totalPages}
+              </span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={safePage <= 1}
+                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                  className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px] font-bold disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed inline-flex items-center gap-1"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                  Prev
+                </button>
+                <button
+                  type="button"
+                  disabled={safePage >= totalPages}
+                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                  className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-[11px] font-bold disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed inline-flex items-center gap-1"
+                >
+                  Next
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
 
         </div>
 

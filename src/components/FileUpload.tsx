@@ -1,5 +1,5 @@
-import React, { useState, useRef } from 'react';
-import { Upload, FileText, CheckCircle, AlertCircle, Loader2 } from 'lucide-react';
+import React, { useState, useRef, useEffect } from 'react';
+import { Upload, FileText, CheckCircle, AlertCircle, Loader2, ShieldCheck } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { auth } from '../lib/firebase';
 
@@ -24,7 +24,23 @@ export default function FileUpload({
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [dragActive, setDragActive] = useState(false);
+  const [localPreview, setLocalPreview] = useState<{ url: string; isImage: boolean } | null>(null);
+  const [remoteImgError, setRemoteImgError] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setRemoteImgError(false);
+  }, [currentFileUrl]);
+
+  useEffect(() => {
+    return () => {
+      if (localPreview?.url) {
+        try {
+          URL.revokeObjectURL(localPreview.url);
+        } catch {}
+      }
+    };
+  }, [localPreview]);
 
   const explicitAccept = allowedTypes
     .flatMap((t) => {
@@ -34,8 +50,63 @@ export default function FileUpload({
     })
     .join(',');
 
+  const uploadViaServerEndpoint = (
+    file: File,
+    idToken: string,
+    targetFolder: string,
+    isImg: boolean
+  ) => {
+    return new Promise<void>((resolve, reject) => {
+      const formData = new FormData();
+      formData.append('image', file);
+      formData.append('folder', targetFolder);
+
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', '/api/storage/upload', true);
+      xhr.setRequestHeader('Authorization', `Bearer ${idToken}`);
+
+      xhr.upload.onprogress = (e) => {
+        if (e.lengthComputable) {
+          setProgress((e.loaded / e.total) * 100);
+        }
+      };
+
+      xhr.onload = () => {
+        if (xhr.status === 200) {
+          try {
+            const data = JSON.parse(xhr.responseText);
+            if (data.publicUrl) {
+              const previewUrl = URL.createObjectURL(file);
+              setLocalPreview({ url: previewUrl, isImage: isImg });
+              onUpload(data.publicUrl);
+              setIsUploading(false);
+              setProgress(0);
+              resolve();
+            } else {
+              reject(new Error('Server did not return a valid upload URL.'));
+            }
+          } catch {
+            reject(new Error('Failed to parse upload response.'));
+          }
+        } else {
+          let errMsg = `Upload failed with status ${xhr.status}.`;
+          try {
+            const errJson = JSON.parse(xhr.responseText);
+            if (errJson?.error) errMsg = String(errJson.error);
+          } catch {}
+          reject(new Error(errMsg));
+        }
+      };
+
+      xhr.onerror = () => {
+        reject(new Error('Upload failed due to a network error. Please try again.'));
+      };
+
+      xhr.send(formData);
+    });
+  };
+
   const handleUpload = async (file: File) => {
-    // Basic type check on client side (supports Android WebView files with empty MIME by extension check)
     const isAllowed = allowedTypes.some(type => {
       if (type.endsWith('/*')) {
         const prefix = type.replace('/*', '');
@@ -85,86 +156,47 @@ export default function FileUpload({
       const effectiveFileType = resolveEffectiveFileType(file);
       const isImg = effectiveFileType.startsWith('image/');
       const targetFolder = folder || 'documents';
-      
-      if (isImg) {
-        // Use server-side compression endpoint
-        const formData = new FormData();
-        formData.append('image', file);
-        formData.append('folder', targetFolder);
+      // Vercel serverless payload limit is ~4.5MB; prefer reliable server upload <= 4MB (avoids R2 CORS issues for PDFs & images)
+      const canUseServerUpload = file.size <= 4 * 1024 * 1024;
 
-        const xhr = new XMLHttpRequest();
-        xhr.open('POST', '/api/storage/upload', true);
-        xhr.setRequestHeader('Authorization', `Bearer ${idToken}`);
+      if (canUseServerUpload) {
+        await uploadViaServerEndpoint(file, idToken, targetFolder, isImg);
+        return;
+      }
 
-        xhr.upload.onprogress = (e) => {
-          if (e.lengthComputable) {
-            setProgress((e.loaded / e.total) * 100);
-          }
-        };
+      // Larger files (> 4MB): use presigned direct upload to R2
+      const response = await fetch('/api/storage/presign', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({
+          fileName: file.name,
+          fileType: effectiveFileType,
+          folder: targetFolder,
+        })
+      });
 
-        xhr.onload = () => {
-          if (xhr.status === 200) {
-            try {
-              const data = JSON.parse(xhr.responseText);
-              if (data.publicUrl) {
-                onUpload(data.publicUrl);
-                setIsUploading(false);
-                setProgress(0);
-              } else {
-                setError('Server did not return a valid public URL');
-                setIsUploading(false);
-              }
-            } catch (e) {
-              setError('Failed to parse upload response');
-              setIsUploading(false);
-            }
-          } else {
-            console.error("Upload image compression error:", xhr.status, xhr.responseText);
-            setError(`Upload failed with status ${xhr.status}.`);
-            setIsUploading(false);
-          }
-        };
+      const responseText = await response.text();
+      let responseData: any;
+      try {
+        responseData = responseText ? JSON.parse(responseText) : {};
+      } catch {
+        throw new Error(`Server returned an unexpected response (${response.status}).`);
+      }
 
-        xhr.onerror = () => {
-          setError('Upload failed due to network error.');
-          setIsUploading(false);
-        };
+      if (!response.ok) {
+        const errorDetail = responseData.message || responseData.error || responseData.details || 'Storage presign failed';
+        throw new Error(`Storage error (${response.status}): ${errorDetail}`);
+      }
 
-        xhr.send(formData);
-      } else {
-        // Fallback to legacy/standard presign direct upload for docs (PDFs, etc)
-        const response = await fetch('/api/storage/presign', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${idToken}`,
-          },
-          body: JSON.stringify({
-            fileName: file.name,
-            fileType: effectiveFileType,
-            folder: targetFolder,
-          })
-        });
+      const { uploadUrl, publicUrl } = responseData;
+      if (!uploadUrl || !publicUrl) {
+        throw new Error('Server did not return upload URLs');
+      }
 
-        const responseText = await response.text();
-        let responseData;
-        try {
-          responseData = responseText ? JSON.parse(responseText) : {};
-        } catch (e) {
-          console.error("Failed to parse response:", responseText);
-          throw new Error(`Server returned non-JSON response (${response.status}): ${responseText.substring(0, 200)}`);
-        }
-
-        if (!response.ok) {
-          const errorDetail = responseData.message || responseData.error || responseData.details || responseText || 'Unknown server error';
-          throw new Error(`Storage error (${response.status}): ${errorDetail}`);
-        }
-
-        const { uploadUrl, publicUrl } = responseData;
-        if (!uploadUrl || !publicUrl) {
-          throw new Error('Server did not return upload URLs');
-        }
-
+      await new Promise<void>((resolve, reject) => {
         const xhr = new XMLHttpRequest();
         xhr.open('PUT', uploadUrl, true);
         xhr.setRequestHeader('Content-Type', effectiveFileType);
@@ -177,23 +209,23 @@ export default function FileUpload({
 
         xhr.onload = () => {
           if (xhr.status === 200 || xhr.status === 204) {
+            const previewUrl = URL.createObjectURL(file);
+            setLocalPreview({ url: previewUrl, isImage: isImg });
             onUpload(publicUrl);
             setIsUploading(false);
             setProgress(0);
+            resolve();
           } else {
-            console.error("XHR Upload Failed:", xhr.status, xhr.statusText, xhr.responseText);
-            setError(`Upload failed with status ${xhr.status}.`);
-            setIsUploading(false);
+            reject(new Error(`Upload failed with status ${xhr.status}.`));
           }
         };
 
         xhr.onerror = () => {
-          setError('Network error during upload.');
-          setIsUploading(false);
+          reject(new Error('Network/CORS error during direct upload. Please compress the file under 4MB and try again.'));
         };
 
         xhr.send(file);
-      }
+      });
     } catch (err: any) {
       setError(err.message || 'Upload failed. Please try again.');
       setIsUploading(false);
@@ -214,7 +246,17 @@ export default function FileUpload({
     if (e.dataTransfer.files?.[0]) handleUpload(e.dataTransfer.files[0]);
   };
 
-  const isImage = currentFileUrl?.match(/\.(jpg|jpeg|png|gif|webp)|(image\/)/i);
+  const isPdfUrl = Boolean(currentFileUrl?.split('?')[0]?.toLowerCase().endsWith('.pdf'));
+  const isRemoteImage = Boolean(
+    currentFileUrl &&
+      !isPdfUrl &&
+      (/\.(jpg|jpeg|png|gif|webp)(\?|$)/i.test(currentFileUrl) || /image\//i.test(currentFileUrl))
+  );
+  const previewImgSrc = localPreview?.isImage
+    ? localPreview.url
+    : !remoteImgError && isRemoteImage && folder !== 'nid' && folder !== 'documents'
+      ? currentFileUrl
+      : null;
 
   return (
     <div className="space-y-3 w-full">
@@ -240,21 +282,26 @@ export default function FileUpload({
 
         {currentFileUrl ? (
           <div className="space-y-3">
-            {isImage ? (
+            {previewImgSrc ? (
               <img 
-                src={currentFileUrl} 
+                src={previewImgSrc} 
                 alt="Uploaded" 
+                onError={() => setRemoteImgError(true)}
                 className="w-24 h-24 object-cover rounded-xl mx-auto shadow-sm"
                 referrerPolicy="no-referrer"
               />
-            ) : (
+            ) : isPdfUrl || (localPreview && !localPreview.isImage) ? (
               <div className="w-16 h-16 bg-blue-50 dark:bg-blue-950/50 rounded-xl flex items-center justify-center mx-auto">
                 <FileText className="w-8 h-8 text-[#0D5BFF]" />
+              </div>
+            ) : (
+              <div className="w-16 h-16 bg-emerald-50 dark:bg-emerald-950/50 rounded-xl flex items-center justify-center mx-auto border border-emerald-200/70 dark:border-emerald-800/50">
+                <ShieldCheck className="w-8 h-8 text-emerald-600 dark:text-emerald-400" />
               </div>
             )}
             <div className="flex items-center justify-center gap-2 text-emerald-600 dark:text-emerald-400 font-bold text-xs uppercase tracking-wider">
               <CheckCircle className="w-4 h-4" />
-              <span>File Uploaded</span>
+              <span>{folder === 'nid' || folder === 'documents' ? 'Private Document Saved' : 'File Uploaded'}</span>
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400 font-medium">Tap to replace file</p>
           </div>

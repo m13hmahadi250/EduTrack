@@ -185,10 +185,17 @@ export async function sendCustomAdminMail({
   baseUrl?: string;
 }) {
   try {
+    const idToken = await auth.currentUser?.getIdToken().catch(() => null);
+    if (!idToken) {
+      return { success: false, error: 'Admin authentication required to send custom email.' };
+    }
     const computedProfileUrl = profileUrl || (userId && role === 'tutor' ? `https://edutrackbd.vercel.app/teachers/${userId}` : undefined);
     const res = await fetch('/api/mail/send-custom', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
       body: JSON.stringify({
         userId,
         toEmail,
@@ -235,10 +242,24 @@ export interface BulkCampaignMailParams {
 
 export async function sendBulkCampaignMail(params: BulkCampaignMailParams) {
   try {
+    const idToken = await auth.currentUser?.getIdToken().catch(() => null);
+    if (!idToken) {
+      return {
+        success: false,
+        error: 'Admin authentication required to dispatch bulk campaigns.',
+        total: params.recipients.length,
+        sentCount: 0,
+        failedCount: params.recipients.length,
+        results: [],
+      };
+    }
     const origin = typeof window !== 'undefined' && window.location?.origin ? window.location.origin : "https://edutrackbd.vercel.app";
     const res = await fetch('/api/mail/send-bulk', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
       body: JSON.stringify({
         ...params,
         baseUrl: origin,

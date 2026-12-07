@@ -1,9 +1,10 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useDeferredValue } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   collection,
   query,
   orderBy,
+  limit,
   onSnapshot,
   addDoc,
   updateDoc,
@@ -13,7 +14,9 @@ import {
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { useAppStore, User } from '../store';
+import { useShallow } from 'zustand/react/shallow';
 import { BANGLADESH_DISTRICTS } from '../data/bangladeshData';
+import { getDhakaDateString } from '../../shared/availabilityUtils';
 import UserAvatar from './UserAvatar';
 import {
   formatInstitutionWithLocation,
@@ -115,6 +118,8 @@ interface TuitionMarketplaceHubProps {
 const DRAFT_STORAGE_KEY = 'edutrack_tuition_post_draft_v1';
 const SAVED_TUITIONS_KEY = 'edutrack_saved_tuitions_v1';
 
+const TUITIONS_PAGE_SIZE = 16;
+
 export default function TuitionMarketplaceHub({ mode, onMessageUser }: TuitionMarketplaceHubProps) {
   const navigate = useNavigate();
   const {
@@ -130,7 +135,22 @@ export default function TuitionMarketplaceHub({ mode, onMessageUser }: TuitionMa
     cancelSession,
     toggleSavedTuition,
     updateNotificationPreferences,
-  } = useAppStore();
+  } = useAppStore(
+    useShallow((state) => ({
+      currentUser: state.currentUser,
+      users: state.users,
+      sessions: state.sessions,
+      studentProfiles: state.studentProfiles,
+      sendNotification: state.sendNotification,
+      bookSession: state.bookSession,
+      acceptSession: state.acceptSession,
+      confirmTrialSession: state.confirmTrialSession,
+      proposeSessionReschedule: state.proposeSessionReschedule,
+      cancelSession: state.cancelSession,
+      toggleSavedTuition: state.toggleSavedTuition,
+      updateNotificationPreferences: state.updateNotificationPreferences,
+    }))
+  );
 
   const [tuitions, setTuitions] = useState<TuitionCircularRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -176,6 +196,7 @@ export default function TuitionMarketplaceHub({ mode, onMessageUser }: TuitionMa
 
   // Search & Filter states
   const [searchQuery, setSearchQuery] = useState('');
+  const deferredSearchQuery = useDeferredValue(searchQuery);
   const [filterSubject, setFilterSubject] = useState('All');
   const [filterClass, setFilterClass] = useState('All');
   const [filterCurriculum, setFilterCurriculum] = useState('All');
@@ -183,6 +204,12 @@ export default function TuitionMarketplaceHub({ mode, onMessageUser }: TuitionMa
   const [filterMode, setFilterMode] = useState('All');
   const [filterMinSalary, setFilterMinSalary] = useState('All');
   const [showSavedOnly, setShowSavedOnly] = useState(false);
+  const [visibleTuitionsCount, setVisibleTuitionsCount] = useState(TUITIONS_PAGE_SIZE);
+  const [updatingAppKey, setUpdatingAppKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    setVisibleTuitionsCount(TUITIONS_PAGE_SIZE);
+  }, [deferredSearchQuery, filterSubject, filterClass, filterCurriculum, filterDistrict, filterMode, filterMinSalary, showSavedOnly]);
 
   const [savedTuitionIds, setSavedTuitionIds] = useState<string[]>(() => {
     try {
@@ -311,7 +338,7 @@ export default function TuitionMarketplaceHub({ mode, onMessageUser }: TuitionMa
 
   // Real-time Firestore listener on `tuitions`
   useEffect(() => {
-    const q = query(collection(db, 'tuitions'), orderBy('createdAt', 'desc'));
+    const q = query(collection(db, 'tuitions'), orderBy('createdAt', 'desc'), limit(120));
     const unsub = onSnapshot(
       q,
       (snapshot) => {
@@ -372,7 +399,7 @@ export default function TuitionMarketplaceHub({ mode, onMessageUser }: TuitionMa
 
   // Filtered open tuitions for browsing
   const filteredTuitions = useMemo(() => {
-    const q = (searchQuery || '').toLowerCase().trim();
+    const q = (deferredSearchQuery || '').toLowerCase().trim();
     return (Array.isArray(tuitions) ? tuitions : []).filter((t) => {
       if (!t) return false;
       if (mode !== 'admin' && t.status === 'closed') return false;
@@ -427,7 +454,7 @@ export default function TuitionMarketplaceHub({ mode, onMessageUser }: TuitionMa
     mode,
     showSavedOnly,
     effectiveSavedTuitionIds,
-    searchQuery,
+    deferredSearchQuery,
     filterSubject,
     filterClass,
     filterCurriculum,
@@ -564,7 +591,7 @@ export default function TuitionMarketplaceHub({ mode, onMessageUser }: TuitionMa
   // Tutor submits an application to an open tuition circular
   const handleTutorSubmitApplication = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!currentUser || !applyingTuition) return;
+    if (!currentUser || !applyingTuition || isSubmittingApp) return;
 
     if (currentUser.role === 'tutor' && !tutorMarketplaceAccess.allowed) {
       setFeedbackBanner({
@@ -648,6 +675,9 @@ export default function TuitionMarketplaceHub({ mode, onMessageUser }: TuitionMa
     extraTrialDate?: string
   ) => {
     if (!currentUser || !tuition.applications) return;
+    const actionKey = `${tuition.id}:${targetTutorId}`;
+    if (updatingAppKey === actionKey) return;
+    setUpdatingAppKey(actionKey);
 
     try {
       const targetApp = tuition.applications.find((a) => a.tutorId === targetTutorId);
@@ -802,6 +832,8 @@ export default function TuitionMarketplaceHub({ mode, onMessageUser }: TuitionMa
         type: 'error',
         text: err?.message || 'Could not update application status.',
       });
+    } finally {
+      setUpdatingAppKey(null);
     }
   };
 
@@ -813,6 +845,9 @@ export default function TuitionMarketplaceHub({ mode, onMessageUser }: TuitionMa
     alternateDateTime?: string
   ) => {
     if (!currentUser || !tuition.applications) return;
+    const actionKey = `${tuition.id}:${targetTutorId}`;
+    if (updatingAppKey === actionKey) return;
+    setUpdatingAppKey(actionKey);
     try {
       let nextTrialIso: string | undefined;
       if (action === 'reschedule') {
@@ -904,6 +939,8 @@ export default function TuitionMarketplaceHub({ mode, onMessageUser }: TuitionMa
         type: 'error',
         text: err?.message || 'Could not update trial class schedule.',
       });
+    } finally {
+      setUpdatingAppKey(null);
     }
   };
 
@@ -1703,10 +1740,11 @@ export default function TuitionMarketplaceHub({ mode, onMessageUser }: TuitionMa
                               {app.status === 'submitted' && (
                                 <button
                                   type="button"
+                                  disabled={updatingAppKey === `${post.id}:${app.tutorId}`}
                                   onClick={() =>
                                     handleUpdateApplicantStatus(post, app.tutorId, 'shortlisted')
                                   }
-                                  className="px-3 py-1.5 rounded-lg bg-blue-50 dark:bg-blue-950/60 text-[#0D5BFF] dark:text-blue-300 text-xs font-bold hover:bg-blue-100 cursor-pointer"
+                                  className="px-3 py-1.5 rounded-lg bg-blue-50 dark:bg-blue-950/60 text-[#0D5BFF] dark:text-blue-300 text-xs font-bold hover:bg-blue-100 disabled:opacity-50 cursor-pointer"
                                 >
                                   Shortlist
                                 </button>
@@ -1715,13 +1753,14 @@ export default function TuitionMarketplaceHub({ mode, onMessageUser }: TuitionMa
                               {(app.status === 'submitted' || app.status === 'shortlisted') && (
                                 <button
                                   type="button"
+                                  disabled={updatingAppKey === `${post.id}:${app.tutorId}`}
                                   onClick={() => {
                                     setTrialModalState({ tuition: post, applicant: app });
                                     setTrialDateTime(
-                                      new Date(Date.now() + 86400000).toISOString().slice(0, 16)
+                                      `${getDhakaDateString(new Date(), 1)}T16:00`
                                     );
                                   }}
-                                  className="px-3 py-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 text-xs font-bold hover:bg-amber-100 cursor-pointer"
+                                  className="px-3 py-1.5 rounded-lg bg-amber-50 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 text-xs font-bold hover:bg-amber-100 disabled:opacity-50 cursor-pointer"
                                 >
                                   Schedule Trial
                                 </button>
@@ -1731,10 +1770,11 @@ export default function TuitionMarketplaceHub({ mode, onMessageUser }: TuitionMa
                                 app.trialStatus === 'rescheduled_by_tutor' && (
                                   <button
                                     type="button"
+                                    disabled={updatingAppKey === `${post.id}:${app.tutorId}`}
                                     onClick={() =>
                                       handleTrialResponse(post, app.tutorId, 'confirm')
                                     }
-                                    className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer"
+                                    className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
                                   >
                                     Confirm Tutor's Proposed Time
                                   </button>
@@ -1744,10 +1784,11 @@ export default function TuitionMarketplaceHub({ mode, onMessageUser }: TuitionMa
                                 app.trialStatus !== 'cancelled' && (
                                   <button
                                     type="button"
+                                    disabled={updatingAppKey === `${post.id}:${app.tutorId}`}
                                     onClick={() =>
                                       handleTrialResponse(post, app.tutorId, 'cancel')
                                     }
-                                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 cursor-pointer"
+                                    className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 disabled:opacity-50 cursor-pointer"
                                   >
                                     Cancel Trial
                                   </button>
@@ -1756,22 +1797,24 @@ export default function TuitionMarketplaceHub({ mode, onMessageUser }: TuitionMa
                               {app.status !== 'selected' && app.status !== 'rejected' && (
                                 <button
                                   type="button"
+                                  disabled={updatingAppKey === `${post.id}:${app.tutorId}`}
                                   onClick={() =>
                                     handleUpdateApplicantStatus(post, app.tutorId, 'selected')
                                   }
-                                  className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+                                  className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
                                 >
-                                  Confirm Hiring
+                                  {updatingAppKey === `${post.id}:${app.tutorId}` ? 'Updating...' : 'Confirm Hiring'}
                                 </button>
                               )}
 
                               {app.status !== 'rejected' && app.status !== 'selected' && (
                                 <button
                                   type="button"
+                                  disabled={updatingAppKey === `${post.id}:${app.tutorId}`}
                                   onClick={() =>
                                     handleUpdateApplicantStatus(post, app.tutorId, 'rejected')
                                   }
-                                  className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer"
+                                  className="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 disabled:opacity-50 cursor-pointer"
                                 >
                                   Reject
                                 </button>
@@ -1829,7 +1872,6 @@ export default function TuitionMarketplaceHub({ mode, onMessageUser }: TuitionMa
               <div>
                 <div className="flex items-start gap-3 mb-2">
                   {(() => {
-                    const sessions = useAppStore.getState().sessions || [];
                     const photoUnlocked =
                       currentUser?.role === 'student'
                         ? canViewTutorPhoto({ id: currentUser.id, role: currentUser.role }, tutor.id, sessions)
@@ -1981,7 +2023,7 @@ export default function TuitionMarketplaceHub({ mode, onMessageUser }: TuitionMa
                             onClick={() => {
                               setRescheduleTargetKey(isRescheduling ? null : targetKey);
                               setRescheduleDateTime(
-                                new Date(Date.now() + 86400000).toISOString().slice(0, 16)
+                                `${getDhakaDateString(new Date(), 1)}T16:00`
                               );
                             }}
                             className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-bold text-[#0B132B] dark:text-white hover:border-[#0D5BFF] cursor-pointer"
@@ -2269,8 +2311,9 @@ export default function TuitionMarketplaceHub({ mode, onMessageUser }: TuitionMa
               </p>
             </div>
           ) : (
+            <>
             <div className="grid md:grid-cols-2 gap-4">
-              {filteredTuitions.map((t) => {
+              {filteredTuitions.slice(0, visibleTuitionsCount).map((t) => {
                 const isSaved = effectiveSavedTuitionIds.includes(t.id);
                 const myApp = t.applications?.find((a) => a.tutorId === currentUser?.id);
 
@@ -2381,6 +2424,18 @@ export default function TuitionMarketplaceHub({ mode, onMessageUser }: TuitionMa
                 );
               })}
             </div>
+            {filteredTuitions.length > visibleTuitionsCount && (
+              <div className="flex justify-center pt-2">
+                <button
+                  type="button"
+                  onClick={() => setVisibleTuitionsCount((prev) => prev + TUITIONS_PAGE_SIZE)}
+                  className="px-6 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-xs font-bold text-[#0B132B] dark:text-white transition-colors cursor-pointer"
+                >
+                  Load More Circulars ({filteredTuitions.length - visibleTuitionsCount} remaining)
+                </button>
+              </div>
+            )}
+            </>
           )}
         </div>
       )}
@@ -2524,6 +2579,7 @@ export default function TuitionMarketplaceHub({ mode, onMessageUser }: TuitionMa
               </button>
               <button
                 type="button"
+                disabled={updatingAppKey === `${trialModalState.tuition.id}:${trialModalState.applicant.tutorId}`}
                 onClick={() =>
                   handleUpdateApplicantStatus(
                     trialModalState.tuition,
@@ -2532,9 +2588,11 @@ export default function TuitionMarketplaceHub({ mode, onMessageUser }: TuitionMa
                     trialDateTime
                   )
                 }
-                className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#0D5BFF] hover:bg-blue-700 text-white text-xs font-bold cursor-pointer"
+                className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#0D5BFF] hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
               >
-                Confirm Trial Schedule
+                {updatingAppKey === `${trialModalState.tuition.id}:${trialModalState.applicant.tutorId}`
+                  ? 'Scheduling...'
+                  : 'Confirm Trial Schedule'}
               </button>
             </div>
           </div>
