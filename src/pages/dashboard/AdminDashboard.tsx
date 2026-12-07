@@ -134,8 +134,8 @@ export default function AdminDashboard() {
     }
   }, [users, selectedTutor]);
 
+  useBackHandler(Boolean(selectedTutor), () => setSelectedTutor(null), "admin-verify-tutor-modal");
   useBackHandler(Boolean(bulkConfirm), () => setBulkConfirm(null), "admin-bulk-verify-confirm");
-  useBackHandler(Boolean(selectedTutor) && !zoomDoc && !bulkConfirm, () => setSelectedTutor(null), "admin-verify-tutor-modal");
 
   const [downloadAttempts, setDownloadAttempts] = useState<any[]>([]);
   const [downloadsLoading, setDownloadsLoading] = useState(false);
@@ -1951,6 +1951,7 @@ export default function AdminDashboard() {
             initial={{ opacity: 0, scale: 0.96, y: 12 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+            onMouseDown={(e) => e.stopPropagation()}
             onClick={(e) => e.stopPropagation()}
             className="relative w-[min(1024px,calc(100vw-16px))] sm:w-[min(1024px,calc(100vw-32px))] bg-white dark:bg-[#111A2E] rounded-2xl md:rounded-3xl shadow-2xl overflow-y-auto md:overflow-hidden flex flex-col md:flex-row max-h-[calc(100dvh-16px)] sm:max-h-[90dvh] my-auto"
           >

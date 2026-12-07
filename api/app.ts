@@ -244,9 +244,14 @@ function extractR2KeyFromUrl(urlOrKey: string): string | null {
   try {
     const parsed = new URL(raw);
     const cleanPath = decodeURIComponent(parsed.pathname || "");
-    const pubBase = process.env.R2_PUBLIC_URL?.trim().replace(/\/$/, "");
+    const rawPubBase = process.env.R2_PUBLIC_URL?.trim().replace(/\/$/, "");
+    const pubBase = rawPubBase
+      ? rawPubBase.startsWith("http://") || rawPubBase.startsWith("https://")
+        ? rawPubBase
+        : `https://${rawPubBase}`
+      : "";
     if (pubBase && raw.startsWith(pubBase + "/")) {
-      return decodeURIComponent(raw.slice(pubBase.length + 1).split("?")[0].split("#")[0]);
+      return decodeURIComponent(raw.slice(pubBase.length + 1).split("?")[0].split("#")[0]).replace(/^\/+/, "");
     }
     const bucket = process.env.R2_BUCKET_NAME?.trim();
     if (bucket && cleanPath.startsWith(`/${bucket}/`)) {
@@ -300,8 +305,8 @@ const SAFE_MEDIA_MIME_SET = new Set([
 
 function detectMediaContentType(buffer: Buffer, hintedType?: string, keyOrUrl?: string): string {
   if (buffer && buffer.length >= 4) {
-    const headAscii = buffer.subarray(0, Math.min(32, buffer.length)).toString("ascii").trimStart();
-    if (headAscii.startsWith("%PDF-")) {
+    const headLatin = buffer.subarray(0, Math.min(1024, buffer.length)).toString("latin1");
+    if (headLatin.includes("%PDF-")) {
       return "application/pdf";
     }
     if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
@@ -771,11 +776,30 @@ app.get("/api/media/verification-doc/:tutorId/:docKind", async (req, res) => {
 
       try {
         const client = getS3Client();
-        const command = new GetObjectCommand({
-          Bucket: process.env.R2_BUCKET_NAME!,
-          Key: r2Key,
-        });
-        const obj = await client.send(command);
+        const bucketName = process.env.R2_BUCKET_NAME!;
+        const fetchR2Object = async (candidateKey: string) =>
+          client.send(
+            new GetObjectCommand({
+              Bucket: bucketName,
+              Key: candidateKey,
+            })
+          );
+
+        let obj;
+        try {
+          obj = await fetchR2Object(r2Key);
+        } catch (primaryErr: any) {
+          const primaryStatus = primaryErr?.$metadata?.httpStatusCode;
+          const primaryName = String(primaryErr?.name || primaryErr?.Code || "");
+          const isMissingPrimary = primaryStatus === 404 || primaryName === "NoSuchKey" || primaryName === "NotFound";
+          const bucketPrefix = `${bucketName}/`;
+          if (isMissingPrimary && r2Key.startsWith(bucketPrefix)) {
+            obj = await fetchR2Object(r2Key.slice(bucketPrefix.length));
+          } else {
+            throw primaryErr;
+          }
+        }
+
         if (!obj.Body) {
           return res.status(404).json({ error: "Document file body is missing.", code: "R2_OBJECT_NOT_FOUND" });
         }
@@ -786,6 +810,7 @@ app.get("/api/media/verification-doc/:tutorId/:docKind", async (req, res) => {
           return res.status(403).json({ error: "Unsupported verification document type", code: "DISALLOWED_MIME" });
         }
         res.setHeader("Content-Type", detected);
+        res.setHeader("Content-Length", String(buffer.length));
         res.setHeader("Content-Disposition", "inline");
         return res.status(200).send(buffer);
       } catch (r2Err: any) {
@@ -900,15 +925,30 @@ app.post("/api/storage/upload", upload.single("image"), async (req, res) => {
       outputMime = "application/pdf";
       key = `${folder}/${Date.now()}-${sanitizedName}.pdf`;
     } else {
-      const maxWidth = folder === "nid" || folder === "documents" || folder === "homework" ? 1400 : 800;
-      const webpQuality = folder === "nid" || folder === "documents" ? 85 : 80;
-      outputBuffer = await sharp(file.buffer)
-        .rotate()
-        .resize({ width: maxWidth, withoutEnlargement: true })
-        .webp({ quality: webpQuality })
-        .toBuffer();
-      outputMime = "image/webp";
-      key = `${folder}/${Date.now()}-${sanitizedName}.webp`;
+      const isVerificationDoc = folder === "nid" || folder === "documents";
+      const maxWidth = isVerificationDoc ? 2400 : folder === "homework" ? 1600 : 800;
+      const webpQuality = isVerificationDoc ? 92 : 82;
+      try {
+        outputBuffer = await sharp(file.buffer)
+          .rotate()
+          .resize({ width: maxWidth, withoutEnlargement: true })
+          .webp({ quality: webpQuality })
+          .toBuffer();
+        outputMime = "image/webp";
+        key = `${folder}/${Date.now()}-${sanitizedName}.webp`;
+      } catch {
+        const fallbackExt =
+          detectedMime === "image/png"
+            ? "png"
+            : detectedMime === "image/webp"
+              ? "webp"
+              : detectedMime === "image/gif"
+                ? "gif"
+                : "jpg";
+        outputBuffer = file.buffer;
+        outputMime = detectedMime;
+        key = `${folder}/${Date.now()}-${sanitizedName}.${fallbackExt}`;
+      }
     }
 
     const command = new PutObjectCommand({

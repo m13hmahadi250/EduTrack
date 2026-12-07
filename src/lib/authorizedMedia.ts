@@ -299,7 +299,7 @@ export async function fetchAuthorizedVerificationDoc(params: {
 
   const promise = (async (): Promise<VerificationDocResponse> => {
     try {
-      const idToken = await currentUser.getIdToken();
+      let idToken = await currentUser.getIdToken();
       if (!idToken) {
         return { ok: false, error: 'Authentication token unavailable. Please sign in again.', status: 401 };
       }
@@ -311,17 +311,31 @@ export async function fetchAuthorizedVerificationDoc(params: {
       if (docKind === 'academic') qs.set('index', String(index));
       if (version !== '0') qs.set('v', version);
       const queryString = qs.toString() ? `?${qs.toString()}` : '';
+      const requestUrl = `/api/media/verification-doc/${encodeURIComponent(tutorId)}/${docKind}${queryString}`;
 
-      const res = await fetch(
-        `/api/media/verification-doc/${encodeURIComponent(tutorId)}/${docKind}${queryString}`,
-        {
-          method: 'GET',
-          headers: {
-            Authorization: `Bearer ${idToken}`,
-          },
-          cache: 'no-store',
+      let res = await fetch(requestUrl, {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${idToken}`,
+        },
+        credentials: 'same-origin',
+        cache: 'no-store',
+      });
+
+      if (res.status === 401 && auth.currentUser?.uid === viewerUid) {
+        const refreshedToken = await currentUser.getIdToken(true).catch(() => null);
+        if (refreshedToken) {
+          idToken = refreshedToken;
+          res = await fetch(requestUrl, {
+            method: 'GET',
+            headers: {
+              Authorization: `Bearer ${idToken}`,
+            },
+            credentials: 'same-origin',
+            cache: 'no-store',
+          });
         }
-      );
+      }
 
       if (!res.ok) {
         let message = 'Unable to load verification document.';

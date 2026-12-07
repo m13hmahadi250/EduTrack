@@ -73,6 +73,7 @@ export default function ModalPortal({
   const modalId = useId();
   const overlayRef = useRef<HTMLDivElement | null>(null);
   const previousActiveRef = useRef<HTMLElement | null>(null);
+  const backdropMouseDownRef = useRef(false);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
@@ -202,8 +203,28 @@ export default function ModalPortal({
       tabIndex={-1}
       data-modal-portal="true"
       data-modal-level={level}
+      onPointerDown={(e) => {
+        e.stopPropagation();
+      }}
       onMouseDown={(e) => {
-        if (closeOnBackdropClick && e.target === e.currentTarget && onCloseRef.current) {
+        e.stopPropagation();
+        const isTopMost = activeModalStack[activeModalStack.length - 1] === modalId;
+        backdropMouseDownRef.current = Boolean(
+          closeOnBackdropClick && isTopMost && e.target === e.currentTarget
+        );
+      }}
+      onClick={(e) => {
+        e.stopPropagation();
+        const startedOnBackdrop = backdropMouseDownRef.current;
+        backdropMouseDownRef.current = false;
+        const isTopMost = activeModalStack[activeModalStack.length - 1] === modalId;
+        if (
+          closeOnBackdropClick &&
+          isTopMost &&
+          startedOnBackdrop &&
+          e.target === e.currentTarget &&
+          onCloseRef.current
+        ) {
           onCloseRef.current();
         }
       }}

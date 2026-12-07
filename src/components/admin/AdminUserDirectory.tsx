@@ -192,9 +192,9 @@ export default function AdminUserDirectory({ users, updateUser, currentUser, onM
     };
   }, [openActionMenuId]);
 
+  useBackHandler(Boolean(inspectingUser), () => setInspectingUser(null), 'admin-directory-inspect');
+  useBackHandler(Boolean(emailModalUser), () => setEmailModalUser(null), 'admin-directory-email');
   useBackHandler(Boolean(confirmModal?.isOpen), () => setConfirmModal(null), 'admin-directory-confirm');
-  useBackHandler(Boolean(inspectingUser) && !confirmModal?.isOpen && !previewDoc, () => setInspectingUser(null), 'admin-directory-inspect');
-  useBackHandler(Boolean(emailModalUser) && !confirmModal?.isOpen, () => setEmailModalUser(null), 'admin-directory-email');
 
   const isSuperAdminEmail =
     currentUser?.email === 'edutrackbangladesh@gmail.com' ||
@@ -1320,6 +1320,7 @@ export default function AdminUserDirectory({ users, updateUser, currentUser, onM
       >
         {inspectingUser && (
           <div
+            onMouseDown={(e) => e.stopPropagation()}
             onClick={(e) => e.stopPropagation()}
             className="bg-white dark:bg-[#111A2E] border border-slate-200 dark:border-slate-800 rounded-2xl sm:rounded-3xl shadow-2xl w-[min(1100px,calc(100vw-16px))] sm:w-[min(1100px,calc(100vw-32px))] max-h-[calc(100dvh-16px)] sm:max-h-[min(860px,calc(100dvh-32px))] my-auto flex flex-col overflow-hidden relative font-sans"
           >

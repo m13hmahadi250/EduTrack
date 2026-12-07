@@ -5493,6 +5493,77 @@ async function runTests() {
             await new Promise<void>((resolve) => mailSrv.server.close(() => resolve()));
           }
         });
+
+        await test("Admin Verification Lightbox isolates click/back-stack events, supports full-screen Fit/Zoom/PDF, and detects BOM PDFs", async () => {
+          const mobileWebViewSrc = fs.readFileSync(path.resolve("src/utils/mobileWebView.ts"), "utf-8");
+          const modalPortalSrc = fs.readFileSync(path.resolve("src/components/ModalPortal.tsx"), "utf-8");
+          const secureDocSrc = fs.readFileSync(path.resolve("src/components/admin/SecureVerificationDocument.tsx"), "utf-8");
+          const adminDirSrc = fs.readFileSync(path.resolve("src/components/admin/AdminUserDirectory.tsx"), "utf-8");
+          const adminDashSrc = fs.readFileSync(path.resolve("src/pages/dashboard/AdminDashboard.tsx"), "utf-8");
+          const mediaLibSrc = fs.readFileSync(path.resolve("src/lib/authorizedMedia.ts"), "utf-8");
+          const appSrc = fs.readFileSync(path.resolve("api/app.ts"), "utf-8");
+
+          // 1. LIFO back handler stack & suppressed programmatic history.back popstate guard
+          assert.equal(mobileWebViewSrc.includes("backHandlerStack"), true);
+          assert.equal(mobileWebViewSrc.includes("suppressedPopStateCount"), true);
+          assert.equal(mobileWebViewSrc.includes("isTopMost()"), true);
+
+          // 2. ModalPortal stops propagation & checks top-most matched backdrop mousedown + click
+          assert.equal(modalPortalSrc.includes("backdropMouseDownRef"), true);
+          assert.equal(modalPortalSrc.includes("e.stopPropagation()"), true);
+          assert.equal(modalPortalSrc.includes("activeModalStack[activeModalStack.length - 1] === modalId"), true);
+
+          // 3. Parent modals do not tear down back-handler state when lightbox opens
+          assert.equal(adminDirSrc.includes("useBackHandler(Boolean(inspectingUser), () => setInspectingUser(null), 'admin-directory-inspect')"), true);
+          assert.equal(adminDashSrc.includes('useBackHandler(Boolean(selectedTutor), () => setSelectedTutor(null), "admin-verify-tutor-modal")'), true);
+          assert.equal(adminDirSrc.includes("onMouseDown={(e) => e.stopPropagation()}"), true);
+          assert.equal(adminDashSrc.includes("onMouseDown={(e) => e.stopPropagation()}"), true);
+
+          // 4. SecureVerificationDocument thumbnail propagation isolation + full-screen Fit/Zoom/PDF lightbox
+          assert.equal(secureDocSrc.includes("onPointerDown={stopBubble}"), true);
+          assert.equal(secureDocSrc.includes("e.preventDefault();\n    e.stopPropagation();"), true);
+          assert.equal(secureDocSrc.includes("w-screen h-[100dvh]"), true);
+          assert.equal(secureDocSrc.includes("Fit to screen"), true);
+          assert.equal(secureDocSrc.includes("handleFitToScreen"), true);
+          assert.equal(secureDocSrc.includes("Zoom in"), true);
+          assert.equal(secureDocSrc.includes("Zoom out"), true);
+          assert.equal(secureDocSrc.includes("Close document preview"), true);
+
+          // 5. Token refresh on 401 + high-resolution upload + BOM PDF magic-byte support
+          assert.equal(mediaLibSrc.includes("getIdToken(true)"), true);
+          assert.equal(appSrc.includes("const maxWidth = isVerificationDoc ? 2400"), true);
+          assert.equal(appSrc.includes('headLatin.includes("%PDF-")'), true);
+
+          // 6. BOM-prefixed PDF served cleanly via verification-doc proxy to authorized admin
+          const bomPdfBuffer = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from("%PDF-1.7\n%bom-test\n", "utf-8")]);
+          const bomApp = createApp({
+            verifyIdToken: async (token: string) => ({
+              uid: token.replace("tok_", ""),
+              email: "admin@edutrack.test",
+              emailVerified: true,
+            }),
+            mediaStore: {
+              getUserRoleAndStatus: async () => ({ role: "admin" }),
+              getTutorPhotoSource: async () => null,
+              getVerificationDocSource: async () => ({ key: "documents/bom-cert.pdf" }),
+              hasConfirmedSession: async () => false,
+            },
+            r2ObjectFetcher: async () => ({
+              buffer: bomPdfBuffer,
+              contentType: "application/octet-stream",
+            }),
+          });
+          const bomSrv = await startTestServer(bomApp);
+          try {
+            const bomRes = await fetch(`${bomSrv.baseUrl}/api/media/verification-doc/tut_1/academic?index=0`, {
+              headers: { Authorization: "Bearer tok_admin_bom" },
+            });
+            assert.equal(bomRes.status, 200);
+            assert.equal(bomRes.headers.get("content-type"), "application/pdf");
+          } finally {
+            await new Promise<void>((resolve) => bomSrv.server.close(() => resolve()));
+          }
+        });
       } finally {
         await new Promise<void>((resolve) => srvA.server.close(() => resolve()));
         await new Promise<void>((resolve) => srvB.server.close(() => resolve()));

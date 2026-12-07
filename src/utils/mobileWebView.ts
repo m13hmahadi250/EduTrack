@@ -1,10 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FocusEvent } from 'react';
 
+interface BackHandlerEntry {
+  id: symbol;
+  stateKey: string;
+  onClose: () => void;
+}
+
+const backHandlerStack: BackHandlerEntry[] = [];
+let suppressedPopStateCount = 0;
+
 /**
  * Intercepts hardware Android Back button (`popstate`) and `Escape` key
- * when a modal, drawer, or bottom sheet is open so users close overlays smoothly
- * instead of exiting the WebView or losing page context.
+ * using a global LIFO stack so only the top-most modal/lightbox handles Back or Escape.
  */
 export function useBackHandler(isOpen: boolean, onClose: () => void, stateKey = 'overlay') {
   const pushedRef = useRef(false);
@@ -17,6 +25,14 @@ export function useBackHandler(isOpen: boolean, onClose: () => void, stateKey = 
       return;
     }
 
+    const entryId = Symbol(stateKey);
+    const entry: BackHandlerEntry = {
+      id: entryId,
+      stateKey,
+      onClose: () => onCloseRef.current(),
+    };
+    backHandlerStack.push(entry);
+
     const marker = { edutrackOverlay: stateKey, ts: Date.now() };
     try {
       window.history.pushState(marker, '');
@@ -25,14 +41,24 @@ export function useBackHandler(isOpen: boolean, onClose: () => void, stateKey = 
       pushedRef.current = false;
     }
 
+    const isTopMost = () =>
+      backHandlerStack.length > 0 && backHandlerStack[backHandlerStack.length - 1].id === entryId;
+
     const handlePopState = () => {
+      if (suppressedPopStateCount > 0) {
+        if (isTopMost()) {
+          suppressedPopStateCount = Math.max(0, suppressedPopStateCount - 1);
+        }
+        return;
+      }
+      if (!isTopMost()) return;
       pushedRef.current = false;
-      onCloseRef.current();
+      entry.onClose();
     };
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onCloseRef.current();
+      if (e.key === 'Escape' && isTopMost()) {
+        entry.onClose();
       }
     };
 
@@ -42,11 +68,24 @@ export function useBackHandler(isOpen: boolean, onClose: () => void, stateKey = 
     return () => {
       window.removeEventListener('popstate', handlePopState);
       window.removeEventListener('keydown', handleKeyDown);
+
+      const idx = backHandlerStack.findIndex((item) => item.id === entryId);
+      if (idx !== -1) {
+        backHandlerStack.splice(idx, 1);
+      }
+
       if (pushedRef.current) {
         pushedRef.current = false;
         try {
           if (window.history.state?.edutrackOverlay === stateKey) {
+            suppressedPopStateCount += 1;
             window.history.back();
+            // Safety reset in case iframe blocks popstate synchronously/asynchronously
+            window.setTimeout(() => {
+              if (suppressedPopStateCount > 0) {
+                suppressedPopStateCount = Math.max(0, suppressedPopStateCount - 1);
+              }
+            }, 150);
           }
         } catch {
           // Ignore history errors in restricted iframes
