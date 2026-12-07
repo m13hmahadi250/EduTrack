@@ -246,10 +246,11 @@ export default function Login() {
       className="min-h-[calc(100vh-80px)] flex flex-col justify-center items-center py-10 px-4 sm:px-6 lg:px-8 bg-[#F8FAFC] dark:bg-[#0B132B]"
     >
       <SEOHead
-        title="Sign In to EduTrack | Bangladesh's #1 Tuition & Tutor Platform"
-        description="Log in to your EduTrack Bangladesh account. Access student session records, tuition schedules, GPS transit tracking, and secure bKash billing."
+        title="Sign In | EduTrack Bangladesh"
+        description="Sign in to your EduTrack Bangladesh student, guardian, or tutor dashboard to manage tuition requests, classes, and messages."
         keywords="login edutrack, tutor login bangladesh, student login tuition, edutrack account"
         canonicalUrl="https://edutrackbd.vercel.app/login"
+        noindex
       />
       {/* Invalid Credentials Screen Alert */}
       <AnimatePresence>
@@ -671,9 +672,17 @@ export default function Login() {
                   setError('');
                   try {
                     const targetDest = redirectUrl || '/dashboard';
-                    await useAppStore
+                    const outcome = await useAppStore
                       .getState()
                       .loginWithGoogle(undefined, undefined, targetDest);
+
+                    if (outcome === 'onboarding_required') {
+                      navigate('/complete-account', { replace: true });
+                      return;
+                    }
+                    if (outcome === 'redirecting') {
+                      return;
+                    }
 
                     setLoginSuccess(true);
                     await new Promise((resolve) => setTimeout(resolve, 600));
@@ -688,7 +697,16 @@ export default function Login() {
                       setShowInvalidCredPopup(false);
                       setError('Connection problem. Please check your internet connection and try again.');
                     } else if (
+                      errCode === 'auth/account-exists-with-different-credential' ||
+                      errStr.includes('account-exists-with-different-credential')
+                    ) {
+                      setShowInvalidCredPopup(false);
+                      setError(
+                        'An account already exists with this email using Email & Password. Please sign in with your password first.'
+                      );
+                    } else if (
                       errCode === 'auth/popup-closed-by-user' ||
+                      errCode === 'auth/cancelled-popup-request' ||
                       errStr.includes('popup-closed-by-user') ||
                       errStr.includes('popup closed by user')
                     ) {

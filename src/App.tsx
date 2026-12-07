@@ -33,6 +33,13 @@ const Messages = lazyWithRetry(() => import('./pages/Messages'), 'Messages');
 const TeacherProfile = lazyWithRetry(() => import('./pages/TeacherProfile'), 'TeacherProfile');
 const TuitionDetail = lazyWithRetry(() => import('./pages/TuitionDetail'), 'TuitionDetail');
 const ResetPassword = lazyWithRetry(() => import('./pages/ResetPassword'), 'ResetPassword');
+const CompleteGoogleAccount = lazyWithRetry(() => import('./pages/CompleteGoogleAccount'), 'CompleteGoogleAccount');
+const About = lazyWithRetry(() => import('./pages/About'), 'About');
+const HowItWorks = lazyWithRetry(() => import('./pages/HowItWorks'), 'HowItWorks');
+const Contact = lazyWithRetry(() => import('./pages/Contact'), 'Contact');
+const Faq = lazyWithRetry(() => import('./pages/Faq'), 'Faq');
+const TutorDirectoryLanding = lazyWithRetry(() => import('./pages/TutorDirectoryLanding'), 'TutorDirectoryLanding');
+const NotFound = lazyWithRetry(() => import('./pages/NotFound'), 'NotFound');
 
 const LoadingScreen = () => <BeautifulSkeleton />;
 
@@ -78,6 +85,7 @@ function LayoutWrapper() {
   const theme = useAppStore(state => state.theme);
   const isLoggingOut = useAppStore(state => state.isLoggingOut);
   const currentUser = useAppStore(state => state.currentUser);
+  const pendingGoogleOnboarding = useAppStore(state => state.pendingGoogleOnboarding);
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -104,11 +112,15 @@ function LayoutWrapper() {
   }, [isInitialized, currentUser?.id, currentUser?.role]);
 
   React.useEffect(() => {
-    if (currentUser && (location.pathname === '/login' || location.pathname === '/signup')) {
+    if (pendingGoogleOnboarding && !currentUser && location.pathname !== '/complete-account') {
+      navigate('/complete-account', { replace: true });
+      return;
+    }
+    if (currentUser && (location.pathname === '/login' || location.pathname === '/signup' || location.pathname === '/complete-account')) {
       const targetDest = consumePostLoginDestination('/dashboard');
       navigate(targetDest, { replace: true });
     }
-  }, [currentUser, location.pathname, navigate]);
+  }, [currentUser, pendingGoogleOnboarding, location.pathname, navigate]);
 
   React.useEffect(() => {
     if (theme === 'dark') {
@@ -317,8 +329,14 @@ function LayoutWrapper() {
           <Suspense fallback={<LoadingScreen />}>
             <Routes>
               <Route path="/" element={<Home />} />
+              <Route path="/about" element={<About />} />
+              <Route path="/how-it-works" element={<HowItWorks />} />
+              <Route path="/contact" element={<Contact />} />
+              <Route path="/faq" element={<Faq />} />
+              <Route path="/tutors/:slug" element={<TutorDirectoryLanding />} />
               <Route path="/login" element={<Login />} />
               <Route path="/signup" element={<Signup />} />
+              <Route path="/complete-account" element={<CompleteGoogleAccount />} />
               <Route path="/reset-password" element={<ResetPassword />} />
               <Route path="/teachers/:id" element={<TeacherProfile />} />
               <Route path="/tuitions/:id" element={<TuitionDetail />} />
@@ -333,7 +351,7 @@ function LayoutWrapper() {
                   <Messages />
                 </ProtectedRoute>
               } />
-              <Route path="*" element={<Navigate to="/" replace />} />
+              <Route path="*" element={<NotFound />} />
             </Routes>
           </Suspense>
         </AppErrorBoundary>

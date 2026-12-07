@@ -948,10 +948,11 @@ export default function Signup() {
   return (
     <div className="min-h-[calc(100vh-80px)] flex flex-col justify-center items-center py-8 sm:py-12 px-4 sm:px-6 lg:px-8 bg-[#F8FAFC] dark:bg-[#0B132B]">
       <SEOHead
-        title="Register as a Student or Tutor | EduTrack Bangladesh"
-        description="Join EduTrack Bangladesh today. Create an account to hire verified home tutors from BUET, DU, Medical, or apply to become a certified tutor with verified NID credentials."
-        keywords="tutor registration bangladesh, find tutor signup, join edutrack, tuition media registration bd, private tutor register"
+        title="Create Account | EduTrack Bangladesh"
+        description="Register as a Student, Guardian, or Tutor on EduTrack Bangladesh. Tutors complete profile setup and submit either an NID or College/University ID for admin verification."
+        keywords="tutor registration bangladesh, find tutor signup, join edutrack, tuition registration bd"
         canonicalUrl="https://edutrackbd.vercel.app/signup"
+        noindex
       />
       <div className="w-full max-w-2xl bg-white dark:bg-[#111A2E] rounded-3xl shadow-xl border border-slate-200 dark:border-slate-700/80 p-4 sm:p-10 relative overflow-hidden">
         {loading ? (
@@ -1944,7 +1945,15 @@ export default function Signup() {
                     accountType,
                     sameAsMobile,
                   });
-                  await useAppStore.getState().loginWithGoogle(role, data, '/dashboard');
+                  const outcome = await useAppStore.getState().loginWithGoogle(role, data, '/dashboard');
+                  if (outcome === 'onboarding_required') {
+                    setLoading(false);
+                    navigate('/complete-account', { replace: true });
+                    return;
+                  }
+                  if (outcome === 'redirecting') {
+                    return;
+                  }
                   setSignupSuccess(true);
                   await new Promise((resolve) => setTimeout(resolve, 800));
                   const dest = consumePostLoginDestination('/dashboard');
@@ -1955,7 +1964,14 @@ export default function Signup() {
                   const errStr = String(err).toLowerCase();
                   const errCode = (err?.code || '').toLowerCase();
                   if (
+                    errCode === 'auth/account-exists-with-different-credential' ||
+                    errStr.includes('account-exists-with-different-credential')
+                  ) {
+                    msg =
+                      'An account already exists with this email using Email & Password. Please sign in on the Login page.';
+                  } else if (
                     errCode === 'auth/popup-closed-by-user' ||
+                    errCode === 'auth/cancelled-popup-request' ||
                     errStr.includes('popup-closed-by-user') ||
                     errStr.includes('popup closed by user')
                   ) {

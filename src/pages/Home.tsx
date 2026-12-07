@@ -84,14 +84,19 @@ export default function Home() {
   const location = useLocation();
 
   React.useEffect(() => {
-    document.title = "EduTrack | Security-First Home Tutoring Platform in Bangladesh";
-    const descMeta = document.querySelector('meta[name="description"]');
-    if (descMeta) {
-      descMeta.setAttribute('content', "Connect with trusted, NID-verified home tutors in Bangladesh or list your profile as an expert tutor. Experience real-time GPS tracking, secure billing, and premium academic pairing on EduTrack.");
+    try {
+      const params = new URLSearchParams(location.search);
+      const qSearch = params.get('search');
+      const qDistrict = params.get('district');
+      const qSubject = params.get('subject');
+      const qClass = params.get('class');
+      if (qSearch !== null) setSearchQuery(qSearch);
+      if (qDistrict) setSelectedDistrict(qDistrict);
+      if (qSubject) setSelectedSubject(qSubject);
+      if (qClass) setSelectedClass(qClass);
+    } catch {
+      // ignore invalid URL params
     }
-  }, []);
-
-  React.useEffect(() => {
     if (location.hash) {
       const element = document.getElementById(location.hash.substring(1));
       if (element) {
@@ -328,9 +333,9 @@ export default function Home() {
     <div id="top" className="relative min-h-screen bg-[#FCFDFF] dark:bg-[#0B132B] text-[#0B132B] dark:text-slate-100 font-sans selection:bg-[#0D5BFF] selection:text-white transition-colors duration-300">
       <AmbientBackground />
       <SEOHead
-        title="EduTrack Bangladesh | #1 Home Tutor & Tuition Platform in Bangladesh"
-        description="Hire trusted, NID-verified home & online tutors in Dhaka, Chittagong, and all 64 districts of Bangladesh. Real-time GPS transit tracking, expert teachers from BUET, DU, Medical, and automated bKash payments."
-        keywords="home tutor bd, tutor in dhaka, tuition media bangladesh, find tutor bangladesh, private tutor dhaka, online tutor bangladesh, buet tutor, du tutor, ssc hsc tutor, english medium tutor edexcel cambridge"
+        title="EduTrack Bangladesh | Verified Home & Online Tutors — যাচাইকৃত গৃহশিক্ষক খুঁজুন"
+        description="Find admin-verified home and online tutors in Dhaka, Chattogram, Sylhet, Rajshahi, Khulna, and all 64 districts of Bangladesh for Bangla Medium, English Medium, SSC, HSC, and Admission coaching."
+        keywords="home tutor bd, verified tutor dhaka, home tutor chattogram, tuition platform bangladesh, find tutor bangladesh, online tutor bangladesh, ssc hsc tutor, english medium tutor, গৃহশিক্ষক খুঁজুন, বাসায় পড়ানোর শিক্ষক"
         canonicalUrl="https://edutrackbd.vercel.app/"
         ogType="website"
       />
@@ -1556,14 +1561,34 @@ export default function Home() {
               </li>
               <li>
                 <Link
-                  to="/#how-it-works"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    document.getElementById('how-it-works')?.scrollIntoView({ behavior: 'smooth' });
-                  }}
+                  to="/how-it-works"
                   className="text-slate-600 dark:text-slate-300 hover:text-[#0D5BFF] dark:hover:text-blue-400 transition-colors text-sm font-semibold"
                 >
                   How It Works
+                </Link>
+              </li>
+              <li>
+                <Link
+                  to="/about"
+                  className="text-slate-600 dark:text-slate-300 hover:text-[#0D5BFF] dark:hover:text-blue-400 transition-colors text-sm font-semibold"
+                >
+                  About EduTrack
+                </Link>
+              </li>
+              <li>
+                <Link
+                  to="/faq"
+                  className="text-slate-600 dark:text-slate-300 hover:text-[#0D5BFF] dark:hover:text-blue-400 transition-colors text-sm font-semibold"
+                >
+                  FAQ
+                </Link>
+              </li>
+              <li>
+                <Link
+                  to="/contact"
+                  className="text-slate-600 dark:text-slate-300 hover:text-[#0D5BFF] dark:hover:text-blue-400 transition-colors text-sm font-semibold"
+                >
+                  Contact
                 </Link>
               </li>
               <li>
@@ -1608,6 +1633,25 @@ export default function Home() {
               <Smartphone className="w-4 h-4" />
               <span>Download APK</span>
             </a>
+          </div>
+        </div>
+
+        {/* Curated City & Subject Tutor Directories */}
+        <div className="max-w-7xl mx-auto py-6 border-t border-slate-200/70 dark:border-slate-800/70">
+          <p className="text-[11px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-[0.16em] mb-3">
+            Verified Tutor Directories Across Bangladesh
+          </p>
+          <div className="flex flex-wrap gap-x-4 gap-y-2 text-xs font-semibold text-slate-600 dark:text-slate-300">
+            <Link to="/tutors/dhaka" className="hover:text-[#0D5BFF] dark:hover:text-blue-400 transition-colors">Tutors in Dhaka</Link>
+            <Link to="/tutors/chattogram" className="hover:text-[#0D5BFF] dark:hover:text-blue-400 transition-colors">Tutors in Chattogram</Link>
+            <Link to="/tutors/sylhet" className="hover:text-[#0D5BFF] dark:hover:text-blue-400 transition-colors">Tutors in Sylhet</Link>
+            <Link to="/tutors/rajshahi" className="hover:text-[#0D5BFF] dark:hover:text-blue-400 transition-colors">Tutors in Rajshahi</Link>
+            <Link to="/tutors/khulna" className="hover:text-[#0D5BFF] dark:hover:text-blue-400 transition-colors">Tutors in Khulna</Link>
+            <Link to="/tutors/mathematics" className="hover:text-[#0D5BFF] dark:hover:text-blue-400 transition-colors">Mathematics Tutors</Link>
+            <Link to="/tutors/science" className="hover:text-[#0D5BFF] dark:hover:text-blue-400 transition-colors">Science Tutors</Link>
+            <Link to="/tutors/english-medium" className="hover:text-[#0D5BFF] dark:hover:text-blue-400 transition-colors">English Medium (O/A Level)</Link>
+            <Link to="/tutors/ssc-hsc" className="hover:text-[#0D5BFF] dark:hover:text-blue-400 transition-colors">SSC &amp; HSC Tutors</Link>
+            <Link to="/tutors/admission" className="hover:text-[#0D5BFF] dark:hover:text-blue-400 transition-colors">Admission Mentors</Link>
           </div>
         </div>
         

@@ -18,11 +18,16 @@ export default function ImageUpload({ currentImageUrl, onUpload, onDelete }: Ima
   const [dragActive, setDragActive] = useState(false);
   const [cropImageSrc, setCropImageSrc] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const lastFileRef = useRef<File | null>(null);
 
   const initiateCrop = (file: File) => {
     const isImageFile = file.type.startsWith('image/') || /\.(jpg|jpeg|png|webp|gif)$/i.test(file.name);
     if (!isImageFile) {
       setError('Please select a valid image file (JPG, PNG, or WEBP).');
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      setError('Image is too large. Please select a photo under 10MB.');
       return;
     }
 
@@ -48,6 +53,7 @@ export default function ImageUpload({ currentImageUrl, onUpload, onDelete }: Ima
       return;
     }
 
+    lastFileRef.current = file;
     setIsUploading(true);
     setError(null);
     setProgress(0);
@@ -62,6 +68,7 @@ export default function ImageUpload({ currentImageUrl, onUpload, onDelete }: Ima
 
       const xhr = new XMLHttpRequest();
       xhr.open('POST', '/api/storage/upload', true);
+      xhr.timeout = 45000;
       xhr.setRequestHeader('Authorization', `Bearer ${idToken}`);
 
       xhr.upload.onprogress = (e) => {
@@ -75,6 +82,7 @@ export default function ImageUpload({ currentImageUrl, onUpload, onDelete }: Ima
           try {
             const data = JSON.parse(xhr.responseText);
             if (data.publicUrl) {
+              lastFileRef.current = null;
               onUpload(data.publicUrl, data.key);
               setIsUploading(false);
               setProgress(0);
@@ -96,6 +104,11 @@ export default function ImageUpload({ currentImageUrl, onUpload, onDelete }: Ima
       xhr.onerror = () => {
         console.error("Upload network error during image post");
         setError('Connection problem. Please check your internet connection and try again.');
+        setIsUploading(false);
+      };
+
+      xhr.ontimeout = () => {
+        setError('Upload timed out due to slow connection. Tap Retry to try again.');
         setIsUploading(false);
       };
 
@@ -156,6 +169,9 @@ export default function ImageUpload({ currentImageUrl, onUpload, onDelete }: Ima
             <img 
               src={currentImageUrl} 
               alt="Profile" 
+              width={128}
+              height={128}
+              loading="lazy"
               className="w-full h-full object-cover rounded-[2.2rem]"
               referrerPolicy="no-referrer"
             />
@@ -220,10 +236,24 @@ export default function ImageUpload({ currentImageUrl, onUpload, onDelete }: Ima
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 10 }}
-            className="flex items-center gap-2 p-3 bg-rose-50 dark:bg-rose-950/50 rounded-xl border border-rose-200 dark:border-rose-800"
+            className="flex items-center justify-between gap-2 p-3 bg-rose-50 dark:bg-rose-950/50 rounded-xl border border-rose-200 dark:border-rose-800"
           >
-            <AlertCircle className="w-4 h-4 text-rose-500 shrink-0" />
-            <p className="text-xs font-semibold text-rose-700 dark:text-rose-300">{error}</p>
+            <div className="flex items-center gap-2 min-w-0">
+              <AlertCircle className="w-4 h-4 text-rose-500 shrink-0" />
+              <p className="text-xs font-semibold text-rose-700 dark:text-rose-300">{error}</p>
+            </div>
+            {lastFileRef.current && !isUploading && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (lastFileRef.current) handleUpload(lastFileRef.current);
+                }}
+                className="shrink-0 px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold cursor-pointer"
+              >
+                Retry
+              </button>
+            )}
           </motion.div>
         )}
       </AnimatePresence>

@@ -27,6 +27,7 @@ export default function FileUpload({
   const [localPreview, setLocalPreview] = useState<{ url: string; isImage: boolean } | null>(null);
   const [remoteImgError, setRemoteImgError] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const lastFileRef = useRef<File | null>(null);
 
   useEffect(() => {
     setRemoteImgError(false);
@@ -63,6 +64,7 @@ export default function FileUpload({
 
       const xhr = new XMLHttpRequest();
       xhr.open('POST', '/api/storage/upload', true);
+      xhr.timeout = 45000;
       xhr.setRequestHeader('Authorization', `Bearer ${idToken}`);
 
       xhr.upload.onprogress = (e) => {
@@ -76,6 +78,7 @@ export default function FileUpload({
           try {
             const data = JSON.parse(xhr.responseText);
             if (data.publicUrl) {
+              lastFileRef.current = null;
               const previewUrl = URL.createObjectURL(file);
               setLocalPreview({ url: previewUrl, isImage: isImg });
               onUpload(data.publicUrl);
@@ -100,6 +103,10 @@ export default function FileUpload({
 
       xhr.onerror = () => {
         reject(new Error('Upload failed due to a network error. Please try again.'));
+      };
+
+      xhr.ontimeout = () => {
+        reject(new Error('Upload timed out due to a slow connection. Please tap Retry.'));
       };
 
       xhr.send(formData);
@@ -136,6 +143,7 @@ export default function FileUpload({
       return;
     }
 
+    lastFileRef.current = file;
     setIsUploading(true);
     setError(null);
     setProgress(0);
@@ -199,6 +207,7 @@ export default function FileUpload({
       await new Promise<void>((resolve, reject) => {
         const xhr = new XMLHttpRequest();
         xhr.open('PUT', uploadUrl, true);
+        xhr.timeout = 60000;
         xhr.setRequestHeader('Content-Type', effectiveFileType);
 
         xhr.upload.onprogress = (e) => {
@@ -209,6 +218,7 @@ export default function FileUpload({
 
         xhr.onload = () => {
           if (xhr.status === 200 || xhr.status === 204) {
+            lastFileRef.current = null;
             const previewUrl = URL.createObjectURL(file);
             setLocalPreview({ url: previewUrl, isImage: isImg });
             onUpload(publicUrl);
@@ -222,6 +232,10 @@ export default function FileUpload({
 
         xhr.onerror = () => {
           reject(new Error('Network/CORS error during direct upload. Please compress the file under 4MB and try again.'));
+        };
+
+        xhr.ontimeout = () => {
+          reject(new Error('Direct upload timed out. Please compress the file under 4MB or tap Retry.'));
         };
 
         xhr.send(file);
@@ -336,10 +350,24 @@ export default function FileUpload({
             initial={{ opacity: 0, height: 0 }}
             animate={{ opacity: 1, height: 'auto' }}
             exit={{ opacity: 0, height: 0 }}
-            className="flex items-center gap-2 p-3 bg-rose-50 dark:bg-rose-950/50 rounded-xl border border-rose-200 dark:border-rose-800 overflow-hidden"
+            className="flex items-center justify-between gap-2 p-3 bg-rose-50 dark:bg-rose-950/50 rounded-xl border border-rose-200 dark:border-rose-800 overflow-hidden"
           >
-            <AlertCircle className="w-4 h-4 text-rose-500 flex-shrink-0" />
-            <p className="text-xs font-semibold text-rose-700 dark:text-rose-300">{error}</p>
+            <div className="flex items-center gap-2 min-w-0">
+              <AlertCircle className="w-4 h-4 text-rose-500 flex-shrink-0" />
+              <p className="text-xs font-semibold text-rose-700 dark:text-rose-300">{error}</p>
+            </div>
+            {lastFileRef.current && !isUploading && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (lastFileRef.current) handleUpload(lastFileRef.current);
+                }}
+                className="shrink-0 px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold cursor-pointer"
+              >
+                Retry
+              </button>
+            )}
           </motion.div>
         )}
       </AnimatePresence>

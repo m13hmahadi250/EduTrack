@@ -1,322 +1,251 @@
-/**
- * @license
- * SPDX-License-Identifier: Apache-2.0
- */
+import { Request, Response } from "express";
+import { initializeApp, getApps } from "firebase/app";
+import { getFirestore, collection, getDocs, query, where, limit } from "firebase/firestore";
+import fs from "fs";
+import path from "path";
 
-import { Request, Response } from 'express';
-import { initializeApp, getApps } from 'firebase/app';
-import { 
-  initializeFirestore, 
-  getFirestore, 
-  collection, 
-  getDocs, 
-  query, 
-  where 
-} from 'firebase/firestore';
-import fs from 'fs';
-import path from 'path';
+export const CURATED_SEO_LANDING_SLUGS = [
+  "dhaka",
+  "chattogram",
+  "sylhet",
+  "rajshahi",
+  "khulna",
+  "mathematics",
+  "science",
+  "english-medium",
+  "ssc-hsc",
+  "admission",
+] as const;
 
-export interface PublicTutorEntry {
+function getFirebaseConfig(): Record<string, any> | null {
+  try {
+    const configPath = path.resolve(process.cwd(), "firebase-applet-config.json");
+    if (fs.existsSync(configPath)) {
+      return JSON.parse(fs.readFileSync(configPath, "utf-8"));
+    }
+  } catch (e) {
+    console.warn("Could not read firebase-applet-config.json for sitemap:", e);
+  }
+  if (process.env.VITE_FIREBASE_API_KEY && process.env.VITE_FIREBASE_PROJECT_ID) {
+    return {
+      apiKey: process.env.VITE_FIREBASE_API_KEY,
+      authDomain: process.env.VITE_FIREBASE_AUTH_DOMAIN,
+      projectId: process.env.VITE_FIREBASE_PROJECT_ID,
+      storageBucket: process.env.VITE_FIREBASE_STORAGE_BUCKET,
+      messagingSenderId: process.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+      appId: process.env.VITE_FIREBASE_APP_ID,
+      firestoreDatabaseId:
+        process.env.FIREBASE_DATABASE_ID ||
+        process.env.VITE_FIREBASE_DATABASE_ID ||
+        "ai-studio-e4374c71-7f99-4902-8bb2-6b72aca112de",
+    };
+  }
+  return null;
+}
+
+export interface SitemapTutorEntry {
   id: string;
   name: string;
-  district?: string;
-  area?: string;
   university?: string;
-  course?: string;
+  district?: string;
   subjects?: string[];
-  isVerified?: boolean;
-  rating?: number;
-  totalRatings?: number;
-  bio?: string;
   updatedAt?: string;
-  createdAt?: string;
+  isVerified?: boolean;
+  isBlocked?: boolean;
+  showOnHomePage?: boolean;
+  privacySettings?: { hideFromSearch?: boolean };
 }
 
-export interface PublicTuitionEntry {
+export interface SitemapTuitionEntry {
   id: string;
   title: string;
-  subject: string;
-  studentClass?: string;
-  district: string;
-  area?: string;
-  salary?: number;
-  daysPerWeek?: number;
-  genderPreference?: string;
-  status: string;
+  subject?: string;
+  district?: string;
   updatedAt?: string;
-  createdAt?: string;
+  status?: string;
 }
 
-export interface SitemapData {
-  tutors: PublicTutorEntry[];
-  tuitions: PublicTuitionEntry[];
+export function isEligiblePublicSitemapTutor(data: Partial<SitemapTutorEntry> | null | undefined): boolean {
+  if (!data || typeof data !== "object") return false;
+  if (data.isVerified !== true) return false;
+  if (data.isBlocked === true) return false;
+  if (data.showOnHomePage === false) return false;
+  if (data.privacySettings?.hideFromSearch === true) return false;
+  return Boolean(data.id);
 }
 
-// Fallback high-intent curriculum tuition posts in Bangladesh
-const SEED_TUITION_POSTS: PublicTuitionEntry[] = [
-  {
-    id: "tuition-hsc-science-dhanmondi",
-    title: "HSC Science Higher Mathematics & Physics Home Tutor",
-    subject: "Higher Mathematics, Physics",
-    studentClass: "HSC Science",
-    district: "Dhaka",
-    area: "Dhanmondi",
-    salary: 8000,
-    daysPerWeek: 3,
-    genderPreference: "Any",
-    status: "active",
-    createdAt: "2026-08-15"
-  },
-  {
-    id: "tuition-olevel-pure-math-gulshan",
-    title: "Cambridge O Level Pure Math & Chemistry Private Tutor",
-    subject: "Pure Math, Chemistry, Physics",
-    studentClass: "O Level / IGCSE",
-    district: "Dhaka",
-    area: "Gulshan-2",
-    salary: 12000,
-    daysPerWeek: 4,
-    genderPreference: "Any",
-    status: "active",
-    createdAt: "2026-08-20"
-  },
-  {
-    id: "tuition-ssc-english-version-ctg",
-    title: "SSC Science English Version Home Tutor",
-    subject: "Physics, Chemistry, General Math",
-    studentClass: "SSC Candidate",
-    district: "Chittagong",
-    area: "Panchlaish",
-    salary: 7500,
-    daysPerWeek: 3,
-    genderPreference: "Any",
-    status: "active",
-    createdAt: "2026-08-25"
-  },
-  {
-    id: "tuition-admission-buet-mirpur",
-    title: "Engineering Admission Test (BUET/CKRUET) Mentor",
-    subject: "Advanced Mathematics, Physics",
-    studentClass: "Admission Candidate",
-    district: "Dhaka",
-    area: "Mirpur-10",
-    salary: 10000,
-    daysPerWeek: 3,
-    genderPreference: "Male",
-    status: "active",
-    createdAt: "2026-08-28"
-  },
-  {
-    id: "tuition-class8-all-uttara",
-    title: "Class 8 General Math, Science & English Tutor",
-    subject: "General Math, Science, English",
-    studentClass: "Class 8",
-    district: "Dhaka",
-    area: "Uttara Sector 4",
-    salary: 6000,
-    daysPerWeek: 4,
-    genderPreference: "Female",
-    status: "active",
-    createdAt: "2026-08-30"
-  },
-  {
-    id: "tuition-alevel-physics-sylhet",
-    title: "Edexcel A Level Physics & Further Mathematics Tutor",
-    subject: "Physics, Further Mathematics",
-    studentClass: "A Level",
-    district: "Sylhet",
-    area: "Zindabazar",
-    salary: 11000,
-    daysPerWeek: 3,
-    genderPreference: "Any",
-    status: "active",
-    createdAt: "2026-09-01"
-  }
-];
+async function fetchLiveDataFromFirestore(): Promise<{
+  tutors: SitemapTutorEntry[];
+  tuitions: SitemapTuitionEntry[];
+}> {
+  const tutors: SitemapTutorEntry[] = [];
+  const tuitions: SitemapTuitionEntry[] = [];
 
-// Helper to format dates to standard ISO YYYY-MM-DD
-export function formatDate(dateInput?: string | Date | number): string {
   try {
-    const d = dateInput ? new Date(dateInput) : new Date();
-    if (isNaN(d.getTime())) return new Date().toISOString().split('T')[0];
-    return d.toISOString().split('T')[0];
-  } catch {
-    return new Date().toISOString().split('T')[0];
+    const config = getFirebaseConfig();
+    if (!config) return { tutors, tuitions };
+
+    const appName = "sitemap-generator-app";
+    let fbApp = getApps().find((a) => a.name === appName);
+    if (!fbApp) {
+      fbApp = initializeApp(config, appName);
+    }
+
+    const db = config.firestoreDatabaseId
+      ? getFirestore(fbApp, config.firestoreDatabaseId)
+      : getFirestore(fbApp);
+
+    // 1. Fetch strictly verified, non-blocked, publicly visible tutors
+    try {
+      const qTutors = query(
+        collection(db, "users"),
+        where("role", "==", "tutor"),
+        limit(300)
+      );
+      const snap = await getDocs(qTutors);
+      snap.forEach((docSnap) => {
+        const data = docSnap.data();
+        const candidate: SitemapTutorEntry = {
+          id: docSnap.id,
+          name: data.name || "Verified Tutor",
+          university: data.university,
+          district: data.district || "Bangladesh",
+          subjects: Array.isArray(data.subjects) ? data.subjects : [],
+          updatedAt: data.updatedAt || data.createdAt,
+          isVerified: data.isVerified === true,
+          isBlocked: data.isBlocked === true,
+          showOnHomePage: data.showOnHomePage,
+          privacySettings: data.privacySettings,
+        };
+        if (isEligiblePublicSitemapTutor(candidate)) {
+          tutors.push(candidate);
+        }
+      });
+    } catch (e) {
+      console.warn("Sitemap tutor fetch warning:", e);
+    }
+
+    // 2. Fetch active real tuition circulars (never emit closed or fake seed items)
+    try {
+      const qTuitions = query(collection(db, "tuitions"), limit(150));
+      const tSnap = await getDocs(qTuitions);
+      tSnap.forEach((docSnap) => {
+        const data = docSnap.data();
+        const status = String(data.status || "active").toLowerCase();
+        if (status === "active") {
+          tuitions.push({
+            id: docSnap.id,
+            title: data.title || `${data.subject || "Academic"} Tutor Needed`,
+            subject: data.subject,
+            district: data.district,
+            updatedAt: data.updatedAt || data.createdAt,
+            status,
+          });
+        }
+      });
+    } catch (e) {
+      console.warn("Sitemap tuition fetch warning:", e);
+    }
+  } catch (err) {
+    console.error("Failed to fetch live sitemap data:", err);
   }
+
+  return { tutors, tuitions };
 }
 
-// XML entity escaping
-export function escapeXml(unsafe: string): string {
-  return String(unsafe || '').replace(/[<>&'"]/g, (c) => {
+function escapeXml(unsafe: string): string {
+  return String(unsafe || "").replace(/[<>&'"]/g, (c) => {
     switch (c) {
-      case '<': return '&lt;';
-      case '>': return '&gt;';
-      case '&': return '&amp;';
-      case '\'': return '&apos;';
-      case '"': return '&quot;';
-      default: return c;
+      case "<":
+        return "&lt;";
+      case ">":
+        return "&gt;";
+      case "&":
+        return "&amp;";
+      case "'":
+        return "&apos;";
+      case '"':
+        return "&quot;";
+      default:
+        return c;
     }
   });
 }
 
-// Singleton Firestore cache for the server environment
-let cachedFirestore: any = null;
-
-function getFirestoreServerInstance(firebaseConfig: any) {
-  if (cachedFirestore) return cachedFirestore;
-  
-  const existingApp = getApps().find((a) => a.name === 'server-sitemap');
-  const app = existingApp || initializeApp(firebaseConfig, 'server-sitemap');
-
-  try {
-    cachedFirestore = initializeFirestore(app, {
-      experimentalForceLongPolling: true,
-    }, firebaseConfig.firestoreDatabaseId || '(default)');
-  } catch {
-    cachedFirestore = getFirestore(app, firebaseConfig.firestoreDatabaseId || '(default)');
-  }
-
-  return cachedFirestore;
+function normalizeIsoDate(raw: string | undefined, fallback: string): string {
+  if (!raw) return fallback;
+  const parsed = new Date(raw);
+  if (Number.isNaN(parsed.getTime())) return fallback;
+  return parsed.toISOString().split("T")[0];
 }
 
-/**
- * Fetches public teacher profiles and tuition posts from Firebase Firestore.
- * Fallback values are provided if the database is newly initialized.
- */
-export async function fetchPublicEntitiesFromFirebase(): Promise<SitemapData> {
-  const tutors: PublicTutorEntry[] = [];
-  const tuitions: PublicTuitionEntry[] = [];
-  const configPath = path.join(process.cwd(), 'firebase-applet-config.json');
+export function buildSitemapXml(
+  baseUrl: string,
+  liveData: { tutors: SitemapTutorEntry[]; tuitions: SitemapTuitionEntry[] },
+  today: string = new Date().toISOString().split("T")[0]
+): string {
+  const cleanBase = baseUrl.replace(/\/+$/, "");
 
-  if (fs.existsSync(configPath)) {
-    try {
-      const firebaseConfig = JSON.parse(fs.readFileSync(configPath, 'utf-8'));
-      const db = getFirestoreServerInstance(firebaseConfig);
-
-      // 1. Fetch active, unblocked tutors from 'users' collection
-      try {
-        const tutorsQuery = query(
-          collection(db, 'users'),
-          where('role', '==', 'tutor')
-        );
-        const tutorsSnapshot = await getDocs(tutorsQuery);
-        
-        tutorsSnapshot.forEach((doc) => {
-          const data = doc.data();
-          if (data && data.id && !data.isBlocked) {
-            tutors.push({
-              id: String(data.id),
-              name: data.name || 'Verified Tutor',
-              district: data.district,
-              area: data.area,
-              university: data.university,
-              course: data.course,
-              subjects: Array.isArray(data.subjects) ? data.subjects : [],
-              isVerified: Boolean(data.isVerified),
-              rating: typeof data.rating === 'number' ? data.rating : 5.0,
-              totalRatings: typeof data.totalRatings === 'number' ? data.totalRatings : 0,
-              bio: data.bio,
-              updatedAt: data.updatedAt || data.createdAt,
-              createdAt: data.createdAt,
-            });
-          }
-        });
-      } catch (tutorErr) {
-        console.warn('[Sitemap] Tutor query notice:', tutorErr);
-      }
-
-      // 2. Fetch active tuition posts from 'tuitions' and 'tuition_posts' collections
-      try {
-        const tuitionSnapshots = await Promise.allSettled([
-          getDocs(collection(db, 'tuitions')),
-          getDocs(collection(db, 'tuition_posts')),
-        ]);
-
-        const seenTuitionIds = new Set<string>();
-
-        tuitionSnapshots.forEach((result) => {
-          if (result.status === 'fulfilled' && result.value) {
-            result.value.forEach((doc) => {
-              const data = doc.data();
-              const docId = data.id || doc.id;
-              if (docId && !seenTuitionIds.has(docId)) {
-                seenTuitionIds.add(docId);
-                const status = (data.status || 'active').toLowerCase();
-                if (status === 'active' || status === 'pending' || status === 'open') {
-                  tuitions.push({
-                    id: String(docId),
-                    title: data.title || `${data.subject || 'Academic'} Tuition in ${data.district || 'Dhaka'}`,
-                    subject: data.subject || 'All Subjects',
-                    studentClass: data.studentClass || data.class || 'Academic Class',
-                    district: data.district || 'Dhaka',
-                    area: data.area,
-                    salary: typeof data.salary === 'number' ? data.salary : undefined,
-                    daysPerWeek: typeof data.daysPerWeek === 'number' ? data.daysPerWeek : undefined,
-                    genderPreference: data.genderPreference,
-                    status: 'active',
-                    updatedAt: data.updatedAt || data.createdAt,
-                    createdAt: data.createdAt,
-                  });
-                }
-              }
-            });
-          }
-        });
-      } catch (tuitionErr) {
-        console.warn('[Sitemap] Tuition query notice:', tuitionErr);
-      }
-
-    } catch (configErr) {
-      console.warn('[Sitemap] Firebase configuration loading error:', configErr);
-    }
-  }
-
-  // If no tuition posts exist in Firestore yet, provide seed circulars so search engines index them immediately
-  const finalTuitions = tuitions.length > 0 ? tuitions : SEED_TUITION_POSTS;
-
-  return {
-    tutors,
-    tuitions: finalTuitions,
-  };
-}
-
-/**
- * Builds valid XML string adhering to sitemaps.org 0.9 protocol,
- * with hreflang alternates and Google image extensions.
- */
-export function buildSitemapXml(baseUrl: string, data: SitemapData): string {
-  const currentDate = formatDate();
+  const staticPages: Array<{
+    loc: string;
+    priority: string;
+    changefreq: string;
+    lastmod: string;
+    image?: { loc: string; title: string; caption: string };
+  }> = [
+    {
+      loc: `${cleanBase}/`,
+      priority: "1.0",
+      changefreq: "daily",
+      lastmod: today,
+      image: {
+        loc: `${cleanBase}/og-image.png`,
+        title: "EduTrack Bangladesh - Verified Home & Online Tutors",
+        caption: "Find verified home and online tutors across Bangladesh on EduTrack.",
+      },
+    },
+    {
+      loc: `${cleanBase}/about`,
+      priority: "0.8",
+      changefreq: "monthly",
+      lastmod: today,
+    },
+    {
+      loc: `${cleanBase}/how-it-works`,
+      priority: "0.8",
+      changefreq: "monthly",
+      lastmod: today,
+    },
+    {
+      loc: `${cleanBase}/faq`,
+      priority: "0.8",
+      changefreq: "monthly",
+      lastmod: today,
+    },
+    {
+      loc: `${cleanBase}/contact`,
+      priority: "0.7",
+      changefreq: "monthly",
+      lastmod: today,
+    },
+    ...CURATED_SEO_LANDING_SLUGS.map((slug) => ({
+      loc: `${cleanBase}/tutors/${slug}`,
+      priority: "0.85",
+      changefreq: "weekly",
+      lastmod: today,
+    })),
+  ];
 
   let xml = `<?xml version="1.0" encoding="UTF-8"?>\n`;
   xml += `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"\n`;
-  xml += `        xmlns:xhtml="http://www.w3.org/1999/xhtml"\n`;
   xml += `        xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">\n`;
 
-  // Static high-priority entry points
-  const staticPages = [
-    {
-      path: '',
-      changefreq: 'daily',
-      priority: '1.0',
-      image: {
-        loc: 'https://edutrackbd.vercel.app/og-image.png',
-        title: 'EduTrack Bangladesh - Verified Home Tutor & Tuition Platform in Bangladesh',
-        caption: 'Find verified home & online tutors across Dhaka, Chattogram, Sylhet, and all 64 districts of Bangladesh'
-      }
-    },
-    { path: '/signup', changefreq: 'weekly', priority: '0.9' },
-    { path: '/login', changefreq: 'monthly', priority: '0.8' },
-  ];
-
-  staticPages.forEach((page) => {
-    const pageUrl = `${baseUrl}${page.path}`;
+  for (const page of staticPages) {
     xml += `  <url>\n`;
-    xml += `    <loc>${escapeXml(pageUrl)}</loc>\n`;
-    xml += `    <lastmod>${currentDate}</lastmod>\n`;
+    xml += `    <loc>${escapeXml(page.loc)}</loc>\n`;
+    xml += `    <lastmod>${page.lastmod}</lastmod>\n`;
     xml += `    <changefreq>${page.changefreq}</changefreq>\n`;
     xml += `    <priority>${page.priority}</priority>\n`;
-    xml += `    <xhtml:link rel="alternate" hreflang="en-BD" href="${escapeXml(pageUrl)}" />\n`;
-    xml += `    <xhtml:link rel="alternate" hreflang="bn-BD" href="${escapeXml(pageUrl)}" />\n`;
     if (page.image) {
       xml += `    <image:image>\n`;
       xml += `      <image:loc>${escapeXml(page.image.loc)}</image:loc>\n`;
@@ -325,107 +254,49 @@ export function buildSitemapXml(baseUrl: string, data: SitemapData): string {
       xml += `    </image:image>\n`;
     }
     xml += `  </url>\n`;
-  });
+  }
 
-  // Dynamic Verified Tutor Profile URLs (no private tutor photos exposed in sitemap)
-  data.tutors.forEach((tutor) => {
-    const tutorUrl = `${baseUrl}/teachers/${encodeURIComponent(tutor.id)}`;
-    const lastmod = formatDate(tutor.updatedAt || tutor.createdAt);
-
+  // Only verified, non-blocked, publicly visible tutors (never private photos or R2 URLs)
+  for (const tutor of liveData.tutors) {
+    if (!isEligiblePublicSitemapTutor(tutor)) continue;
+    const modDate = normalizeIsoDate(tutor.updatedAt, today);
     xml += `  <url>\n`;
-    xml += `    <loc>${escapeXml(tutorUrl)}</loc>\n`;
-    xml += `    <lastmod>${lastmod}</lastmod>\n`;
+    xml += `    <loc>${cleanBase}/teachers/${escapeXml(tutor.id)}</loc>\n`;
+    xml += `    <lastmod>${modDate}</lastmod>\n`;
     xml += `    <changefreq>weekly</changefreq>\n`;
-    xml += `    <priority>${tutor.isVerified ? '0.95' : '0.85'}</priority>\n`;
-    xml += `    <xhtml:link rel="alternate" hreflang="en-BD" href="${escapeXml(tutorUrl)}" />\n`;
-    xml += `    <xhtml:link rel="alternate" hreflang="bn-BD" href="${escapeXml(tutorUrl)}" />\n`;
+    xml += `    <priority>0.8</priority>\n`;
     xml += `  </url>\n`;
-  });
+  }
 
-  // Dynamic Tuition Posts & Circulars URLs
-  data.tuitions.forEach((tuition) => {
-    const tuitionUrl = `${baseUrl}/tuitions/${encodeURIComponent(tuition.id)}`;
-    const lastmod = formatDate(tuition.updatedAt || tuition.createdAt);
-    const salaryText = tuition.salary ? ` (${tuition.salary} BDT/mo)` : '';
-    const title = `${tuition.title} in ${tuition.district}${salaryText} - EduTrack`;
-    const caption = `Verified tuition requirement: ${tuition.title} for ${tuition.studentClass || 'student'} in ${tuition.district}, Bangladesh. Apply as a verified mentor.`;
-
+  // Only real active tuition circulars (never seed or closed posts)
+  for (const tuition of liveData.tuitions) {
+    if (tuition.status && String(tuition.status).toLowerCase() !== "active") continue;
+    if (String((tuition as any).studentId || "").toUpperCase() === "SEED_DIRECTORY") continue;
+    const modDate = normalizeIsoDate(tuition.updatedAt, today);
     xml += `  <url>\n`;
-    xml += `    <loc>${escapeXml(tuitionUrl)}</loc>\n`;
-    xml += `    <lastmod>${lastmod}</lastmod>\n`;
+    xml += `    <loc>${cleanBase}/tuitions/${escapeXml(tuition.id)}</loc>\n`;
+    xml += `    <lastmod>${modDate}</lastmod>\n`;
     xml += `    <changefreq>daily</changefreq>\n`;
-    xml += `    <priority>0.90</priority>\n`;
-    xml += `    <xhtml:link rel="alternate" hreflang="en-BD" href="${escapeXml(tuitionUrl)}" />\n`;
-    xml += `    <xhtml:link rel="alternate" hreflang="bn-BD" href="${escapeXml(tuitionUrl)}" />\n`;
-    xml += `    <image:image>\n`;
-    xml += `      <image:loc>https://images.unsplash.com/photo-1434030216411-0b793f4b4173?auto=format&fit=crop&w=1200&h=630&q=80</image:loc>\n`;
-    xml += `      <image:title>${escapeXml(title)}</image:title>\n`;
-    xml += `      <image:caption>${escapeXml(caption)}</image:caption>\n`;
-    xml += `    </image:image>\n`;
+    xml += `    <priority>0.7</priority>\n`;
     xml += `  </url>\n`;
-  });
+  }
 
-  xml += `</urlset>\n`;
+  xml += `</urlset>`;
   return xml;
 }
 
-/**
- * Returns dynamic sitemap XML string directly.
- */
-export async function getDynamicSitemapXml(baseUrl: string): Promise<string> {
-  const data = await fetchPublicEntitiesFromFirebase();
-  return buildSitemapXml(baseUrl, data);
-}
-
-/**
- * Express Route Handler: Serves dynamic sitemap.xml with caching headers.
- */
-export async function generateSitemap(req: Request, res: Response) {
+export async function generateSitemap(_req: Request, res: Response) {
   try {
-    const host = req.get('host') || 'edutrackbd.vercel.app';
-    const protocol = req.protocol || 'https';
-    const baseUrl = host.includes('localhost') || host.includes('127.0.0.1')
-      ? `${protocol}://${host}`
-      : 'https://edutrackbd.vercel.app';
+    const baseUrl = "https://edutrackbd.vercel.app";
+    const today = new Date().toISOString().split("T")[0];
+    const liveData = await fetchLiveDataFromFirestore();
+    const xml = buildSitemapXml(baseUrl, liveData, today);
 
-    const xml = await getDynamicSitemapXml(baseUrl);
-
-    res.header('Content-Type', 'application/xml; charset=utf-8');
-    res.header('Cache-Control', 'public, max-age=1800, s-maxage=3600');
+    res.header("Content-Type", "application/xml; charset=utf-8");
+    res.header("Cache-Control", "public, max-age=3600, s-maxage=3600, stale-while-revalidate=86400");
     res.status(200).send(xml);
-  } catch (error: any) {
-    console.error('[Sitemap Route Error]:', error);
-
-    // Reliable fallback static sitemap in case of any unhandled exceptions
-    const baseUrl = 'https://edutrackbd.vercel.app';
-    const currentDate = formatDate();
-
-    let fallbackXml = `<?xml version="1.0" encoding="UTF-8"?>\n`;
-    fallbackXml += `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n`;
-    fallbackXml += `  <url>\n`;
-    fallbackXml += `    <loc>${baseUrl}/</loc>\n`;
-    fallbackXml += `    <lastmod>${currentDate}</lastmod>\n`;
-    fallbackXml += `    <changefreq>daily</changefreq>\n`;
-    fallbackXml += `    <priority>1.0</priority>\n`;
-    fallbackXml += `  </url>\n`;
-    fallbackXml += `  <url>\n`;
-    fallbackXml += `    <loc>${baseUrl}/signup</loc>\n`;
-    fallbackXml += `    <lastmod>${currentDate}</lastmod>\n`;
-    fallbackXml += `    <changefreq>weekly</changefreq>\n`;
-    fallbackXml += `    <priority>0.9</priority>\n`;
-    fallbackXml += `  </url>\n`;
-    fallbackXml += `  <url>\n`;
-    fallbackXml += `    <loc>${baseUrl}/login</loc>\n`;
-    fallbackXml += `    <lastmod>${currentDate}</lastmod>\n`;
-    fallbackXml += `    <changefreq>monthly</changefreq>\n`;
-    fallbackXml += `    <priority>0.8</priority>\n`;
-    fallbackXml += `  </url>\n`;
-    fallbackXml += `</urlset>\n`;
-
-    res.header('Content-Type', 'application/xml; charset=utf-8');
-    res.status(200).send(fallbackXml);
+  } catch (err) {
+    console.error("Error generating dynamic sitemap:", err);
+    res.status(500).send("Error generating sitemap");
   }
 }
-
-export default generateSitemap;
-

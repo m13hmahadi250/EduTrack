@@ -511,6 +511,11 @@ export default function TeacherProfile() {
   if (!tutor) {
     return (
       <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#0B132B] flex flex-col items-center justify-center p-6 text-center">
+        <SEOHead
+          title="Tutor Profile Unavailable | EduTrack Bangladesh"
+          description="This tutor profile is currently unavailable or awaiting admin verification on EduTrack Bangladesh."
+          noindex
+        />
         <div className="w-full max-w-md bg-white dark:bg-[#111A2E] rounded-3xl p-8 sm:p-10 border border-slate-200/80 dark:border-slate-800 shadow-sm">
           <div className="w-14 h-14 bg-slate-100 dark:bg-slate-800 rounded-2xl flex items-center justify-center text-slate-500 mx-auto mb-5">
             <GraduationCap className="w-7 h-7" />
@@ -584,14 +589,64 @@ export default function TeacherProfile() {
 
   const bookingMeta = getBookingBadgeMeta();
 
+  const isPublicIndexableTutor = Boolean(
+    isStrictlyVerified &&
+      tutor.isBlocked !== true &&
+      tutor.showOnHomePage !== false &&
+      tutor.privacySettings?.hideFromSearch !== true
+  );
+  const publicSubjectsList = Array.isArray(tutor.subjects) ? tutor.subjects.filter(Boolean).slice(0, 8) : [];
+  const tutorProfileUrl = `https://edutrackbd.vercel.app/teachers/${tutor.id}`;
+  const tutorJsonLd = isPublicIndexableTutor
+    ? {
+        '@type': 'ProfilePage',
+        url: tutorProfileUrl,
+        name: `${tutor.name} — Verified Tutor Profile | EduTrack Bangladesh`,
+        mainEntity: {
+          '@type': 'Person',
+          name: tutor.name,
+          jobTitle: 'Verified Home & Online Tutor',
+          ...(tutor.university ? { alumniOf: { '@type': 'EducationalOrganization', name: tutor.university } } : {}),
+          ...(publicSubjectsList.length > 0 ? { knowsAbout: publicSubjectsList } : {}),
+          ...(tutor.district
+            ? {
+                workLocation: {
+                  '@type': 'Place',
+                  address: {
+                    '@type': 'PostalAddress',
+                    addressLocality: tutor.district,
+                    addressCountry: 'BD',
+                  },
+                },
+              }
+            : {}),
+          url: tutorProfileUrl,
+        },
+      }
+    : undefined;
+
   return (
     <div className="relative min-h-screen bg-[#FCFDFF] dark:bg-[#0B132B] pt-4 pb-28 md:pb-16 px-4 sm:px-6 lg:px-8 transition-colors">
       <AmbientBackground />
       <SEOHead
-        title={`${tutor.name} | Verified Tutor Profile - EduTrack Bangladesh`}
-        description={`Connect with ${tutor.name} (${tutor.university || 'Academic Specialist'}) for ${tutor.subjects?.slice(0, 4).join(', ') || 'academic coaching'} in ${tutor.district || 'Bangladesh'}.`}
-        keywords={`tutor ${tutor.name}, home tutor ${tutor.district || 'Dhaka'}, ${tutor.university || ''}, ${tutor.subjects?.join(', ') || ''}`}
-        canonicalUrl={`https://edutrackbd.vercel.app/teachers/${tutor.id}`}
+        title={`${tutor.name} | Verified Tutor in ${tutor.district || 'Bangladesh'} — EduTrack Bangladesh`}
+        description={`View verified academic profile of ${tutor.name}${tutor.university ? ` (${tutor.university})` : ''} for ${publicSubjectsList.slice(0, 4).join(', ') || 'home & online tutoring'} in ${tutor.district || 'Bangladesh'} on EduTrack Bangladesh.`}
+        keywords={`tutor ${tutor.name}, home tutor ${tutor.district || 'Bangladesh'}, ${tutor.university || ''}, ${publicSubjectsList.join(', ')}`}
+        canonicalUrl={tutorProfileUrl}
+        ogType="profile"
+        noindex={!isPublicIndexableTutor}
+        jsonLd={tutorJsonLd}
+        breadcrumbs={
+          isPublicIndexableTutor
+            ? [
+                { name: 'Home', url: '/' },
+                ...(tutor.district
+                  ? [{ name: `Tutors in ${tutor.district}`, url: `/?district=${encodeURIComponent(tutor.district)}` }]
+                  : []),
+                { name: tutor.name, url: `/teachers/${tutor.id}` },
+              ]
+            : undefined
+        }
       />
 
       <div className="max-w-6xl mx-auto space-y-6 sm:space-y-8 relative z-10">

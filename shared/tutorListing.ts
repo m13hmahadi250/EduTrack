@@ -26,10 +26,70 @@ const DISTRICT_ALIASES: Record<string, string> = {
   barisal: 'barishal',
 };
 
+const CANONICAL_TO_ALIASES: Record<string, string[]> = {
+  chattogram: ['chattogram', 'chittagong'],
+  cumilla: ['cumilla', 'comilla'],
+  jashore: ['jashore', 'jessore'],
+  bogura: ['bogura', 'bogra'],
+  barishal: ['barishal', 'barisal'],
+};
+
 export function normalizeDistrictAlias(val: unknown): string {
   const cleaned = cleanMeaningfulString(val).toLowerCase();
   if (!cleaned) return '';
   return DISTRICT_ALIASES[cleaned] || cleaned;
+}
+
+export function getDistrictSearchTerms(val: unknown): string[] {
+  const cleaned = cleanMeaningfulString(val).toLowerCase();
+  if (!cleaned) return [];
+  const canonical = normalizeDistrictAlias(cleaned);
+  return CANONICAL_TO_ALIASES[canonical] || [cleaned];
+}
+
+function expandClassNumbersFromText(text: string): Set<number> {
+  const nums = new Set<number>();
+  const lower = text.toLowerCase();
+  const rangeRegex = /(?:class|std|grade)?\s*(\d{1,2})\s*[-–to]+\s*(\d{1,2})/gi;
+  let m: RegExpExecArray | null;
+  while ((m = rangeRegex.exec(lower)) !== null) {
+    const a = Number(m[1]);
+    const b = Number(m[2]);
+    if (a >= 1 && b <= 12 && a <= b) {
+      for (let n = a; n <= b; n++) nums.add(n);
+    }
+  }
+  const singleRegex = /\b(?:class|std|grade)\s*(\d{1,2})\b/gi;
+  while ((m = singleRegex.exec(lower)) !== null) {
+    const n = Number(m[1]);
+    if (n >= 1 && n <= 12) nums.add(n);
+  }
+  if (/\bssc\b/i.test(lower)) {
+    nums.add(9);
+    nums.add(10);
+  }
+  if (/\bhsc\b/i.test(lower)) {
+    nums.add(11);
+    nums.add(12);
+  }
+  return nums;
+}
+
+export function matchesTuitionClassFilter(tuitionClass: unknown, selectedClass: string): boolean {
+  if (!selectedClass || selectedClass === 'All') return true;
+  const raw = cleanMeaningfulString(tuitionClass);
+  if (!raw) return false;
+  if (matchesClassFilter({ classes: [raw] }, selectedClass)) return true;
+  if (matchesClassFilter({ classes: [selectedClass] }, raw)) return true;
+
+  const rawNums = expandClassNumbersFromText(raw);
+  const targetNums = expandClassNumbersFromText(selectedClass);
+  if (rawNums.size > 0 && targetNums.size > 0) {
+    for (const n of targetNums) {
+      if (rawNums.has(n)) return true;
+    }
+  }
+  return false;
 }
 
 export function isTutorVerified(tutor: any): boolean {
@@ -567,20 +627,35 @@ export function filterPublicTutors<T extends Record<string, any>>(
 
     if (queryStr) {
       const teachingAreas = Array.isArray(t.teachingAreas) ? t.teachingAreas : [];
+      const tutorClasses = getTutorClassesList(t);
+      const formattedClassRange = tutorClasses.length > 0 ? formatTutorClassesRange(t) : '';
       const searchable = [
         t.name,
         t.university,
         t.course,
         t.district,
+        ...getDistrictSearchTerms(t.district),
         t.thana,
         t.area,
+        t.curriculum,
+        t.medium,
+        formattedClassRange,
+        ...tutorClasses,
         ...teachingAreas,
         ...subjects,
       ]
         .filter(Boolean)
         .map((v) => String(v).toLowerCase());
 
-      if (!searchable.some((v) => v.includes(queryStr))) {
+      const tokens = queryStr.split(/\s+/).filter(Boolean);
+      const allTokensMatch = tokens.every((tok) => {
+        const normalizedTok = normalizeDistrictAlias(tok);
+        return searchable.some(
+          (v) => v.includes(tok) || (normalizedTok && v.includes(normalizedTok))
+        );
+      });
+
+      if (!allTokensMatch) {
         return false;
       }
     }

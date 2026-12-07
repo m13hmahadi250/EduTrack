@@ -87,8 +87,12 @@ import {
   formatTeachingModeLabel,
   formatTutorClassesRange,
   formatTutorSubjectsSummary,
+  getDistrictSearchTerms,
+  getTutorClassesList,
   matchesClassFilter,
+  matchesCurriculumFilter,
   matchesDistrictFilter,
+  normalizeDistrictAlias,
 } from '../../../shared/tutorListing';
 import { canUnlockTutorContact, canViewTutorPhoto, hasActiveOrPendingBooking } from '../../../shared/tutorPrivacy';
 import UserAvatar from '../../components/UserAvatar';
@@ -1029,17 +1033,31 @@ export default function StudentDashboard() {
       if (!isTutorEligibleForStudentSearch(user)) return false;
 
       const userSubjects = parseSubjectsList(user.subjects, user.subject);
+      const userClasses = getTutorClassesList(user);
       const searchLower = debouncedSearch.toLowerCase().trim();
-      const matchesSearch =
-        !searchLower ||
-        (user.name || '').toLowerCase().includes(searchLower) ||
-        user.university?.toLowerCase().includes(searchLower) ||
-        user.course?.toLowerCase().includes(searchLower) ||
-        user.district?.toLowerCase().includes(searchLower) ||
-        user.thana?.toLowerCase().includes(searchLower) ||
-        user.area?.toLowerCase().includes(searchLower) ||
-        user.teachingAreas?.some(a => (a || '').toLowerCase().includes(searchLower)) ||
-        userSubjects.some(s => (s || '').toLowerCase().includes(searchLower));
+      let matchesSearch = true;
+      if (searchLower) {
+        const searchable = [
+          user.name,
+          user.university,
+          user.course,
+          user.district,
+          ...getDistrictSearchTerms(user.district),
+          user.thana,
+          user.area,
+          user.curriculum,
+          ...userClasses,
+          ...(Array.isArray(user.teachingAreas) ? user.teachingAreas : []),
+          ...userSubjects,
+        ]
+          .filter(Boolean)
+          .map((v) => String(v).toLowerCase());
+        const tokens = searchLower.split(/\s+/).filter(Boolean);
+        matchesSearch = tokens.every((tok) => {
+          const aliasTok = normalizeDistrictAlias(tok);
+          return searchable.some((v) => v.includes(tok) || (aliasTok && v.includes(aliasTok)));
+        });
+      }
 
       const matchesSubject =
         filterSubjects.length === 0 ||
@@ -1047,6 +1065,7 @@ export default function StudentDashboard() {
 
       const matchesVersion =
         !filterVersion ||
+        matchesCurriculumFilter(user, filterVersion) ||
         userSubjects.some(s => {
           const categorySubjects = SUBJECT_CATEGORIES[filterVersion as keyof typeof SUBJECT_CATEGORIES] || [];
           return categorySubjects.includes(s);
@@ -1056,11 +1075,16 @@ export default function StudentDashboard() {
       const matchesArea =
         !filterArea ||
         user.teachingAreas?.some(a => a.toLowerCase().includes(filterArea.toLowerCase())) ||
-        user.district?.toLowerCase().includes(filterArea.toLowerCase()) ||
+        getDistrictSearchTerms(user.district).some(d => d.includes(filterArea.toLowerCase())) ||
         user.thana?.toLowerCase().includes(filterArea.toLowerCase()) ||
         user.area?.toLowerCase().includes(filterArea.toLowerCase());
       const matchesDistrict = !filterDistrict || matchesDistrictFilter(user, filterDistrict);
-      const matchesThana = !filterThana || (user.thana && user.thana.toLowerCase() === filterThana.toLowerCase());
+      const thanaLower = filterThana.toLowerCase();
+      const matchesThana =
+        !filterThana ||
+        Boolean(user.thana && user.thana.toLowerCase().includes(thanaLower)) ||
+        Boolean(user.area && user.area.toLowerCase().includes(thanaLower)) ||
+        Boolean(user.teachingAreas?.some(a => (a || '').toLowerCase().includes(thanaLower)));
       const matchesRating = !filterRating || (user.rating || 0) >= filterRating;
       const matchesGender = !filterGender || (user.gender && user.gender.toLowerCase() === filterGender.toLowerCase());
       const matchesShortlist = !showShortlistedOnly || (currentUser?.savedTutors || []).includes(user.id);

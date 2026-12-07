@@ -5,6 +5,7 @@ import { useNavigate, useLocation } from 'react-router-dom';
 import { useAppStore } from '../store';
 import { Logo } from './Logo';
 import AmbientBackground from './AmbientBackground';
+import SEOHead from './SEOHead';
 import { 
   BarChart3, 
   Calendar, 
@@ -85,6 +86,11 @@ const DashboardLayout = memo(function DashboardLayout({ children }: { children: 
 
   return (
     <div className="relative flex min-h-screen bg-[#FCFDFF] dark:bg-[#0B132B] flex-col lg:flex-row transition-colors duration-300 select-none sm:select-auto">
+      <SEOHead
+        title={`${currentUser.role === 'admin' ? 'Admin' : currentUser.role === 'tutor' ? 'Tutor' : currentUser.accountType === 'guardian' ? 'Guardian' : 'Student'} Dashboard | EduTrack Bangladesh`}
+        description="Private dashboard workspace on EduTrack Bangladesh."
+        noindex
+      />
       <AmbientBackground variant="dashboard" />
 
       {/* Desktop Sidebar */}

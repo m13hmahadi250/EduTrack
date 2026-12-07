@@ -5564,6 +5564,211 @@ async function runTests() {
             await new Promise<void>((resolve) => bomSrv.server.close(() => resolve()));
           }
         });
+
+        await test("Technical SEO: dynamic sitemap, robots.txt, vercel.json, index.html, SEOHead, and public/404 routes are Google-compliant and privacy-safe", async () => {
+          const { buildSitemapXml, CURATED_SEO_LANDING_SLUGS, isEligiblePublicSitemapTutor } = await import(
+            "../api/sitemap"
+          );
+          const { isPrivateNoIndexPath } = await import("../src/components/SEOHead");
+
+          const sampleTutors = [
+            {
+              id: "tut_ok_1",
+              role: "tutor",
+              name: "Verified Public Tutor",
+              isVerified: true,
+              isBlocked: false,
+              showOnHomePage: true,
+              avatar: "https://pub-abc.r2.dev/avatars/private-photo.jpg",
+              updatedAt: "2026-04-01T10:00:00.000Z",
+            },
+            {
+              id: "tut_unverified",
+              role: "tutor",
+              name: "Pending Tutor",
+              isVerified: false,
+              showOnHomePage: true,
+            },
+            {
+              id: "tut_blocked",
+              role: "tutor",
+              name: "Blocked Tutor",
+              isVerified: true,
+              isBlocked: true,
+            },
+            {
+              id: "tut_hidden_home",
+              role: "tutor",
+              name: "Hidden From Home Tutor",
+              isVerified: true,
+              showOnHomePage: false,
+            },
+            {
+              id: "tut_hidden_search",
+              role: "tutor",
+              name: "Hidden From Search Tutor",
+              isVerified: true,
+              privacySettings: { hideFromSearch: true },
+            },
+          ];
+
+          assert.equal(isEligiblePublicSitemapTutor(sampleTutors[0]), true);
+          assert.equal(isEligiblePublicSitemapTutor(sampleTutors[1]), false);
+          assert.equal(isEligiblePublicSitemapTutor(sampleTutors[2]), false);
+          assert.equal(isEligiblePublicSitemapTutor(sampleTutors[3]), false);
+          assert.equal(isEligiblePublicSitemapTutor(sampleTutors[4]), false);
+
+          const xml = buildSitemapXml("https://edutrackbd.vercel.app", {
+            tutors: sampleTutors,
+            tuitions: [
+              { id: "real_tuition_1", title: "Physics Tutor Needed", status: "active", updatedAt: "2026-04-02T10:00:00.000Z" },
+              { id: "closed_tuition_2", title: "Closed Tuition", status: "closed" },
+              { id: "seed_tuition_3", title: "Seed Tuition", status: "active", studentId: "SEED_DIRECTORY" } as any,
+            ],
+          });
+
+          assert.equal(xml.includes("<loc>https://edutrackbd.vercel.app/</loc>"), true);
+          assert.equal(xml.includes("<loc>https://edutrackbd.vercel.app/about</loc>"), true);
+          assert.equal(xml.includes("<loc>https://edutrackbd.vercel.app/how-it-works</loc>"), true);
+          assert.equal(xml.includes("<loc>https://edutrackbd.vercel.app/contact</loc>"), true);
+          assert.equal(xml.includes("<loc>https://edutrackbd.vercel.app/faq</loc>"), true);
+          assert.equal(CURATED_SEO_LANDING_SLUGS.includes("dhaka"), true);
+          assert.equal(xml.includes("<loc>https://edutrackbd.vercel.app/tutors/dhaka</loc>"), true);
+          assert.equal(xml.includes("<loc>https://edutrackbd.vercel.app/teachers/tut_ok_1</loc>"), true);
+          assert.equal(xml.includes("<loc>https://edutrackbd.vercel.app/tuitions/real_tuition_1</loc>"), true);
+
+          // Must strictly exclude private, unverified, blocked, hidden, seed, and raw media URLs
+          assert.equal(xml.includes("/login"), false);
+          assert.equal(xml.includes("/signup"), false);
+          assert.equal(xml.includes("tut_unverified"), false);
+          assert.equal(xml.includes("tut_blocked"), false);
+          assert.equal(xml.includes("tut_hidden_home"), false);
+          assert.equal(xml.includes("tut_hidden_search"), false);
+          assert.equal(xml.includes("closed_tuition_2"), false);
+          assert.equal(xml.includes("seed_tuition_3"), false);
+          assert.equal(xml.includes("unsplash.com"), false);
+          assert.equal(xml.includes("r2.dev"), false);
+
+          // Robots.txt, vercel.json, index.html, and SEOHead private route guards
+          const robotsTxt = fs.readFileSync(path.resolve("public/robots.txt"), "utf-8");
+          assert.equal(robotsTxt.includes("Disallow: /login"), true);
+          assert.equal(robotsTxt.includes("Disallow: /signup"), true);
+          assert.equal(robotsTxt.includes("Disallow: /reset-password"), true);
+          assert.equal(robotsTxt.includes("Disallow: /complete-account"), true);
+          assert.equal(robotsTxt.includes("Disallow: /dashboard"), true);
+          assert.equal(robotsTxt.includes("Disallow: /messages"), true);
+          assert.equal(robotsTxt.includes("Disallow: /api/"), true);
+          assert.equal(robotsTxt.includes("Sitemap: https://edutrackbd.vercel.app/sitemap.xml"), true);
+
+          const vercelJson = JSON.parse(fs.readFileSync(path.resolve("vercel.json"), "utf-8"));
+          const sitemapRewrite = vercelJson.rewrites?.find((r: any) => r.source === "/sitemap.xml");
+          assert.ok(sitemapRewrite, "vercel.json must rewrite /sitemap.xml to /api/sitemap.xml");
+          assert.equal(sitemapRewrite.destination, "/api/sitemap.xml");
+
+          const indexHtml = fs.readFileSync(path.resolve("index.html"), "utf-8");
+          assert.equal(indexHtml.includes("+8801700000000"), false, "index.html must not contain placeholder phone");
+          assert.equal(indexHtml.includes("https://www.facebook.com/people/EduTrack-Bangladesh/61593739314956/"), true);
+          assert.equal(indexHtml.includes("Hind+Siliguri:wght@400;500;600;700"), true);
+          assert.equal(indexHtml.includes("Noto+Sans+Bengali"), true);
+
+          assert.equal(isPrivateNoIndexPath("/login"), true);
+          assert.equal(isPrivateNoIndexPath("/signup"), true);
+          assert.equal(isPrivateNoIndexPath("/reset-password"), true);
+          assert.equal(isPrivateNoIndexPath("/complete-account"), true);
+          assert.equal(isPrivateNoIndexPath("/dashboard"), true);
+          assert.equal(isPrivateNoIndexPath("/dashboard/admin"), true);
+          assert.equal(isPrivateNoIndexPath("/messages"), true);
+          assert.equal(isPrivateNoIndexPath("/"), false);
+          assert.equal(isPrivateNoIndexPath("/about"), false);
+          assert.equal(isPrivateNoIndexPath("/tutors/dhaka"), false);
+
+          const appTsx = fs.readFileSync(path.resolve("src/App.tsx"), "utf-8");
+          assert.equal(appTsx.includes('path="/about"'), true);
+          assert.equal(appTsx.includes('path="/how-it-works"'), true);
+          assert.equal(appTsx.includes('path="/contact"'), true);
+          assert.equal(appTsx.includes('path="/faq"'), true);
+          assert.equal(appTsx.includes('path="/tutors/:slug"'), true);
+          assert.equal(appTsx.includes('path="/complete-account"'), true);
+          assert.equal(appTsx.includes('path="*"'), true);
+          assert.equal(appTsx.includes("<NotFound />"), true);
+        });
+
+        await test("Google Login new-user onboarding: detects new/missing profiles, displays exact Bangla notice, blocks admin selection, and keeps new tutors unverified", () => {
+          const storeSrc = fs.readFileSync(path.resolve("src/store.ts"), "utf-8");
+          const onboardingSrc = fs.readFileSync(path.resolve("src/pages/CompleteGoogleAccount.tsx"), "utf-8");
+          const loginSrc = fs.readFileSync(path.resolve("src/pages/Login.tsx"), "utf-8");
+          const signupSrc = fs.readFileSync(path.resolve("src/pages/Signup.tsx"), "utf-8");
+
+          const exactBanglaMessage =
+            "আপনার এই Google email দিয়ে আগে কোনো EduTrack account ছিল না। আপনার জন্য একটি নতুন account তৈরি হয়েছে। এখন account setup সম্পন্ন করুন।";
+
+          assert.equal(storeSrc.includes("getAdditionalUserInfo"), true);
+          assert.equal(storeSrc.includes(exactBanglaMessage), true);
+          assert.equal(storeSrc.includes("pendingGoogleOnboarding"), true);
+          assert.equal(storeSrc.includes("completeGoogleOnboarding"), true);
+          assert.equal(storeSrc.includes("return 'onboarding_required'"), true);
+
+          // Onboarding page must display the notice and strictly restrict role choices to student/guardian/tutor
+          assert.equal(onboardingSrc.includes("GOOGLE_NEW_ACCOUNT_BANGLA_NOTICE"), true);
+          assert.equal(onboardingSrc.includes('data-testid="google-onboarding-notice"'), true);
+          assert.equal(onboardingSrc.includes("noindex"), true);
+          assert.equal(onboardingSrc.includes("role: 'admin'"), false);
+          assert.equal(loginSrc.includes("outcome === 'onboarding_required'"), true);
+          assert.equal(signupSrc.includes("outcome === 'onboarding_required'"), true);
+        });
+
+        await test("Search & Discovery reliability: district aliases, multi-token queries, class ranges, and Firestore composite indexes", async () => {
+          const { matchesTuitionClassFilter } = await import("../shared/tutorListing");
+
+          const chattogramTutor = {
+            id: "tut_ctg_phys",
+            role: "tutor",
+            name: "Nafis Rahman",
+            university: "CUET",
+            district: "Chattogram",
+            subjects: ["Physics", "Higher Math"],
+            classes: ["Class 9", "Class 10", "HSC 1st Year", "HSC 2nd Year"],
+            curriculum: "Bangla Medium",
+            isVerified: true,
+          };
+          const dhakaTutor = {
+            id: "tut_dhk_hsc",
+            role: "tutor",
+            name: "Sadia Karim",
+            university: "University of Dhaka",
+            district: "Dhaka",
+            subjects: ["Chemistry", "Biology"],
+            classes: ["Class 11", "Class 12"],
+            curriculum: "English Version",
+            isVerified: true,
+          };
+
+          // Multi-token + district alias search: "Chittagong Physics" must find Chattogram Physics tutor
+          assert.deepEqual(
+            filterPublicTutors([chattogramTutor, dhakaTutor], { searchQuery: "Chittagong Physics" }).map((t) => t.id),
+            ["tut_ctg_phys"]
+          );
+
+          // Multi-token + class keyword search: "HSC Dhaka" must find Dhaka Class 11-12 tutor
+          assert.deepEqual(
+            filterPublicTutors([chattogramTutor, dhakaTutor], { searchQuery: "HSC Dhaka" }).map((t) => t.id),
+            ["tut_dhk_hsc"]
+          );
+
+          // Class range filter matching for tuition circulars
+          assert.equal(matchesTuitionClassFilter("Class 9 - 10", "Class 10"), true);
+          assert.equal(matchesTuitionClassFilter("Class 11-12 (HSC)", "HSC"), true);
+          assert.equal(matchesTuitionClassFilter("Class 6 - 8", "Class 10"), false);
+
+          // Firestore composite indexes file exists and is valid JSON with expected collections
+          const indexesJson = JSON.parse(fs.readFileSync(path.resolve("firestore.indexes.json"), "utf-8"));
+          assert.equal(Array.isArray(indexesJson.indexes), true);
+          const groups = new Set(indexesJson.indexes.map((idx: any) => idx.collectionGroup));
+          assert.equal(groups.has("sessions"), true);
+          assert.equal(groups.has("tuitions"), true);
+          assert.equal(groups.has("messages"), true);
+          assert.equal(groups.has("notifications"), true);
+        });
       } finally {
         await new Promise<void>((resolve) => srvA.server.close(() => resolve()));
         await new Promise<void>((resolve) => srvB.server.close(() => resolve()));

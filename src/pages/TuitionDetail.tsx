@@ -552,7 +552,12 @@ export default function TuitionDetail() {
         canonicalUrl={`https://edutrackbd.vercel.app/tuitions/${tuition.id}`}
         ogImage="https://edutrackbd.vercel.app/og-image.png"
         ogType="website"
+        noindex={Boolean(SEED_DIRECTORY[tuition.id]) || String(tuition.status || 'active').toLowerCase() !== 'active'}
         jsonLd={jsonLd}
+        breadcrumbs={[
+          { name: 'Home', url: '/' },
+          { name: tuition.title, url: `/tuitions/${tuition.id}` },
+        ]}
       />
 
       {/* Top Banner Navigation */}

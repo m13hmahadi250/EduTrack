@@ -1,30 +1,22 @@
-# robots.txt for EduTrack Bangladesh (https://edutrackbd.vercel.app)
-# Designed for maximum SEO indexability and Googlebot crawling
-
 User-agent: *
 Allow: /
+Allow: /about
+Allow: /how-it-works
+Allow: /contact
+Allow: /faq
+Allow: /tutors/
 Allow: /teachers/
 Allow: /tuitions/
-Allow: /tuitions
-Allow: /signup
-Allow: /login
 Allow: /sitemap.xml
-Allow: /favicon.ico
-Allow: /manifest.json
-Allow: /og-image.png
 
-# Protect private user authentication & admin endpoints from indexing
+Disallow: /login
+Disallow: /signup
 Disallow: /reset-password
+Disallow: /complete-account
+Disallow: /dashboard
 Disallow: /dashboard/
-Disallow: /dashboard/*
 Disallow: /messages
-Disallow: /messages/*
-Disallow: /api/admin/
-Disallow: /api/admin/*
+Disallow: /messages/
+Disallow: /api/
 
-# Crawl Delay
-Crawl-delay: 1
-
-# Major Search Engine Sitemaps
 Sitemap: https://edutrackbd.vercel.app/sitemap.xml
-

@@ -8,6 +8,7 @@ import {
   signInWithPopup,
   signInWithRedirect,
   getRedirectResult,
+  getAdditionalUserInfo,
   User as FirebaseUser
 } from 'firebase/auth';
 import { 
@@ -65,10 +66,53 @@ import {
 export type { AccountType, StudentProfileRecord, TrialScheduleStatus, QuickStartTourStatus, UserOnboardingState };
 export type Role = 'student' | 'tutor' | 'admin';
 
+export const GOOGLE_NEW_ACCOUNT_BANGLA_NOTICE =
+  'আপনার এই Google email দিয়ে আগে কোনো EduTrack account ছিল না। আপনার জন্য একটি নতুন account তৈরি হয়েছে। এখন account setup সম্পন্ন করুন।';
+
+export interface PendingGoogleOnboarding {
+  uid: string;
+  email: string;
+  name: string;
+  photoURL: string;
+  isNewUser: boolean;
+  isMissingProfileRecovery: boolean;
+  destinationPath: string;
+  preselectedRole?: 'student' | 'tutor';
+  preselectedAccountType?: 'student' | 'guardian';
+}
+
+export type GoogleLoginOutcome = 'signed_in' | 'onboarding_required' | 'redirecting';
+
 export interface NotificationPreferences {
   emailAlertsEnabled: boolean;
   tuitionAlertFrequency: 'instant' | 'daily_digest' | 'off';
   inAppAlertsEnabled?: boolean;
+}
+
+function hasSufficientGoogleSignupProfile(
+  requestedRole?: Role | null,
+  additionalUserData?: Partial<User> | null
+): boolean {
+  if (requestedRole !== 'student' && requestedRole !== 'tutor') return false;
+  if (!additionalUserData || typeof additionalUserData !== 'object') return false;
+  const phone = cleanMeaningfulString(additionalUserData.phone);
+  const district = cleanMeaningfulString(additionalUserData.district);
+  return Boolean(phone && district);
+}
+
+function isRecentlyCreatedFirebaseUser(firebaseUser: FirebaseUser): boolean {
+  try {
+    const createdMs = firebaseUser.metadata?.creationTime
+      ? Date.parse(firebaseUser.metadata.creationTime)
+      : NaN;
+    const lastSignInMs = firebaseUser.metadata?.lastSignInTime
+      ? Date.parse(firebaseUser.metadata.lastSignInTime)
+      : NaN;
+    if (!Number.isFinite(createdMs) || !Number.isFinite(lastSignInMs)) return false;
+    return Math.abs(lastSignInMs - createdMs) <= 60_000;
+  } catch {
+    return false;
+  }
 }
 
 // Coordinates explicit auth flows (signup, login, Google sign-in) with Firebase's async onAuthStateChanged
@@ -343,6 +387,7 @@ export interface HomeworkAssignment {
 
 interface AppState {
   currentUser: User | null;
+  pendingGoogleOnboarding: PendingGoogleOnboarding | null;
   users: User[];
   payments: Payment[];
   sessions: Session[];
@@ -360,7 +405,26 @@ interface AppState {
   
   // Actions
   login: (email: string, password: string) => Promise<void>;
-  loginWithGoogle: (requestedRole?: Role, additionalUserData?: Partial<User>, destinationPath?: string) => Promise<void>;
+  loginWithGoogle: (requestedRole?: Role, additionalUserData?: Partial<User>, destinationPath?: string) => Promise<GoogleLoginOutcome>;
+  completeGoogleOnboarding: (payload: {
+    selectedRole: 'student' | 'guardian' | 'tutor';
+    name: string;
+    phone: string;
+    district: string;
+    area?: string;
+    thana?: string;
+    school?: string;
+    studentClass?: string;
+    curriculum?: string;
+    subjects?: string[];
+    childName?: string;
+    university?: string;
+    course?: string;
+    classes?: string[];
+    teachingMode?: 'Home Tutoring' | 'Online Tutoring' | 'Home & Online';
+    hourlyRate?: number;
+  }) => Promise<User>;
+  cancelGoogleOnboarding: () => Promise<void>;
   loginAsDemo: (role: Role) => Promise<void>;
   logout: () => Promise<void>;
   signup: (userData: Partial<User>, password: string, referredByCode?: string) => Promise<void>;
@@ -887,6 +951,13 @@ export const useAppStore = create<AppState>((set, get) => {
   getRedirectResult(auth)
     .then(async (result) => {
       if (result?.user) {
+        const additionalInfo = getAdditionalUserInfo(result);
+        try {
+          sessionStorage.setItem(
+            'google_auth_redirect_is_new_user',
+            additionalInfo?.isNewUser ? '1' : '0'
+          );
+        } catch {}
         console.log("Redirect sign-in completed successfully for:", result.user.email);
       }
     })
@@ -982,7 +1053,7 @@ export const useAppStore = create<AppState>((set, get) => {
             } catch {}
           }
           userData = await syncGuestSavedTuitionsOnAuth(firebaseUser.uid, userData);
-          set({ currentUser: userData, isLoading: false, isInitialized: true });
+          set({ currentUser: userData, pendingGoogleOnboarding: null, isLoading: false, isInitialized: true });
           try {
             localStorage.setItem('edutrack_cached_user', JSON.stringify(userData));
           } catch (e) {}
@@ -1000,7 +1071,6 @@ export const useAppStore = create<AppState>((set, get) => {
             return;
           }
 
-          // Fallback / Self-Healing: Create profile for signed-in Firebase user (Google OAuth / existing auth)
           let additionalUserData: any = {};
           try {
             const storedData = localStorage.getItem('google_auth_additional_user_data');
@@ -1011,11 +1081,66 @@ export const useAppStore = create<AppState>((set, get) => {
             console.error("Error parsing stored google additional user data:", e);
           }
 
+          const isMainAdmin = lowerGEmail === 'edutrackbangladesh@gmail.com' || lowerGEmail === 'm13hmahadi.personal@gmail.com';
+          const hasCompleteSignupData = hasSufficientGoogleSignupProfile(requestedRoleStr, additionalUserData);
+
+          if (!isMainAdmin && !hasCompleteSignupData) {
+            let redirectIsNewFlag: boolean | null = null;
+            try {
+              const rawFlag = sessionStorage.getItem('google_auth_redirect_is_new_user');
+              if (rawFlag === '1') redirectIsNewFlag = true;
+              else if (rawFlag === '0') redirectIsNewFlag = false;
+              sessionStorage.removeItem('google_auth_redirect_is_new_user');
+            } catch {}
+
+            const isNewUser =
+              redirectIsNewFlag !== null
+                ? redirectIsNewFlag
+                : isRecentlyCreatedFirebaseUser(firebaseUser);
+            const destPath =
+              (() => {
+                try {
+                  return localStorage.getItem('auth_post_login_destination') || '/dashboard';
+                } catch {
+                  return '/dashboard';
+                }
+              })();
+
+            localStorage.removeItem('google_auth_requested_role');
+            localStorage.removeItem('google_auth_additional_user_data');
+            try {
+              localStorage.removeItem('edutrack_cached_user');
+            } catch {}
+
+            set({
+              currentUser: null,
+              pendingGoogleOnboarding: {
+                uid: firebaseUser.uid,
+                email: firebaseUser.email || '',
+                name: firebaseUser.displayName || '',
+                photoURL: firebaseUser.photoURL || '',
+                isNewUser,
+                isMissingProfileRecovery: !isNewUser,
+                destinationPath: destPath,
+                preselectedRole:
+                  requestedRoleStr === 'tutor'
+                    ? 'tutor'
+                    : requestedRoleStr === 'student'
+                      ? 'student'
+                      : undefined,
+                preselectedAccountType:
+                  additionalUserData?.accountType === 'guardian' ? 'guardian' : undefined,
+              },
+              isLoading: false,
+              isInitialized: true,
+            });
+            return;
+          }
+
           // Clean up temporary registration storage
           localStorage.removeItem('google_auth_requested_role');
           localStorage.removeItem('google_auth_additional_user_data');
 
-          const isMainAdmin = lowerGEmail === 'edutrackbangladesh@gmail.com' || lowerGEmail === 'm13hmahadi.personal@gmail.com';
           const finalRole = isMainAdmin ? 'admin' : (requestedRoleStr || 'student');
           const referralCode = `EDU-${firebaseUser.displayName ? firebaseUser.displayName.split(' ')[0].toUpperCase() : 'USER'}-${firebaseUser.uid.substring(0, 4).toUpperCase()}`;
 
@@ -1120,6 +1245,7 @@ export const useAppStore = create<AppState>((set, get) => {
       } catch (e) {}
       set({
         currentUser: null,
+        pendingGoogleOnboarding: null,
         users: [],
         payments: [],
         sessions: [],
@@ -1148,6 +1274,7 @@ export const useAppStore = create<AppState>((set, get) => {
 
   return {
     currentUser: cachedUserInitial,
+    pendingGoogleOnboarding: null,
     users: [],
     payments: [],
     sessions: [],
@@ -1474,7 +1601,7 @@ export const useAppStore = create<AppState>((set, get) => {
     },
 
     loginWithGoogle: async (requestedRole, additionalUserData, destinationPath) => {
-      return runWithAuthFlowGuard({ isSignup: false }, async () => {
+      return runWithAuthFlowGuard({ isSignup: false }, async (): Promise<GoogleLoginOutcome> => {
         set({ isLoading: true });
 
       // Store intended post-login destination in localStorage before initiating Google auth / redirect
@@ -1502,9 +1629,11 @@ export const useAppStore = create<AppState>((set, get) => {
         provider.setCustomParameters({ prompt: 'select_account' });
 
         let firebaseUser: FirebaseUser | null = null;
+        let isNewAuthUser = false;
         try {
           const result = await signInWithPopup(auth, provider);
           firebaseUser = result.user;
+          isNewAuthUser = Boolean(getAdditionalUserInfo(result)?.isNewUser);
         } catch (popupErr: any) {
           console.warn("signInWithPopup failed, falling back to signInWithRedirect:", popupErr);
           const popupErrStr = String(popupErr).toLowerCase();
@@ -1512,6 +1641,9 @@ export const useAppStore = create<AppState>((set, get) => {
           
           if (
             popupErrCode === 'auth/popup-closed-by-user' || 
+            popupErrCode === 'auth/cancelled-popup-request' ||
+            popupErrCode === 'auth/account-exists-with-different-credential' ||
+            popupErrCode === 'auth/user-disabled' ||
             popupErrStr.includes('popup-closed-by-user') ||
             popupErrStr.includes('popup closed by user')
           ) {
@@ -1521,7 +1653,7 @@ export const useAppStore = create<AppState>((set, get) => {
 
           // Fallback to redirect if popup is blocked
           await signInWithRedirect(auth, provider);
-          return;
+          return 'redirecting';
         }
 
         if (firebaseUser) {
@@ -1554,6 +1686,42 @@ export const useAppStore = create<AppState>((set, get) => {
           } else {
             const lowerGEmail = firebaseUser.email?.toLowerCase();
             const isMainAdmin = lowerGEmail === 'edutrackbangladesh@gmail.com' || lowerGEmail === 'm13hmahadi.personal@gmail.com';
+            const hasCompleteSignupData = hasSufficientGoogleSignupProfile(requestedRole, additionalUserData);
+
+            // Brand-new Google user OR existing Firebase Auth user without a Firestore profile:
+            // Do NOT silently drop them into an incomplete student dashboard. Guide them through role + profile setup.
+            if (!isMainAdmin && !hasCompleteSignupData) {
+              cleanupListeners();
+              clearAuthorizedPhotoCache();
+              try {
+                localStorage.removeItem('edutrack_cached_user');
+                localStorage.removeItem('google_auth_requested_role');
+                localStorage.removeItem('google_auth_additional_user_data');
+              } catch {}
+              set({
+                currentUser: null,
+                pendingGoogleOnboarding: {
+                  uid: firebaseUser.uid,
+                  email: firebaseUser.email || '',
+                  name: firebaseUser.displayName || '',
+                  photoURL: firebaseUser.photoURL || '',
+                  isNewUser: isNewAuthUser,
+                  isMissingProfileRecovery: !isNewAuthUser,
+                  destinationPath: destinationToStore,
+                  preselectedRole:
+                    requestedRole === 'tutor'
+                      ? 'tutor'
+                      : requestedRole === 'student'
+                        ? 'student'
+                        : undefined,
+                  preselectedAccountType:
+                    additionalUserData?.accountType === 'guardian' ? 'guardian' : undefined,
+                },
+                isLoading: false,
+                isInitialized: true,
+              });
+              return 'onboarding_required';
+            }
 
             const finalRole = isMainAdmin ? 'admin' : (requestedRole || 'student');
             const referralCode = `EDU-${firebaseUser.displayName ? firebaseUser.displayName.split(' ')[0].toUpperCase() : 'USER'}-${firebaseUser.uid.substring(0, 4).toUpperCase()}`;
@@ -1625,6 +1793,7 @@ export const useAppStore = create<AppState>((set, get) => {
           clearAuthorizedPhotoCache();
           set({
             currentUser: userData,
+            pendingGoogleOnboarding: null,
             users: [],
             payments: [],
             sessions: [],
@@ -1646,7 +1815,9 @@ export const useAppStore = create<AppState>((set, get) => {
           localStorage.removeItem('google_auth_requested_role');
           localStorage.removeItem('google_auth_additional_user_data');
           setupListeners(firebaseUser.uid, userData.role, set, get);
+          return 'signed_in';
         }
+        return 'redirecting';
       } catch (error: any) {
         if (error?.code && !String(error.message || '').includes('closed')) {
           console.error("Error initiating Google sign-in:", error);
@@ -1654,6 +1825,176 @@ export const useAppStore = create<AppState>((set, get) => {
         set({ isLoading: false });
         throw error;
       }
+      });
+    },
+
+    completeGoogleOnboarding: async (payload) => {
+      return runWithAuthFlowGuard({ isSignup: true }, async () => {
+        const firebaseUser = auth.currentUser;
+        const pending = get().pendingGoogleOnboarding;
+        if (!firebaseUser || !pending || firebaseUser.uid !== pending.uid) {
+          throw new Error('Your Google sign-in session has expired. Please sign in with Google again.');
+        }
+
+        set({ isLoading: true });
+        try {
+          // Strict role allowlist: never allow self-assignment to admin
+          const finalRole: 'student' | 'tutor' =
+            payload.selectedRole === 'tutor' ? 'tutor' : 'student';
+          const accountType: AccountType | undefined =
+            finalRole === 'student'
+              ? payload.selectedRole === 'guardian'
+                ? 'guardian'
+                : 'student'
+              : undefined;
+
+          const cleanName = cleanMeaningfulString(payload.name) || pending.name || 'EduTrack User';
+          const cleanPhone = cleanMeaningfulString(payload.phone);
+          const cleanDistrict = cleanMeaningfulString(payload.district);
+          const cleanArea = cleanMeaningfulString(payload.area);
+          const cleanThana = cleanMeaningfulString(payload.thana) || cleanArea;
+          const cleanSubjects = Array.isArray(payload.subjects)
+            ? payload.subjects.map((s) => cleanMeaningfulString(s)).filter(Boolean)
+            : [];
+          const cleanClasses = Array.isArray(payload.classes)
+            ? payload.classes.map((c) => cleanMeaningfulString(c)).filter(Boolean)
+            : [];
+
+          const referralCode = `EDU-${cleanName.split(' ')[0].toUpperCase().replace(/[^A-Z0-9]/g, '') || 'USER'}-${firebaseUser.uid.substring(0, 4).toUpperCase()}`;
+
+          const rawUser: User = {
+            id: firebaseUser.uid,
+            email: firebaseUser.email || pending.email,
+            name: cleanName,
+            phone: cleanPhone,
+            role: finalRole,
+            ...(accountType ? { accountType } : {}),
+            district: cleanDistrict,
+            area: cleanArea || undefined,
+            thana: cleanThana || undefined,
+            ...(finalRole === 'student'
+              ? {
+                  school: cleanMeaningfulString(payload.school) || undefined,
+                  studentClass: cleanMeaningfulString(payload.studentClass) || undefined,
+                  curriculum: cleanMeaningfulString(payload.curriculum) || 'Bangla Medium',
+                  subjects: cleanSubjects,
+                  subject: cleanSubjects.join(', ') || undefined,
+                  ...(accountType === 'guardian' && cleanMeaningfulString(payload.childName)
+                    ? {
+                        guardianName: cleanName,
+                        studentName: cleanMeaningfulString(payload.childName),
+                      }
+                    : {}),
+                }
+              : {
+                  university: cleanMeaningfulString(payload.university) || undefined,
+                  course: cleanMeaningfulString(payload.course) || undefined,
+                  subjects: cleanSubjects,
+                  classes: cleanClasses,
+                  teachingAreas: cleanArea ? [cleanArea] : cleanDistrict ? [cleanDistrict] : [],
+                  teachingMode: payload.teachingMode || 'Home & Online',
+                  ...(payload.hourlyRate && payload.hourlyRate > 0 ? { hourlyRate: Number(payload.hourlyRate) } : {}),
+                }),
+            balance: 0,
+            // Tutors ALWAYS require Admin Approval after One-Document submission; Students/Guardians are immediately active
+            isVerified: finalRole === 'student',
+            isTrackingOn: false,
+            rating: 0,
+            profileImage: pending.photoURL || '',
+            showTour: true,
+            onboarding: {
+              quickStartTour: {
+                status: 'not_started',
+                role: payload.selectedRole,
+                updatedAt: new Date().toISOString(),
+              },
+            },
+            createdAt: new Date().toISOString(),
+            referralCode,
+            referralPoints: 0,
+            serviceDiscounts: 0,
+          };
+
+          const normalized = normalizeUserProfileFields(rawUser);
+          normalized.profileCompletionPercentage = calculateProfileCompletion(normalized).percentage;
+          const cleanedUser = cleanUndefined(normalized);
+
+          const userDocRef = doc(db, 'users', firebaseUser.uid);
+          await setDoc(userDocRef, cleanedUser);
+
+          let finalUserData = cleanedUser;
+          let studentProfilesList: StudentProfileRecord[] = [];
+          if (finalRole === 'student' && accountType === 'guardian') {
+            const guardianInit = await ensureGuardianInitialStudentProfile(firebaseUser.uid, finalUserData);
+            finalUserData = guardianInit.userData;
+            studentProfilesList = guardianInit.studentProfiles;
+          }
+
+          if (finalUserData.email) {
+            sendWelcomeMail({
+              userId: finalUserData.id,
+              profileUrl:
+                finalUserData.role === 'tutor'
+                  ? `https://edutrackbd.vercel.app/teachers/${finalUserData.id}`
+                  : undefined,
+              email: finalUserData.email,
+              name: finalUserData.name,
+              role: finalUserData.role,
+              accountType: finalUserData.accountType,
+              studentClass: finalUserData.studentClass,
+              school: finalUserData.school,
+              university: finalUserData.university,
+              course: finalUserData.course,
+              district: finalUserData.district,
+            }).catch((mailErr) => console.error('Welcome mail error on Google onboarding:', mailErr));
+          }
+
+          cleanupListeners();
+          clearAuthorizedPhotoCache();
+          set({
+            currentUser: finalUserData,
+            pendingGoogleOnboarding: null,
+            users: [],
+            payments: [],
+            sessions: [],
+            withdrawals: [],
+            messages: [],
+            notifications: [],
+            classLogs: [],
+            homeworkAssignments: [],
+            referrals: [],
+            studentProfiles: studentProfilesList,
+            typingStatus: {},
+            isLoading: false,
+            isInitialized: true,
+          });
+          try {
+            localStorage.setItem('edutrack_cached_user', JSON.stringify(finalUserData));
+            localStorage.removeItem('edutrack_cached_home_tutors');
+          } catch {}
+          setupListeners(firebaseUser.uid, finalUserData.role, set, get);
+          return finalUserData;
+        } catch (err) {
+          set({ isLoading: false });
+          throw err;
+        }
+      });
+    },
+
+    cancelGoogleOnboarding: async () => {
+      cleanupListeners();
+      clearAuthorizedPhotoCache();
+      clearEphemeralAuthStorage();
+      try {
+        await signOut(auth);
+      } catch (e) {
+        console.warn('Cancel Google onboarding signOut warning:', e);
+      }
+      set({
+        currentUser: null,
+        pendingGoogleOnboarding: null,
+        isLoading: false,
+        isInitialized: true,
       });
     },
 
@@ -1731,6 +2072,7 @@ export const useAppStore = create<AppState>((set, get) => {
       }
       set({
         currentUser: null,
+        pendingGoogleOnboarding: null,
         users: [],
         payments: [],
         sessions: [],

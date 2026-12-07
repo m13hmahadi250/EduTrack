@@ -23,7 +23,10 @@ import {
   formatTeachingModeLabel,
   formatTutorClassesRange,
   formatTutorSubjectsSummary,
+  getDistrictSearchTerms,
   isTutorVerified,
+  matchesTuitionClassFilter,
+  normalizeDistrictAlias,
 } from '../../shared/tutorListing';
 import { canViewTutorPhoto } from '../../shared/tutorPrivacy';
 import {
@@ -154,6 +157,8 @@ export default function TuitionMarketplaceHub({ mode, onMessageUser }: TuitionMa
 
   const [tuitions, setTuitions] = useState<TuitionCircularRecord[]>([]);
   const [loading, setLoading] = useState(true);
+  const [tuitionsError, setTuitionsError] = useState<string | null>(null);
+  const [tuitionsRetryCount, setTuitionsRetryCount] = useState(0);
 
   const userCompletion = useMemo(
     () => calculateProfileCompletion(currentUser, { studentProfiles }),
@@ -338,6 +343,7 @@ export default function TuitionMarketplaceHub({ mode, onMessageUser }: TuitionMa
 
   // Real-time Firestore listener on `tuitions`
   useEffect(() => {
+    setTuitionsError(null);
     const q = query(collection(db, 'tuitions'), orderBy('createdAt', 'desc'), limit(120));
     const unsub = onSnapshot(
       q,
@@ -368,15 +374,17 @@ export default function TuitionMarketplaceHub({ mode, onMessageUser }: TuitionMa
           };
         });
         setTuitions(list);
+        setTuitionsError(null);
         setLoading(false);
       },
       (err) => {
         console.warn('Error listening to tuitions collection:', err);
+        setTuitionsError('Unable to load tuition circulars right now. Please retry.');
         setLoading(false);
       }
     );
     return () => unsub();
-  }, []);
+  }, [tuitionsRetryCount]);
 
   // Student's own posted tuition circulars
   const myStudentPosts = useMemo(() => {
@@ -407,30 +415,37 @@ export default function TuitionMarketplaceHub({ mode, onMessageUser }: TuitionMa
 
       const titleStr = (t.title || '').toLowerCase();
       const subjectStr = (t.subject || '').toLowerCase();
-      const districtStr = (t.district || '').toLowerCase();
+      const districtTerms = getDistrictSearchTerms(t.district);
       const areaStr = (t.area || '').toLowerCase();
       const classStr = (t.studentClass || '').toLowerCase();
+      const curriculumStr = (t.curriculum || '').toLowerCase();
+      const reqStr = (t.requirements || '').toLowerCase();
 
-      const matchesSearch =
-        !q ||
-        titleStr.includes(q) ||
-        subjectStr.includes(q) ||
-        districtStr.includes(q) ||
-        areaStr.includes(q) ||
-        classStr.includes(q);
+      let matchesSearch = true;
+      if (q) {
+        const searchable = [titleStr, subjectStr, ...districtTerms, areaStr, classStr, curriculumStr, reqStr].filter(Boolean);
+        const tokens = q.split(/\s+/).filter(Boolean);
+        matchesSearch = tokens.every((tok) => {
+          const aliasTok = normalizeDistrictAlias(tok);
+          return searchable.some((v) => v.includes(tok) || (aliasTok && v.includes(aliasTok)));
+        });
+      }
 
       const matchesSubject =
         filterSubject === 'All' || subjectStr.includes(filterSubject.toLowerCase());
 
       const matchesClass =
-        filterClass === 'All' || classStr.includes(filterClass.toLowerCase());
+        filterClass === 'All' ||
+        classStr.includes(filterClass.toLowerCase()) ||
+        matchesTuitionClassFilter(t.studentClass, filterClass);
 
       const matchesCurriculum =
         filterCurriculum === 'All' ||
         (t.curriculum && t.curriculum.toLowerCase().includes(filterCurriculum.toLowerCase()));
 
       const matchesDistrict =
-        filterDistrict === 'All' || districtStr === filterDistrict.toLowerCase();
+        filterDistrict === 'All' ||
+        normalizeDistrictAlias(t.district) === normalizeDistrictAlias(filterDistrict);
 
       const matchesMode =
         filterMode === 'All' ||
@@ -2299,6 +2314,23 @@ export default function TuitionMarketplaceHub({ mode, onMessageUser }: TuitionMa
                   className="h-44 rounded-2xl bg-slate-100 dark:bg-slate-800/50 animate-pulse"
                 />
               ))}
+            </div>
+          ) : tuitionsError ? (
+            <div className="bg-white dark:bg-[#111A2E] rounded-2xl border border-rose-200 dark:border-rose-900/50 p-8 text-center">
+              <AlertCircle className="w-8 h-8 text-rose-500 mx-auto mb-2" />
+              <h3 className="text-sm sm:text-base font-bold text-[#0B132B] dark:text-white">
+                Unable to Load Tuition Circulars
+              </h3>
+              <p className="text-xs text-slate-600 dark:text-slate-300 mt-1 max-w-md mx-auto">
+                {tuitionsError}
+              </p>
+              <button
+                type="button"
+                onClick={() => setTuitionsRetryCount((c) => c + 1)}
+                className="mt-4 inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#0D5BFF] text-white text-xs font-bold hover:bg-[#0A4AD8] transition-colors cursor-pointer"
+              >
+                Retry Loading · আবার চেষ্টা করুন
+              </button>
             </div>
           ) : filteredTuitions.length === 0 ? (
             <div className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200/80 dark:border-slate-800 p-8 text-center">
