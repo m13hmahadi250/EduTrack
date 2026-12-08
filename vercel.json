@@ -1,6 +1,6 @@
 {
-  "installCommand": "unset npm_config_cache_dir NPM_CONFIG_CACHE_DIR && npm install",
-  "buildCommand": "unset npm_config_cache_dir NPM_CONFIG_CACHE_DIR && npm run build",
+  "installCommand": "env -u npm_config_cache-dir -u NPM_CONFIG_CACHE-DIR -u npm_config_cache_dir -u NPM_CONFIG_CACHE_DIR npm install",
+  "buildCommand": "env -u npm_config_cache-dir -u NPM_CONFIG_CACHE-DIR -u npm_config_cache_dir -u NPM_CONFIG_CACHE_DIR npm run build",
   "outputDirectory": "dist",
   "functions": {
     "api/**/*.ts": {
