@@ -300,3 +300,5 @@ export async function generateSitemap(_req: Request, res: Response) {
     res.status(500).send("Error generating sitemap");
   }
 }
+
+export default generateSitemap;

@@ -782,7 +782,7 @@ export default function Login() {
             </form>
 
             {/* Always-Visible WhatsApp Support Card */}
-            <AuthWhatsAppSupportCard className="mt-5" />
+            <AuthWhatsAppSupportCard compact className="mt-5" />
 
             {/* Quick Role-Based Registration Shortcuts */}
             <div className="mt-6 pt-5 border-t border-slate-200 dark:border-slate-800">
