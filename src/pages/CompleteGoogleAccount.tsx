@@ -17,6 +17,11 @@ import {
   GOOGLE_NEW_ACCOUNT_BANGLA_NOTICE,
 } from '../store';
 import SEOHead from '../components/SEOHead';
+import {
+  AuthWhatsAppSupportCard,
+  AuthTrustFooter,
+} from '../components/AuthWhatsAppSupportCard';
+import { formatUserFriendlyError } from '../lib/errorMonitoring';
 import { BANGLADESH_DISTRICTS } from '../data/bangladeshData';
 import { AVAILABLE_SUBJECTS, AVAILABLE_CLASSES } from '../constants';
 
@@ -163,7 +168,7 @@ export default function CompleteGoogleAccount() {
       }
     } catch (err: any) {
       console.error('Complete Google onboarding error:', err);
-      setError(err?.message || 'Unable to complete account setup right now. Please try again.');
+      setError(formatUserFriendlyError(err, 'signup'));
     } finally {
       setSubmitting(false);
     }
@@ -569,6 +574,9 @@ export default function CompleteGoogleAccount() {
             )}
           </button>
         </form>
+
+        <AuthWhatsAppSupportCard />
+        <AuthTrustFooter />
       </div>
     </div>
   );

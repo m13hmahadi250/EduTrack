@@ -25,6 +25,10 @@ import {
   parseApiResponse,
 } from '../lib/errorMonitoring';
 import { useBackHandler, scrollFieldIntoView } from '../utils/mobileWebView';
+import {
+  AuthWhatsAppSupportCard,
+  AuthTrustFooter,
+} from '../components/AuthWhatsAppSupportCard';
 
 export default function Login() {
   const location = useLocation();
@@ -314,6 +318,7 @@ export default function Login() {
                   Try Again
                 </button>
               </div>
+              <AuthWhatsAppSupportCard compact className="mt-4" />
             </motion.div>
           </motion.div>
         )}
@@ -442,6 +447,7 @@ export default function Login() {
                   </button>
                 </div>
               </form>
+              <AuthWhatsAppSupportCard compact className="mt-5" />
             </motion.div>
           </motion.div>
         )}
@@ -488,6 +494,8 @@ export default function Login() {
             <p className="text-xs text-slate-600 dark:text-slate-300 font-semibold tracking-wider mt-1">
               {loginSuccess ? 'Opening your dashboard workspace...' : 'Verifying credentials...'}
             </p>
+            <AuthWhatsAppSupportCard compact className="mt-6 w-full" />
+            <AuthTrustFooter className="mt-5 w-full" />
           </motion.div>
         ) : (
           <>
@@ -773,8 +781,11 @@ export default function Login() {
               </button>
             </form>
 
+            {/* Always-Visible WhatsApp Support Card */}
+            <AuthWhatsAppSupportCard className="mt-5" />
+
             {/* Quick Role-Based Registration Shortcuts */}
-            <div className="mt-7 pt-5 border-t border-slate-200 dark:border-slate-800">
+            <div className="mt-6 pt-5 border-t border-slate-200 dark:border-slate-800">
               <p className="text-center text-xs font-semibold text-slate-600 dark:text-slate-300 mb-3">
                 New to EduTrack Bangladesh? Create your account:
               </p>
@@ -797,6 +808,8 @@ export default function Login() {
                 </button>
               </div>
             </div>
+
+            <AuthTrustFooter className="mt-6" />
           </>
         )}
       </motion.div>

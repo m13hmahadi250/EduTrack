@@ -5769,6 +5769,95 @@ async function runTests() {
           assert.equal(groups.has("messages"), true);
           assert.equal(groups.has("notifications"), true);
         });
+
+        await test("WhatsApp Support UI & Auth Trust Footer: always visible on Login, Signup, OTP, Onboarding, and ResetPassword with exact Bengali copy, link, and safe errors", async () => {
+          const {
+            EDUTRACK_WHATSAPP_SUPPORT_NAME,
+            EDUTRACK_WHATSAPP_SUPPORT_URL,
+          } = await import("../src/components/AuthWhatsAppSupportCard");
+          const { formatUserFriendlyError } = await import("../src/lib/errorMonitoring");
+
+          assert.equal(EDUTRACK_WHATSAPP_SUPPORT_NAME, "EduTrack Bangladesh");
+          assert.equal(
+            EDUTRACK_WHATSAPP_SUPPORT_URL,
+            "https://wa.me/message/AV6U6EXLFGRPJ1"
+          );
+
+          const cardSrc = fs.readFileSync(
+            path.resolve("src/components/AuthWhatsAppSupportCard.tsx"),
+            "utf-8"
+          );
+          assert.equal(cardSrc.includes("কোনো সমস্যা হলে?"), true);
+          assert.equal(
+            cardSrc.includes("WhatsApp Support-এর সাথে যোগাযোগ করুন।"),
+            true
+          );
+          assert.equal(cardSrc.includes("Chat on WhatsApp"), true);
+          assert.equal(cardSrc.includes("Your data is safe with us"), true);
+          assert.equal(cardSrc.includes('target="_blank"'), true);
+          assert.equal(cardSrc.includes('rel="noopener noreferrer"'), true);
+          assert.equal(cardSrc.includes("window.open"), false);
+
+          const loginSrc = fs.readFileSync(path.resolve("src/pages/Login.tsx"), "utf-8");
+          const signupSrc = fs.readFileSync(path.resolve("src/pages/Signup.tsx"), "utf-8");
+          const otpModalSrc = fs.readFileSync(
+            path.resolve("src/components/OtpVerificationModal.tsx"),
+            "utf-8"
+          );
+          const onboardingSrc = fs.readFileSync(
+            path.resolve("src/pages/CompleteGoogleAccount.tsx"),
+            "utf-8"
+          );
+          const resetSrc = fs.readFileSync(
+            path.resolve("src/pages/ResetPassword.tsx"),
+            "utf-8"
+          );
+
+          // Always rendered on Login (main form, loading/success, error/forgot modals) and Signup (main form + loading/success)
+          for (const [name, src] of [
+            ["Login.tsx", loginSrc],
+            ["Signup.tsx", signupSrc],
+            ["OtpVerificationModal.tsx", otpModalSrc],
+            ["CompleteGoogleAccount.tsx", onboardingSrc],
+            ["ResetPassword.tsx", resetSrc],
+          ] as const) {
+            assert.equal(
+              src.includes("<AuthWhatsAppSupportCard"),
+              true,
+              `${name} must render AuthWhatsAppSupportCard`
+            );
+            assert.equal(
+              src.includes("<AuthTrustFooter"),
+              true,
+              `${name} must render AuthTrustFooter`
+            );
+          }
+
+          // Login & Signup must not hide WhatsApp card solely behind error or success gates
+          assert.equal(
+            (loginSrc.match(/<AuthWhatsAppSupportCard/g) || []).length >= 4,
+            true,
+            "Login must keep WhatsApp support visible across main form, loading/success, invalid-cred popup, and forgot-password modal"
+          );
+          assert.equal(
+            (signupSrc.match(/<AuthWhatsAppSupportCard/g) || []).length >= 2,
+            true,
+            "Signup must keep WhatsApp support visible across form steps and loading/success state"
+          );
+
+          // Signup Google Auth & CompleteGoogleAccount must format unexpected errors safely (never raw err.message)
+          assert.equal(signupSrc.includes("let msg = formatUserFriendlyError(err, 'signup')"), true);
+          assert.equal(signupSrc.includes("let msg = err.message || 'Google Auth failed'"), false);
+          assert.equal(onboardingSrc.includes("setError(formatUserFriendlyError(err, 'signup'))"), true);
+
+          // Verify raw Firebase error codes never leak through formatUserFriendlyError
+          const fbLeakCheck = formatUserFriendlyError(
+            { code: "auth/internal-error", message: "Firebase: Error (auth/internal-error) at Object.signIn" },
+            "login"
+          );
+          assert.equal(fbLeakCheck.toLowerCase().includes("firebase"), false);
+          assert.equal(fbLeakCheck.includes("auth/internal-error"), false);
+        });
       } finally {
         await new Promise<void>((resolve) => srvA.server.close(() => resolve()));
         await new Promise<void>((resolve) => srvB.server.close(() => resolve()));

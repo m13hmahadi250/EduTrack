@@ -5,8 +5,13 @@ import {
   AuthApiError,
   createApiError,
   formatUserFriendlyError,
+  isNetworkConnectivityError,
   parseApiResponse,
 } from '../lib/errorMonitoring';
+import {
+  AuthWhatsAppSupportCard,
+  AuthTrustFooter,
+} from '../components/AuthWhatsAppSupportCard';
 import {
   X,
   AlertCircle,
@@ -990,6 +995,8 @@ export default function Signup() {
             <p className="text-xs text-slate-600 dark:text-slate-300 font-semibold tracking-wider mt-1">
               {signupSuccess ? 'Setting up your dashboard workspace...' : 'Please wait a moment...'}
             </p>
+            <AuthWhatsAppSupportCard compact className="mt-6 w-full max-w-md" />
+            <AuthTrustFooter className="mt-5 w-full max-w-md" />
           </motion.div>
         ) : (
           <>
@@ -1960,10 +1967,12 @@ export default function Signup() {
                   navigate(dest);
                 } catch (err: any) {
                   console.error('Google Auth error:', err);
-                  let msg = err.message || 'Google Auth failed';
+                  let msg = formatUserFriendlyError(err, 'signup');
                   const errStr = String(err).toLowerCase();
                   const errCode = (err?.code || '').toLowerCase();
-                  if (
+                  if (isNetworkConnectivityError(err)) {
+                    msg = 'Connection problem. Please check your internet connection and try again.';
+                  } else if (
                     errCode === 'auth/account-exists-with-different-credential' ||
                     errStr.includes('account-exists-with-different-credential')
                   ) {
@@ -1975,18 +1984,18 @@ export default function Signup() {
                     errStr.includes('popup-closed-by-user') ||
                     errStr.includes('popup closed by user')
                   ) {
-                    msg = 'Google sign-in popup was closed before completing.';
+                    msg = 'Google sign-in window was closed before completing. Please try again.';
                   } else if (
                     errCode === 'auth/user-disabled' ||
                     errStr.includes('user-disabled') ||
                     errStr.includes('user_disabled')
                   ) {
-                    msg = 'Your account is temporarily restricted. Please contact support.';
+                    msg = 'Your account is temporarily restricted. Please contact support for assistance.';
                   } else if (
-                    err.code === 'auth/invalid-credential' ||
-                    (typeof err === 'string' && err.includes('invalid-credential'))
+                    errCode === 'auth/invalid-credential' ||
+                    errStr.includes('invalid-credential')
                   ) {
-                    msg = 'Google authentication error. Please check your connection and try again.';
+                    msg = 'Unable to sign in with Google right now. Please check your connection and try again.';
                   }
                   setError(msg);
                   setSignupSuccess(false);
@@ -2022,7 +2031,10 @@ export default function Signup() {
               </span>
             </button>
 
-            <p className="mt-6 text-center text-xs font-semibold text-slate-700 dark:text-slate-300">
+            {/* Always-Visible WhatsApp Support Card */}
+            <AuthWhatsAppSupportCard className="mt-6" />
+
+            <p className="mt-5 text-center text-xs font-semibold text-slate-700 dark:text-slate-300">
               Already have an account?{' '}
               <button
                 type="button"
@@ -2032,6 +2044,8 @@ export default function Signup() {
                 Sign in here
               </button>
             </p>
+
+            <AuthTrustFooter className="mt-6" />
           </>
         )}
 

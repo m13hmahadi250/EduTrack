@@ -3,6 +3,10 @@ import { motion, AnimatePresence } from 'motion/react';
 import { X, Lock, AlertCircle, ShieldCheck, Check, ArrowRight, Loader2, Clock, RotateCcw, ClipboardPaste } from 'lucide-react';
 import { useBackHandler, scrollFieldIntoView } from '../utils/mobileWebView';
 import { formatUserFriendlyError } from '../lib/errorMonitoring';
+import {
+  AuthWhatsAppSupportCard,
+  AuthTrustFooter,
+} from './AuthWhatsAppSupportCard';
 
 interface OtpVerificationModalProps {
   isOpen: boolean;
@@ -537,7 +541,14 @@ export default function OtpVerificationModal({
                     <span>Continue to Dashboard</span>
                     <ArrowRight className="w-4 h-4" />
                   </button>
+
+                  <AuthWhatsAppSupportCard compact className="mt-4" />
+                  <AuthTrustFooter className="pt-3" />
                 </div>
+              )}
+
+              {!isVerified && (
+                <AuthWhatsAppSupportCard compact className="mt-2" />
               )}
             </div>
           </div>
@@ -591,6 +602,8 @@ export default function OtpVerificationModal({
               <p className="text-[11px] text-slate-500 dark:text-slate-400 text-center leading-normal">
                 Never share your verification code with anyone. EduTrack staff will never ask for this code.
               </p>
+
+              <AuthTrustFooter className="pt-3" />
             </div>
           )}
         </motion.div>

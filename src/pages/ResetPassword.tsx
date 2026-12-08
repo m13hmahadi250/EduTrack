@@ -11,6 +11,10 @@ import {
   parseApiResponse,
 } from '../lib/errorMonitoring';
 import { scrollFieldIntoView } from '../utils/mobileWebView';
+import {
+  AuthWhatsAppSupportCard,
+  AuthTrustFooter,
+} from '../components/AuthWhatsAppSupportCard';
 
 export default function ResetPassword() {
   const [searchParams] = useSearchParams();
@@ -609,6 +613,9 @@ export default function ResetPassword() {
             </form>
           </div>
         )}
+
+        <AuthWhatsAppSupportCard compact className="mt-6" />
+        <AuthTrustFooter className="mt-5" />
       </motion.div>
     </div>
   );
