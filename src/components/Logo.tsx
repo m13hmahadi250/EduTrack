@@ -8,7 +8,7 @@ export const Logo: React.FC<LogoProps> = ({ className = "w-10 h-10" }) => {
   return (
     <svg
       viewBox="0 0 100 100"
-      className={`${className} edutrack-logo-mark edutrack-logo-enter rounded-xl bg-gradient-to-tr from-[#0D5BFF] to-[#1EA5FC] dark:from-[#111A2E] dark:to-[#0D5BFF] p-1.5 transition-shadow duration-200 shadow-sm shadow-blue-500/15 dark:shadow-[#0D5BFF]/10 border border-blue-400/20 dark:border-blue-500/30`}
+      className={`${className} edutrack-logo-mark edutrack-logo-enter rounded-xl bg-gradient-to-tr from-[#0B47D9] via-[#0D5BFF] to-[#2575FF] dark:from-[#122044] dark:via-[#0D5BFF] dark:to-[#2563EB] p-1.5 transition-all duration-300 shadow-[0_6px_18px_-6px_rgba(13,91,255,0.45)] group-hover:shadow-[0_10px_24px_-6px_rgba(13,91,255,0.62)] dark:shadow-[0_6px_18px_-6px_rgba(13,91,255,0.35)] border border-white/25 dark:border-blue-400/30`}
       fill="none"
       stroke="white"
       strokeWidth="6"

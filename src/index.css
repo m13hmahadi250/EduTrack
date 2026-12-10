@@ -565,145 +565,435 @@ html:not(.dark) [class*="text-[#0B132B]/50"] {
   -webkit-font-smoothing: antialiased;
 }
 
+/* ============================================================================
+   ROYAL ATMOSPHERE CANVAS, THEME TRANSITIONS & PREMIUM SURFACE UTILITIES
+   ============================================================================ */
+
+html {
+  position: relative;
+  background-color: #fafcff;
+}
+
+html.dark {
+  background-color: #060c1d;
+}
+
+body {
+  position: relative;
+  background: linear-gradient(180deg, #fcfdff 0%, #f8faff 50%, #fbfdff 100%);
+}
+
+html.dark body {
+  background: linear-gradient(180deg, #060c1d 0%, #0a1229 48%, #0c1530 100%);
+}
+
+/* Scoped smooth atmosphere cross-fade ONLY while toggling Light/Dark theme */
+html.theme-transitioning,
+html.theme-transitioning body,
+html.theme-transitioning header,
+html.theme-transitioning nav,
+html.theme-transitioning aside,
+html.theme-transitioning main,
+html.theme-transitioning section,
+html.theme-transitioning footer,
+html.theme-transitioning [class*="bg-"],
+html.theme-transitioning [class*="border-"],
+html.theme-transitioning [class*="text-"] {
+  transition:
+    background-color 260ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 260ms cubic-bezier(0.16, 1, 0.3, 1),
+    color 220ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 260ms cubic-bezier(0.16, 1, 0.3, 1),
+    opacity 260ms cubic-bezier(0.16, 1, 0.3, 1) !important;
+}
+
+/* Royal surface & selective glassmorphism elevation helpers */
+.royal-surface {
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(203, 219, 246, 0.62);
+  box-shadow:
+    0 1px 2px rgba(11, 19, 43, 0.035),
+    0 12px 32px -18px rgba(20, 43, 96, 0.10);
+}
+
+html.dark .royal-surface {
+  background: rgba(17, 26, 46, 0.82);
+  border: 1px solid rgba(59, 130, 246, 0.18);
+  box-shadow:
+    0 1px 2px rgba(2, 6, 23, 0.45),
+    0 18px 40px -20px rgba(2, 6, 23, 0.72),
+    inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+
+.royal-card-hover {
+  transition:
+    transform 220ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 240ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 220ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.royal-card-hover:hover {
+  transform: translateY(-3px);
+  border-color: rgba(13, 91, 255, 0.34);
+  box-shadow:
+    0 12px 28px -12px rgba(13, 91, 255, 0.18),
+    0 2px 6px rgba(11, 19, 43, 0.05);
+}
+
+html.dark .royal-card-hover:hover {
+  border-color: rgba(59, 130, 246, 0.42);
+  box-shadow:
+    0 16px 36px -14px rgba(13, 91, 255, 0.28),
+    0 2px 8px rgba(2, 6, 23, 0.55),
+    inset 0 1px 0 rgba(147, 197, 253, 0.08);
+}
+
+/* Shimmer skeleton effect — smooth GPU-only gradient sweep */
+@keyframes edutrackShimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+.edutrack-shimmer {
+  position: relative;
+  overflow: hidden;
+  background-color: rgba(203, 218, 242, 0.54);
+}
+
+html.dark .edutrack-shimmer {
+  background-color: rgba(30, 44, 78, 0.72);
+}
+
+.edutrack-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.6) 50%,
+    transparent 100%
+  );
+  animation: edutrackShimmer 1.65s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+html.dark .edutrack-shimmer::after {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(96, 165, 250, 0.14) 50%,
+    transparent 100%
+  );
+}
+
 /* -------------------------------------------------------------
- * Premium Ambient Atmospheric Background (Homepage / Dashboard / Profile)
+ * Understated Royal Ambient Atmospheric Lighting System
+ * Light Mode: Predominantly pearl-white / soft off-white center with
+ *             gentle muted light navy-blue glow on the LEFT and slightly
+ *             deeper dark navy-blue glow on the RIGHT.
+ * Dark Mode:  Deep midnight navy base with subtle muted steel-navy left
+ *             aura and deeper royal-navy right aura for calm depth.
+ * Motion:     GPU-only scroll-driven circular orbit + gentle rotation + scale.
  * ------------------------------------------------------------- */
 .edutrack-ambient-bg {
   --ambient-p: 0;
   --ambient-lx: 0px;
   --ambient-ly: 0px;
+  --ambient-lrot: 0deg;
+  --ambient-lscale: 1;
   --ambient-mlx: 0px;
   --ambient-mly: 0px;
+  --ambient-mlrot: 0deg;
+  --ambient-mlscale: 1;
   --ambient-rx: 0px;
   --ambient-ry: 0px;
+  --ambient-rrot: 0deg;
+  --ambient-rscale: 1;
   --ambient-mx: 0px;
   --ambient-my: 0px;
+  --ambient-mrot: 0deg;
+  --ambient-mscale: 1;
   --ambient-by: 0px;
+  contain: layout style paint;
+  background: linear-gradient(180deg, #fcfdff 0%, #f8faff 50%, #fbfdff 100%);
 }
 
+.dark .edutrack-ambient-bg {
+  background: linear-gradient(180deg, #060c1d 0%, #0a1229 48%, #0c1530 100%);
+}
+
+/* Wide pearl-white center clarity veil so the middle stays airy & legible */
+.ambient-mesh-backdrop {
+  background-image:
+    radial-gradient(ellipse 62% 58% at 50% 34%, rgba(252, 253, 255, 0.86) 0%, rgba(250, 252, 255, 0.45) 54%, transparent 82%),
+    radial-gradient(ellipse 42% 40% at 6% 20%, rgba(71, 114, 186, 0.05) 0%, transparent 74%),
+    radial-gradient(ellipse 44% 42% at 94% 22%, rgba(20, 43, 96, 0.06) 0%, transparent 76%);
+  opacity: 0.94;
+}
+
+.dark .ambient-mesh-backdrop {
+  background-image:
+    radial-gradient(ellipse 56% 52% at 50% 32%, rgba(6, 12, 29, 0.52) 0%, transparent 80%),
+    radial-gradient(ellipse 44% 42% at 10% 22%, rgba(56, 98, 178, 0.14) 0%, transparent 74%),
+    radial-gradient(ellipse 46% 42% at 90% 24%, rgba(20, 43, 96, 0.22) 0%, transparent 76%);
+  opacity: 0.92;
+}
+
+.ambient-dot-grid {
+  opacity: 0.09;
+  background-image: radial-gradient(rgba(20, 43, 96, 0.18) 1px, transparent 1px);
+  background-size: 36px 36px;
+  mask-image: radial-gradient(ellipse 72% 54% at 50% 24%, rgba(0, 0, 0, 0.72) 0%, transparent 76%);
+  -webkit-mask-image: radial-gradient(ellipse 72% 54% at 50% 24%, rgba(0, 0, 0, 0.72) 0%, transparent 76%);
+}
+
+.dark .ambient-dot-grid {
+  opacity: 0.11;
+  background-image: radial-gradient(rgba(147, 197, 253, 0.20) 1px, transparent 1px);
+}
+
+/* LEFT SIDE: Soft, muted light navy-blue circular orbital glow */
 .ambient-glow-left {
-  background-image: radial-gradient(
-    closest-side,
-    rgba(21, 93, 252, 0.96) 0%,
-    rgba(21, 93, 252, 0.82) 26%,
-    rgba(21, 93, 252, 0.52) 50%,
-    rgba(21, 93, 252, 0.22) 72%,
-    rgba(21, 93, 252, 0.06) 86%,
-    rgba(21, 93, 252, 0) 99%
-  );
-  opacity: calc(0.135 + var(--ambient-p, 0) * 0.025);
-  transform: translate3d(var(--ambient-lx, 0px), var(--ambient-ly, 0px), 0);
-  will-change: transform;
+  background-image:
+    radial-gradient(
+      circle at 38% 38%,
+      rgba(68, 108, 178, 0.56) 0%,
+      rgba(104, 142, 206, 0.36) 26%,
+      rgba(147, 182, 232, 0.18) 50%,
+      rgba(21, 93, 252, 0.05) 70%,
+      rgba(21, 93, 252, 0) 92%
+    ),
+    radial-gradient(
+      circle at 66% 64%,
+      rgba(96, 138, 204, 0.28) 0%,
+      rgba(186, 210, 244, 0.10) 42%,
+      rgba(21, 93, 252, 0) 76%
+    );
+  filter: blur(96px);
+  opacity: calc(0.24 + var(--ambient-p, 0) * 0.025);
+  transform: translate3d(var(--ambient-lx, 0px), var(--ambient-ly, 0px), 0)
+    rotate(var(--ambient-lrot, 0deg))
+    scale(var(--ambient-lscale, 1));
+  will-change: transform, opacity;
 }
 
+/* MID-LEFT SUPPORTING: Whisper-soft muted light navy aura for surrounding sections */
 .ambient-glow-mid-left {
-  background-image: radial-gradient(
-    closest-side,
-    rgba(21, 93, 252, 0.88) 0%,
-    rgba(21, 93, 252, 0.58) 32%,
-    rgba(20, 43, 96, 0.28) 58%,
-    rgba(21, 93, 252, 0.09) 78%,
-    rgba(21, 93, 252, 0) 98%
-  );
-  opacity: calc(0.10 + var(--ambient-p, 0) * 0.035);
-  transform: translate3d(var(--ambient-mlx, 0px), var(--ambient-mly, 0px), 0);
-  will-change: transform;
+  background-image:
+    radial-gradient(
+      circle at 42% 40%,
+      rgba(74, 114, 184, 0.44) 0%,
+      rgba(122, 158, 214, 0.24) 34%,
+      rgba(186, 212, 246, 0.09) 62%,
+      rgba(21, 93, 252, 0) 88%
+    ),
+    radial-gradient(
+      circle at 66% 66%,
+      rgba(100, 140, 206, 0.18) 0%,
+      rgba(219, 234, 254, 0.05) 44%,
+      rgba(21, 93, 252, 0) 76%
+    );
+  filter: blur(104px);
+  opacity: calc(0.16 + var(--ambient-p, 0) * 0.025);
+  transform: translate3d(var(--ambient-mlx, 0px), var(--ambient-mly, 0px), 0)
+    rotate(var(--ambient-mlrot, 0deg))
+    scale(var(--ambient-mlscale, 1));
+  will-change: transform, opacity;
 }
 
+/* RIGHT SIDE: Slightly deeper, darker navy-blue circular orbital glow */
 .ambient-glow-right {
-  background-image: radial-gradient(
-    closest-side,
-    rgba(20, 43, 96, 0.98) 0%,
-    rgba(20, 43, 96, 0.86) 28%,
-    rgba(20, 43, 96, 0.58) 52%,
-    rgba(20, 43, 96, 0.25) 74%,
-    rgba(20, 43, 96, 0.07) 88%,
-    rgba(20, 43, 96, 0) 99%
-  );
-  opacity: calc(0.15 + var(--ambient-p, 0) * 0.03);
-  transform: translate3d(var(--ambient-rx, 0px), var(--ambient-ry, 0px), 0);
-  will-change: transform;
+  background-image:
+    radial-gradient(
+      circle at 62% 38%,
+      rgba(14, 30, 68, 0.64) 0%,
+      rgba(20, 43, 96, 0.46) 28%,
+      rgba(36, 68, 136, 0.24) 52%,
+      rgba(118, 150, 206, 0.08) 72%,
+      rgba(20, 43, 96, 0) 94%
+    ),
+    radial-gradient(
+      circle at 34% 66%,
+      rgba(25, 52, 114, 0.34) 0%,
+      rgba(68, 104, 174, 0.12) 44%,
+      rgba(20, 43, 96, 0) 76%
+    );
+  filter: blur(98px);
+  opacity: calc(0.22 + var(--ambient-p, 0) * 0.025);
+  transform: translate3d(var(--ambient-rx, 0px), var(--ambient-ry, 0px), 0)
+    rotate(var(--ambient-rrot, 0deg))
+    scale(var(--ambient-rscale, 1));
+  will-change: transform, opacity;
 }
 
+/* MID-RIGHT SUPPORTING: Soft deep-navy ambient field for lower sections */
 .ambient-glow-mid-right {
-  background-image: radial-gradient(
-    closest-side,
-    rgba(20, 43, 96, 0.96) 0%,
-    rgba(20, 43, 96, 0.76) 32%,
-    rgba(21, 93, 252, 0.34) 58%,
-    rgba(20, 43, 96, 0.12) 78%,
-    rgba(20, 43, 96, 0) 98%
-  );
-  opacity: calc(0.125 + var(--ambient-p, 0) * 0.035);
-  transform: translate3d(var(--ambient-mx, 0px), var(--ambient-my, 0px), 0);
-  will-change: transform;
+  background-image:
+    radial-gradient(
+      circle at 58% 42%,
+      rgba(20, 43, 96, 0.50) 0%,
+      rgba(36, 68, 136, 0.28) 34%,
+      rgba(110, 146, 206, 0.10) 64%,
+      rgba(20, 43, 96, 0) 90%
+    ),
+    radial-gradient(
+      circle at 32% 64%,
+      rgba(29, 58, 122, 0.22) 0%,
+      rgba(147, 178, 224, 0.06) 46%,
+      rgba(20, 43, 96, 0) 76%
+    );
+  filter: blur(106px);
+  opacity: calc(0.15 + var(--ambient-p, 0) * 0.025);
+  transform: translate3d(var(--ambient-mx, 0px), var(--ambient-my, 0px), 0)
+    rotate(var(--ambient-mrot, 0deg))
+    scale(var(--ambient-mscale, 1));
+  will-change: transform, opacity;
 }
 
+/* Very gentle asymmetric horizon whisper at lower sections */
 .ambient-glow-lower {
-  background-image: radial-gradient(
-    ellipse 82% 88% at 50% 85%,
-    rgba(21, 93, 252, 0.085) 0%,
-    rgba(20, 43, 96, 0.07) 48%,
-    rgba(248, 250, 252, 0) 85%
-  );
-  opacity: calc(0.55 + var(--ambient-p, 0) * 0.45);
+  background-image:
+    radial-gradient(ellipse 46% 72% at 18% 92%, rgba(88, 128, 196, 0.08) 0%, transparent 76%),
+    radial-gradient(ellipse 52% 76% at 82% 88%, rgba(20, 43, 96, 0.09) 0%, transparent 78%);
+  opacity: calc(0.32 + var(--ambient-p, 0) * 0.24);
   transform: translate3d(0, var(--ambient-by, 0px), 0);
 }
 
-/* Slightly calmer edge density inside authenticated dashboards */
+/* Calmer atmospheric density inside authenticated dashboards */
 .edutrack-ambient-bg[data-ambient-variant="dashboard"] .ambient-glow-left {
-  opacity: calc(0.09 + var(--ambient-p, 0) * 0.015);
+  opacity: calc(0.14 + var(--ambient-p, 0) * 0.015);
 }
 
 .edutrack-ambient-bg[data-ambient-variant="dashboard"] .ambient-glow-mid-left {
-  opacity: calc(0.065 + var(--ambient-p, 0) * 0.015);
+  opacity: calc(0.09 + var(--ambient-p, 0) * 0.015);
 }
 
 .edutrack-ambient-bg[data-ambient-variant="dashboard"] .ambient-glow-right {
-  opacity: calc(0.105 + var(--ambient-p, 0) * 0.02);
+  opacity: calc(0.13 + var(--ambient-p, 0) * 0.015);
 }
 
 .edutrack-ambient-bg[data-ambient-variant="dashboard"] .ambient-glow-mid-right {
-  opacity: calc(0.075 + var(--ambient-p, 0) * 0.02);
+  opacity: calc(0.09 + var(--ambient-p, 0) * 0.015);
 }
 
-/* Dark mode: restrained deep-navy ambient shading instead of bright blue */
+.edutrack-ambient-bg[data-ambient-variant="dashboard"] .ambient-dot-grid {
+  opacity: 0.06;
+}
+
+/* Auth spotlight variant — refined understatement around sign-in & registration cards */
+.edutrack-ambient-bg[data-ambient-variant="auth"] .ambient-glow-left {
+  opacity: 0.22;
+}
+
+.edutrack-ambient-bg[data-ambient-variant="auth"] .ambient-glow-right {
+  opacity: 0.21;
+}
+
+/* Dark mode: Muted light navy-blue Left + Slightly deeper dark royal-navy Right (35-40% softer) */
 .dark .ambient-glow-left {
-  opacity: calc(0.135 + var(--ambient-p, 0) * 0.025);
+  background-image:
+    radial-gradient(
+      circle at 38% 38%,
+      rgba(96, 152, 232, 0.50) 0%,
+      rgba(59, 108, 198, 0.34) 34%,
+      rgba(30, 58, 138, 0.16) 62%,
+      rgba(6, 12, 29, 0) 92%
+    ),
+    radial-gradient(
+      circle at 66% 64%,
+      rgba(125, 174, 240, 0.24) 0%,
+      rgba(37, 99, 235, 0.10) 44%,
+      rgba(6, 12, 29, 0) 78%
+    );
+  opacity: calc(0.22 + var(--ambient-p, 0) * 0.03);
 }
 
 .dark .ambient-glow-mid-left {
-  opacity: calc(0.10 + var(--ambient-p, 0) * 0.025);
+  background-image:
+    radial-gradient(
+      circle at 42% 40%,
+      rgba(74, 126, 214, 0.42) 0%,
+      rgba(37, 82, 168, 0.24) 40%,
+      rgba(20, 43, 96, 0.12) 68%,
+      rgba(6, 12, 29, 0) 92%
+    );
+  opacity: calc(0.17 + var(--ambient-p, 0) * 0.03);
 }
 
 .dark .ambient-glow-right {
-  background-image: radial-gradient(
-    closest-side,
-    rgba(20, 43, 96, 1) 0%,
-    rgba(20, 43, 96, 0.72) 38%,
-    rgba(11, 19, 43, 0.24) 70%,
-    rgba(11, 19, 43, 0) 96%
-  );
-  opacity: calc(0.28 + var(--ambient-p, 0) * 0.06);
+  background-image:
+    radial-gradient(
+      circle at 62% 38%,
+      rgba(29, 68, 166, 0.62) 0%,
+      rgba(20, 43, 96, 0.48) 36%,
+      rgba(15, 32, 78, 0.24) 64%,
+      rgba(6, 12, 29, 0) 94%
+    ),
+    radial-gradient(
+      circle at 34% 64%,
+      rgba(37, 78, 176, 0.32) 0%,
+      rgba(20, 43, 96, 0.14) 46%,
+      rgba(6, 12, 29, 0) 78%
+    );
+  opacity: calc(0.28 + var(--ambient-p, 0) * 0.035);
 }
 
 .dark .ambient-glow-mid-right {
-  opacity: calc(0.19 + var(--ambient-p, 0) * 0.05);
+  background-image:
+    radial-gradient(
+      circle at 58% 42%,
+      rgba(26, 56, 134, 0.52) 0%,
+      rgba(20, 43, 96, 0.32) 40%,
+      rgba(14, 30, 72, 0.15) 68%,
+      rgba(6, 12, 29, 0) 92%
+    );
+  opacity: calc(0.20 + var(--ambient-p, 0) * 0.03);
 }
 
 .dark .ambient-glow-lower {
-  background-image: radial-gradient(
-    ellipse 80% 88% at 50% 85%,
-    rgba(20, 43, 96, 0.3) 0%,
-    rgba(15, 29, 64, 0.14) 50%,
-    rgba(11, 19, 43, 0) 84%
-  );
-  opacity: calc(0.55 + var(--ambient-p, 0) * 0.45);
+  background-image:
+    radial-gradient(ellipse 46% 72% at 18% 92%, rgba(74, 126, 214, 0.14) 0%, transparent 76%),
+    radial-gradient(ellipse 52% 76% at 82% 88%, rgba(20, 43, 96, 0.22) 0%, transparent 78%);
+  opacity: calc(0.36 + var(--ambient-p, 0) * 0.22);
+}
+
+.dark .edutrack-ambient-bg[data-ambient-variant="dashboard"] .ambient-glow-left {
+  opacity: calc(0.14 + var(--ambient-p, 0) * 0.02);
+}
+
+.dark .edutrack-ambient-bg[data-ambient-variant="dashboard"] .ambient-glow-right {
+  opacity: calc(0.18 + var(--ambient-p, 0) * 0.02);
+}
+
+/* Mobile viewport optimization — keep 60fps silky smooth & soft */
+@media (max-width: 767px) {
+  .ambient-glow-left,
+  .ambient-glow-mid-left,
+  .ambient-glow-right,
+  .ambient-glow-mid-right {
+    filter: blur(68px);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .edutrack-ambient-bg {
     --ambient-p: 0 !important;
+    --ambient-lrot: 0deg !important;
+    --ambient-lscale: 1 !important;
+    --ambient-mlrot: 0deg !important;
+    --ambient-mlscale: 1 !important;
+    --ambient-rrot: 0deg !important;
+    --ambient-rscale: 1 !important;
+    --ambient-mrot: 0deg !important;
+    --ambient-mscale: 1 !important;
   }
 
   .ambient-glow-left,
@@ -712,7 +1002,17 @@ html:not(.dark) [class*="text-[#0B132B]/50"] {
   .ambient-glow-mid-right,
   .ambient-glow-lower {
     transform: none !important;
+    will-change: auto !important;
+  }
+
+  .edutrack-shimmer::after {
+    animation: none !important;
+  }
+
+  .royal-card-hover:hover {
+    transform: none !important;
   }
 }
+
 
 

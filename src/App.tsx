@@ -5,8 +5,9 @@
 
 import React, { Suspense } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
-import { motion, AnimatePresence } from 'motion/react';
+import { motion, AnimatePresence, MotionConfig } from 'motion/react';
 import { LogOut } from 'lucide-react';
+import { ROYAL_EASE } from './lib/motion';
 import { useAppStore, consumePostLoginDestination } from './store';
 import { auth } from './lib/firebase';
 import { reportProductionError, isChunkOrModuleLoadError } from './lib/errorMonitoring';
@@ -310,8 +311,12 @@ function LayoutWrapper() {
 
   const isAuthPage = location.pathname.startsWith('/dashboard') || location.pathname === '/messages';
 
+  const routeGroupKey = location.pathname.startsWith('/dashboard')
+    ? '/dashboard'
+    : location.pathname;
+
   return (
-    <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#0B132B] text-[#0F172A] dark:text-[#F8FAFC] flex flex-col font-sans relative transition-colors duration-200">
+    <div className="min-h-screen bg-transparent text-[#0F172A] dark:text-[#F8FAFC] flex flex-col font-sans relative">
       <OfflineIndicator />
       <AppErrorBoundary level="widget" sectionName="Notifications">
         <DeadlineNotifier />
@@ -320,14 +325,17 @@ function LayoutWrapper() {
       </AppErrorBoundary>
       {!isAuthPage && <PromotionalBanner />}
       {!isAuthPage && <Navbar />}
-      <div className="absolute top-0 left-0 w-full h-full overflow-hidden -z-10 pointer-events-none">
-         <div className="absolute top-[-10%] right-[-5%] w-[50%] h-[50%] bg-blue-100/50 rounded-full blur-3xl"></div>
-         <div className="absolute bottom-[-10%] left-[-5%] w-[40%] h-[40%] bg-blue-50/50 rounded-full blur-3xl"></div>
-      </div>
-      <main className="flex-grow">
+      <main className="flex-grow relative z-10">
         <AppErrorBoundary level="route" sectionName="Page Content" resetKey={location.pathname}>
           <Suspense fallback={<LoadingScreen />}>
-            <Routes>
+            <motion.div
+              key={routeGroupKey}
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.24, ease: ROYAL_EASE }}
+              className="relative min-h-full"
+            >
+              <Routes>
               <Route path="/" element={<Home />} />
               <Route path="/about" element={<About />} />
               <Route path="/how-it-works" element={<HowItWorks />} />
@@ -352,60 +360,49 @@ function LayoutWrapper() {
                 </ProtectedRoute>
               } />
               <Route path="*" element={<NotFound />} />
-            </Routes>
+              </Routes>
+            </motion.div>
           </Suspense>
         </AppErrorBoundary>
       </main>
 
-      {/* Premium Fullscreen Logout Transition Overlay */}
+      {/* Refined Fullscreen Logout Transition Overlay */}
       <AnimatePresence>
         {isLoggingOut && (
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: 0.3 }}
-            className="fixed inset-0 z-[9999] bg-[#0B132B]/95 flex flex-col items-center justify-center p-6 backdrop-blur-md"
+            transition={{ duration: 0.22, ease: ROYAL_EASE }}
+            className="fixed inset-0 z-[9999] bg-[#070D1F]/92 flex flex-col items-center justify-center p-6 backdrop-blur-xl"
           >
-            <div className="absolute top-[-10%] right-[-5%] w-[50%] h-[50%] bg-[#0D5BFF]/15 rounded-full blur-3xl animate-pulse"></div>
-            <div className="absolute bottom-[-10%] left-[-5%] w-[40%] h-[40%] bg-emerald-500/10 rounded-full blur-3xl animate-pulse delay-700"></div>
+            <div className="absolute top-[-10%] right-[-5%] w-[50%] h-[50%] bg-[#0D5BFF]/20 rounded-full blur-3xl pointer-events-none" />
+            <div className="absolute bottom-[-10%] left-[-5%] w-[40%] h-[40%] bg-blue-700/15 rounded-full blur-3xl pointer-events-none" />
 
             <motion.div
-              initial={{ scale: 0.9, opacity: 0, y: 30 }}
+              initial={{ scale: 0.94, opacity: 0, y: 14 }}
               animate={{ scale: 1, opacity: 1, y: 0 }}
-              exit={{ scale: 0.95, opacity: 0, y: -20 }}
-              transition={{ delay: 0.1, type: "spring", stiffness: 100, damping: 15 }}
-              className="max-w-md w-full bg-slate-900/80 border border-slate-800/80 rounded-[3rem] p-12 text-center shadow-3xl flex flex-col items-center justify-center relative overflow-hidden"
+              exit={{ scale: 0.96, opacity: 0, y: -8 }}
+              transition={{ duration: 0.24, ease: ROYAL_EASE }}
+              className="max-w-sm w-full bg-[#111A2E]/90 border border-blue-400/20 rounded-3xl p-10 text-center shadow-[0_28px_70px_-20px_rgba(2,6,23,0.85)] flex flex-col items-center justify-center relative overflow-hidden"
             >
-              {/* Glowing ring animation with custom rotation */}
-              <div className="relative mb-8 w-24 h-24 flex items-center justify-center">
+              <div className="relative mb-6 w-16 h-16 flex items-center justify-center">
                 <motion.div
                   animate={{ rotate: 360 }}
-                  transition={{ repeat: Infinity, duration: 1.8, ease: "linear" }}
-                  className="absolute inset-0 rounded-full border-4 border-t-[#0D5BFF] border-b-emerald-500 border-x-transparent"
+                  transition={{ repeat: Infinity, duration: 1.2, ease: 'linear' }}
+                  className="absolute inset-0 rounded-full border-[3px] border-t-[#0D5BFF] border-r-blue-400/30 border-b-transparent border-l-transparent"
                 />
-                <div className="w-16 h-16 bg-slate-800/90 rounded-full flex items-center justify-center border border-slate-700/50 shadow-inner">
-                  <LogOut className="w-6 h-6 text-emerald-400 rotate-180 animate-pulse" />
+                <div className="w-12 h-12 bg-[#162240] rounded-2xl flex items-center justify-center border border-blue-400/20">
+                  <LogOut className="w-5 h-5 text-blue-300" />
                 </div>
               </div>
 
-              <h3 className="text-xl font-black text-white uppercase italic tracking-wider mb-2">
-                Session Closing
+              <h3 className="text-lg font-extrabold font-heading text-white tracking-tight mb-1.5">
+                Signing Out Safely
               </h3>
-              <p className="text-[10px] font-black text-slate-400 uppercase tracking-[0.2em] mb-4">
-                Securing Transit Logs
+              <p className="text-xs font-medium text-slate-300 leading-relaxed max-w-[260px]">
+                Closing your session and clearing private credentials. Returning to EduTrack home...
               </p>
-
-              <p className="text-xs font-bold text-slate-300 tracking-wide leading-relaxed max-w-[280px]">
-                Saving session metrics and clearing secure tracking credentials. Returning you home...
-              </p>
-
-              {/* Progress dynamic dots */}
-              <div className="flex items-center gap-2 mt-8">
-                <span className="w-1.5 h-1.5 bg-[#0D5BFF] rounded-full animate-bounce" style={{ animationDelay: '0ms' }} />
-                <span className="w-1.5 h-1.5 bg-emerald-500 rounded-full animate-bounce" style={{ animationDelay: '150ms' }} />
-                <span className="w-1.5 h-1.5 bg-blue-400 rounded-full animate-bounce" style={{ animationDelay: '300ms' }} />
-              </div>
             </motion.div>
           </motion.div>
         )}
@@ -416,11 +413,13 @@ function LayoutWrapper() {
 
 export default function App() {
   return (
-    <AppErrorBoundary level="app" sectionName="EduTrack Application">
-      <Router>
-        <LayoutWrapper />
-      </Router>
-    </AppErrorBoundary>
+    <MotionConfig reducedMotion="user">
+      <AppErrorBoundary level="app" sectionName="EduTrack Application">
+        <Router>
+          <LayoutWrapper />
+        </Router>
+      </AppErrorBoundary>
+    </MotionConfig>
   );
 }
 

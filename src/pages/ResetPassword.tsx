@@ -5,6 +5,7 @@ import { Key, Lock, Eye, EyeOff, CheckCircle2, AlertCircle, ArrowLeft, ShieldChe
 import { verifyPasswordResetCode, confirmPasswordReset } from 'firebase/auth';
 import { auth } from '../lib/firebase';
 import SEOHead from '../components/SEOHead';
+import AmbientBackground from '../components/AmbientBackground';
 import {
   createApiError,
   formatUserFriendlyError,
@@ -235,7 +236,8 @@ export default function ResetPassword() {
   };
 
   return (
-    <div className="min-h-[calc(100vh-80px)] flex flex-col justify-center items-center py-12 px-4 sm:px-6 lg:px-8 bg-slate-50/40 dark:bg-slate-950/20 relative">
+    <div className="min-h-[calc(100vh-80px)] flex flex-col justify-center items-center py-12 px-4 sm:px-6 lg:px-8 bg-transparent relative">
+      <AmbientBackground variant="auth" />
       <SEOHead
         title="Reset Account Password | EduTrack Bangladesh"
         description="Securely reset and update your EduTrack Bangladesh account password. Enter your new password to regain access to your tutor or student profile."
@@ -306,10 +308,10 @@ export default function ResetPassword() {
       </AnimatePresence>
 
       <motion.div
-        initial={{ opacity: 0, scale: 0.98, y: 15 }}
+        initial={{ opacity: 0, scale: 0.985, y: 12 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
-        transition={{ duration: 0.4, ease: 'easeOut' }}
-        className="w-full max-w-[460px] bg-white dark:bg-[#111A2E] rounded-3xl shadow-[0_20px_50px_-20px_rgba(0,0,0,0.15)] border border-slate-100 dark:border-slate-800/85 p-5 sm:p-8 relative overflow-hidden"
+        transition={{ duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
+        className="relative z-10 w-full max-w-[460px] royal-surface rounded-3xl shadow-[0_26px_70px_-24px_rgba(13,91,255,0.22)] dark:shadow-[0_32px_80px_-24px_rgba(2,6,23,0.88)] p-5 sm:p-8 overflow-hidden"
       >
         {/* Header Branding */}
         <div className="flex items-center justify-between mb-6 pb-4 sm:mb-8 sm:pb-6 border-b border-slate-100 dark:border-slate-800/60">

@@ -6,22 +6,20 @@ import { useAppStore } from '../store';
 import { Logo } from './Logo';
 import AmbientBackground from './AmbientBackground';
 import SEOHead from './SEOHead';
+import ThemeToggleButton from './ThemeToggleButton';
+import { motion, AnimatePresence } from 'motion/react';
+import { ROYAL_EASE, ROYAL_SPRING } from '../lib/motion';
 import { 
-  BarChart3, 
   Calendar, 
   CreditCard, 
-  Map, 
   User, 
   Shield, 
-  LogOut,
   LayoutDashboard,
   Search,
   MessageSquare,
   Menu,
   X,
   Users,
-  Sun,
-  Moon,
   Wallet
 } from 'lucide-react';
 import { useBackHandler, useVirtualKeyboardOpen } from '../utils/mobileWebView';
@@ -85,7 +83,7 @@ const DashboardLayout = memo(function DashboardLayout({ children }: { children: 
   const isActive = (path: string) => location.pathname === path;
 
   return (
-    <div className="relative flex min-h-screen bg-[#FCFDFF] dark:bg-[#0B132B] flex-col lg:flex-row transition-colors duration-300 select-none sm:select-auto">
+    <div className="relative flex min-h-screen bg-transparent flex-col lg:flex-row select-none sm:select-auto">
       <SEOHead
         title={`${currentUser.role === 'admin' ? 'Admin' : currentUser.role === 'tutor' ? 'Tutor' : currentUser.accountType === 'guardian' ? 'Guardian' : 'Student'} Dashboard | EduTrack Bangladesh`}
         description="Private dashboard workspace on EduTrack Bangladesh."
@@ -101,13 +99,13 @@ const DashboardLayout = memo(function DashboardLayout({ children }: { children: 
       {/* Native Mobile App Header Bar */}
       <div
         data-dashboard-mobile-header="true"
-        className="lg:hidden bg-white/95 dark:bg-[#111A2E]/95 backdrop-blur-md border-b border-slate-100 dark:border-slate-800/80 px-4 py-2.5 sticky top-0 z-40 flex items-center justify-between shadow-xs transition-colors pt-safe"
+        className="lg:hidden bg-white/85 dark:bg-[#0B132B]/88 backdrop-blur-xl border-b border-blue-100/80 dark:border-blue-900/35 px-4 py-2.5 sticky top-0 z-40 flex items-center justify-between shadow-[0_6px_24px_-16px_rgba(13,91,255,0.22)] pt-safe"
       >
         <div 
           onClick={() => navigate('/')}
           className="flex items-center space-x-2.5 cursor-pointer group active:scale-95 transition-transform duration-150"
         >
-          <Logo className="w-8 h-8 shadow-sm shadow-blue-500/15 dark:shadow-none" />
+          <Logo className="w-8 h-8" />
           <div className="flex flex-col">
             <span className="text-base font-black font-heading text-[#0B132B] dark:text-white leading-tight">
               EduTrack
@@ -119,27 +117,20 @@ const DashboardLayout = memo(function DashboardLayout({ children }: { children: 
         </div>
 
         {/* Right Header Mobile Quick Controls */}
-        <div className="flex items-center space-x-1">
-          {/* Theme Toggle */}
-          <button
-            type="button"
-            onClick={toggleTheme}
-            className="min-w-[44px] min-h-[44px] p-2.5 rounded-xl text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-95 transition-transform duration-150 flex items-center justify-center cursor-pointer"
-            aria-label="Toggle Theme"
-            title="Toggle Theme"
-          >
-            {theme === 'dark' ? (
-              <Sun className="w-5 h-5 text-amber-400" />
-            ) : (
-              <Moon className="w-5 h-5 text-slate-700" />
-            )}
-          </button>
+        <div className="flex items-center space-x-1.5">
+          {/* Animated Theme Toggle */}
+          <ThemeToggleButton
+            theme={theme}
+            onToggle={toggleTheme}
+            size="sm"
+            className="min-w-[44px] min-h-[44px]"
+          />
 
           {/* Quick Chat Shortcut with Badge */}
           <button
             type="button"
             onClick={() => navigate('/messages')}
-            className="relative min-w-[44px] min-h-[44px] p-2.5 rounded-xl text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 active:scale-95 transition-transform duration-150 flex items-center justify-center cursor-pointer"
+            className="relative min-w-[44px] min-h-[44px] p-2.5 rounded-xl text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-[#162240] active:scale-95 transition-all duration-150 flex items-center justify-center cursor-pointer"
             aria-label="Messages"
           >
             <MessageSquare className="w-5 h-5" />
@@ -152,7 +143,7 @@ const DashboardLayout = memo(function DashboardLayout({ children }: { children: 
           <button 
             type="button"
             onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)} 
-            className="min-w-[44px] min-h-[44px] p-2.5 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl active:scale-95 transition-transform duration-150 flex items-center justify-center cursor-pointer"
+            className="min-w-[44px] min-h-[44px] p-2.5 text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-[#162240] rounded-xl active:scale-95 transition-all duration-150 flex items-center justify-center cursor-pointer"
             aria-label="Open App Menu"
           >
             {isMobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
@@ -161,56 +152,74 @@ const DashboardLayout = memo(function DashboardLayout({ children }: { children: 
       </div>
 
       {/* Mobile Bottom Sheet / Drawer */}
-      {isMobileMenuOpen && (
-        <div 
-          className="lg:hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-sm transition-opacity duration-200 flex flex-col justify-end" 
-          onClick={() => setIsMobileMenuOpen(false)}
-        >
-          <div 
-            data-dashboard-mobile-drawer="true"
-            className="w-full max-h-[85dvh] pb-safe bg-white dark:bg-[#111A2E] rounded-t-3xl shadow-2xl transition-transform duration-200 overflow-hidden flex flex-col border-t border-slate-100 dark:border-slate-800" 
-            onClick={e => e.stopPropagation()}
+      <AnimatePresence>
+        {isMobileMenuOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.18, ease: ROYAL_EASE }}
+            className="lg:hidden fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-md flex flex-col justify-end" 
+            onClick={() => setIsMobileMenuOpen(false)}
           >
-             {/* Mobile Sheet Drag Handle */}
-             <div className="pt-3 pb-1 flex justify-center items-center">
-               <div className="w-12 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full" />
-             </div>
-
-             <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
-               <div className="flex items-center space-x-3">
-                 <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-blue-600 to-indigo-600 text-white font-black flex items-center justify-center text-sm shadow-sm">
-                   {currentUser.name ? currentUser.name.charAt(0).toUpperCase() : 'U'}
-                 </div>
-                 <div>
-                   <h4 className="text-sm font-black text-slate-800 dark:text-white leading-tight">{currentUser.name}</h4>
-                   <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">{currentUser.email}</p>
-                 </div>
+            <motion.div 
+              data-dashboard-mobile-drawer="true"
+              initial={{ y: '100%' }}
+              animate={{ y: 0 }}
+              exit={{ y: '100%' }}
+              transition={{ duration: 0.26, ease: ROYAL_EASE }}
+              className="w-full max-h-[85dvh] pb-safe bg-white/95 dark:bg-[#111A2E]/95 backdrop-blur-xl rounded-t-3xl shadow-2xl overflow-hidden flex flex-col border-t border-blue-100/80 dark:border-blue-900/40" 
+              onClick={e => e.stopPropagation()}
+            >
+               {/* Mobile Sheet Drag Handle */}
+               <div className="pt-3 pb-1 flex justify-center items-center">
+                 <div className="w-12 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full" />
                </div>
-               <button 
-                 onClick={() => setIsMobileMenuOpen(false)}
-                 className="min-w-[44px] min-h-[44px] flex items-center justify-center text-slate-500 hover:text-slate-700 dark:hover:text-white rounded-full transition-colors cursor-pointer"
-               >
-                 <X className="w-5 h-5" />
-               </button>
-             </div>
 
-             <div className="flex-1 overflow-y-auto no-scrollbar p-4">
-               <Sidebar onClose={() => setIsMobileMenuOpen(false)} />
-             </div>
-          </div>
-        </div>
-      )}
+               <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+                 <div className="flex items-center space-x-3">
+                   <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-[#0D5BFF] to-indigo-600 text-white font-black flex items-center justify-center text-sm shadow-sm">
+                     {currentUser.name ? currentUser.name.charAt(0).toUpperCase() : 'U'}
+                   </div>
+                   <div>
+                     <h4 className="text-sm font-black text-slate-800 dark:text-white leading-tight">{currentUser.name}</h4>
+                     <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">{currentUser.email}</p>
+                   </div>
+                 </div>
+                 <button 
+                   onClick={() => setIsMobileMenuOpen(false)}
+                   className="min-w-[44px] min-h-[44px] flex items-center justify-center text-slate-500 hover:text-slate-700 dark:hover:text-white rounded-full transition-colors cursor-pointer"
+                 >
+                   <X className="w-5 h-5" />
+                 </button>
+               </div>
 
-      {/* Main App Content View Container */}
+               <div className="flex-1 overflow-y-auto no-scrollbar p-4">
+                 <Sidebar onClose={() => setIsMobileMenuOpen(false)} />
+               </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* Main App Content View Container — intentionally omits z-index so fixed modals never trap behind sidebar */}
       <main className={`relative flex-grow p-3.5 sm:p-5 lg:p-7 overflow-x-clip ${isKeyboardOpen ? 'pb-4' : 'pb-24'} lg:pb-8 max-w-[1400px] mx-auto w-full min-w-0`}>
-        {children}
+        <motion.div
+          key={location.pathname}
+          initial={{ opacity: 0, y: 6 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.22, ease: ROYAL_EASE }}
+          className="w-full"
+        >
+          {children}
+        </motion.div>
       </main>
 
       {/* Native Mobile App Bottom Dock Tab Bar (hidden while typing to avoid covering forms) */}
       {!isKeyboardOpen && (
       <div
         data-dashboard-bottom-dock="true"
-        className="lg:hidden fixed bottom-0 left-0 right-0 bg-white/95 dark:bg-[#111A2E]/95 backdrop-blur-xl border-t border-slate-200/60 dark:border-slate-800/80 p-1.5 pb-safe pt-2 px-3 z-40 flex justify-around items-center shadow-[0_-8px_24px_rgba(0,0,0,0.08)] transition-colors duration-200"
+        className="lg:hidden fixed bottom-0 left-0 right-0 bg-white/88 dark:bg-[#0B132B]/90 backdrop-blur-xl border-t border-blue-100/80 dark:border-blue-900/40 p-1.5 pb-safe pt-2 px-3 z-40 flex justify-around items-center shadow-[0_-10px_28px_-10px_rgba(11,19,43,0.14)]"
       >
         {navItems.map((item) => {
           const active = isActive(item.path);
@@ -224,12 +233,19 @@ const DashboardLayout = memo(function DashboardLayout({ children }: { children: 
               className="flex-1 max-w-[85px] relative py-1 flex flex-col items-center justify-center gap-1 cursor-pointer bg-transparent border-none outline-none active:scale-95 transition-transform duration-150"
             >
               <div 
-                className={`relative px-4 py-1.5 rounded-full flex items-center justify-center transition-colors transition-transform duration-150 ${
+                className={`relative px-4 py-1.5 rounded-full flex items-center justify-center transition-colors duration-150 ${
                   active 
-                    ? 'bg-[#0D5BFF] text-white shadow-sm shadow-blue-500/25' 
+                    ? 'text-white' 
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
                 }`}
               >
+                {active && (
+                  <motion.span
+                    layoutId="mobile-dock-active-pill"
+                    transition={ROYAL_SPRING}
+                    className="absolute inset-0 rounded-full bg-gradient-to-r from-[#0D5BFF] to-[#2563EB] shadow-[0_6px_16px_-6px_rgba(13,91,255,0.58)] -z-10"
+                  />
+                )}
                 <item.icon className={`w-5 h-5 ${active ? 'stroke-[2.5px]' : 'stroke-2'}`} />
                 
                 {/* Notification Badge */}

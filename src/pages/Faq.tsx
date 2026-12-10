@@ -60,7 +60,7 @@ export default function Faq() {
   const [openIndex, setOpenIndex] = useState<number | null>(0);
 
   return (
-    <div className="relative min-h-screen bg-[#FCFDFF] dark:bg-[#0B132B] text-[#0B132B] dark:text-slate-100 py-10 sm:py-16 px-4 sm:px-6 lg:px-8 transition-colors">
+    <div className="relative min-h-screen bg-transparent text-[#0B132B] dark:text-slate-100 py-10 sm:py-16 px-4 sm:px-6 lg:px-8">
       <AmbientBackground />
       <SEOHead
         title="Frequently Asked Questions (FAQ) | EduTrack Bangladesh"

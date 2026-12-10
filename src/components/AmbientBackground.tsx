@@ -1,21 +1,35 @@
 import React, { memo, useEffect, useRef } from 'react';
 
 interface AmbientBackgroundProps {
-  variant?: 'default' | 'dashboard';
+  /**
+   * 'default'   — Full-depth asymmetric left-navy / right-mist-blue orbital lighting for landing & public pages.
+   * 'dashboard' — Calmer atmospheric glow for dense Student, Tutor, and Admin workspaces.
+   * 'auth'      — Elevated spotlight framing for Login, Signup, and Reset Password pages.
+   */
+  variant?: 'default' | 'dashboard' | 'auth';
 }
 
 /**
- * Lightweight, scroll-reactive orbital atmospheric canvas for Homepage, Dashboard, and TeacherProfile.
- * Updates CSS custom properties directly inside requestAnimationFrame on passive scroll events
- * (zero React rerenders, zero idle animation, automatically static under prefers-reduced-motion).
+ * AmbientBackground
+ *
+ * High-performance, scroll-linked orbital ambient lighting system.
+ * - Left side: deeper dark navy & royal blue circular light fields.
+ * - Right side: softer sky, mist, and ice blue circular light fields.
+ * - Uses passive scroll listeners + requestAnimationFrame updating CSS custom properties
+ *   directly on the DOM container (zero React re-renders during scroll).
+ * - Drives subtle circular orbital paths (`cos`/`sin`), slow rotation (`rotate`), and
+ *   gentle scale breathing exclusively via GPU-composited transforms.
+ * - Automatically pauses when the browser tab is hidden (`visibilitychange`), scales
+ *   motion on low-power devices (`hardwareConcurrency <= 4`), and disables motion under
+ *   `prefers-reduced-motion: reduce`.
  */
 const AmbientBackground = memo(function AmbientBackground({
   variant = 'default',
 }: AmbientBackgroundProps) {
-  const containerRef = useRef<HTMLDivElement>(null);
+  const rootRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    const el = containerRef.current;
+    const el = rootRef.current;
     if (!el || typeof window === 'undefined') return;
 
     const motionQuery =
@@ -23,104 +37,150 @@ const AmbientBackground = memo(function AmbientBackground({
         ? window.matchMedia('(prefers-reduced-motion: reduce)')
         : null;
 
-    const resetStaticVars = () => {
+    const isLowPowerDevice =
+      typeof navigator !== 'undefined' &&
+      typeof navigator.hardwareConcurrency === 'number' &&
+      navigator.hardwareConcurrency <= 4;
+
+    let rafId: number | null = null;
+    let isTabHidden = typeof document !== 'undefined' ? document.hidden : false;
+
+    const applyStaticNeutral = () => {
       el.style.setProperty('--ambient-p', '0');
       el.style.setProperty('--ambient-lx', '0px');
       el.style.setProperty('--ambient-ly', '0px');
+      el.style.setProperty('--ambient-lrot', '0deg');
+      el.style.setProperty('--ambient-lscale', '1');
       el.style.setProperty('--ambient-mlx', '0px');
       el.style.setProperty('--ambient-mly', '0px');
+      el.style.setProperty('--ambient-mlrot', '0deg');
+      el.style.setProperty('--ambient-mlscale', '1');
       el.style.setProperty('--ambient-rx', '0px');
       el.style.setProperty('--ambient-ry', '0px');
+      el.style.setProperty('--ambient-rrot', '0deg');
+      el.style.setProperty('--ambient-rscale', '1');
       el.style.setProperty('--ambient-mx', '0px');
       el.style.setProperty('--ambient-my', '0px');
+      el.style.setProperty('--ambient-mrot', '0deg');
+      el.style.setProperty('--ambient-mscale', '1');
       el.style.setProperty('--ambient-by', '0px');
     };
 
-    if (motionQuery?.matches) {
-      resetStaticVars();
-      return;
-    }
-
-    let rafId: number | null = null;
-    let lastScrollKey = '';
-
-    const updateAmbientOrbit = () => {
+    const updateScrollVars = () => {
       rafId = null;
-      const doc = document.documentElement;
-      const scrollTop = Math.max(
-        window.scrollY || 0,
-        window.pageYOffset || 0,
-        doc.scrollTop || 0,
-        document.body?.scrollTop || 0
+      if (isTabHidden) return;
+
+      if (motionQuery?.matches) {
+        applyStaticNeutral();
+        return;
+      }
+
+      const rawScrollY = Math.max(0, window.scrollY || window.pageYOffset || 0);
+      const maxScroll = Math.max(
+        1,
+        (document.documentElement?.scrollHeight || 0) - window.innerHeight
       );
-      const docHeight = Math.max(
-        doc.scrollHeight || 0,
-        document.body?.scrollHeight || 0
-      );
-      const scrollable = Math.max(1, docHeight - window.innerHeight);
-      const progress = Math.min(1, Math.max(0, scrollTop / scrollable));
+      const p = Math.min(1, rawScrollY / maxScroll);
+      const isMobile = window.innerWidth < 768;
+      const damping = isMobile ? 0.48 : isLowPowerDevice ? 0.68 : 1;
 
-      const scrollKey = `${scrollTop.toFixed(1)}:${scrollable}`;
-      if (scrollKey === lastScrollKey) return;
-      lastScrollKey = scrollKey;
+      // Subtle orbital arc angles driven smoothly by scroll progress
+      const angleL = p * Math.PI * 1.4;
+      const angleR = p * Math.PI * 1.55 + 0.45;
+      const angleML = p * Math.PI * 1.2 + 0.8;
+      const angleMR = p * Math.PI * 1.3 + 1.25;
 
-      // Smooth multi-turn orbital drift across full page scroll (idle = static)
-      const angle = progress * Math.PI * 2.5;
-      const lx = Math.sin(angle) * 68;
-      const ly = (1 - Math.cos(angle)) * 84;
+      // Left dark-navy orb: clockwise orbital arc + slow rotation + soft scale breath
+      const lx = Math.sin(angleL) * 44 * damping;
+      const ly = ((1 - Math.cos(angleL)) * 22 - p * 54) * damping;
+      const lrot = p * 44 * damping;
+      const lscale = 1 + Math.sin(p * Math.PI) * 0.065 * damping;
 
-      const mlx = Math.cos(angle * 0.85 + 0.9) * 56;
-      const mly = Math.sin(angle * 0.85 + 0.9) * 72;
+      // Mid-left supporting royal-navy orb: counter-orbital drift + gentle rotation
+      const mlx = Math.cos(angleML) * 34 * damping;
+      const mly = (Math.sin(angleML) * 26 - p * 82) * damping;
+      const mlrot = p * -36 * damping;
+      const mlscale = 1 + Math.sin(p * Math.PI * 1.1) * 0.055 * damping;
 
-      const rx = -Math.sin(angle + 0.7) * 72;
-      const ry = (1 - Math.cos(angle + 0.7)) * 88;
+      // Right soft light/mist-blue orb: counter-clockwise orbital arc + slow rotation
+      const rx = Math.sin(angleR) * -46 * damping;
+      const ry = ((1 - Math.cos(angleR)) * 24 - p * 60) * damping;
+      const rrot = p * -48 * damping;
+      const rscale = 1 + Math.sin(p * Math.PI * 0.95) * 0.075 * damping;
 
-      const mx = Math.cos(angle * 0.9 + 1.3) * 62;
-      const my = Math.sin(angle * 0.9 + 1.3) * 76;
+      // Mid-right supporting mist/ice-blue orb: harmonic circular drift + slow rotation
+      const mx = Math.cos(angleMR) * -36 * damping;
+      const my = (Math.sin(angleMR) * 24 - p * 88) * damping;
+      const mrot = p * 40 * damping;
+      const mscale = 1 + Math.sin(p * Math.PI * 1.05) * 0.06 * damping;
 
-      const by = -progress * 44;
+      const by = p * -36 * damping;
 
-      el.style.setProperty('--ambient-p', progress.toFixed(4));
-      el.style.setProperty('--ambient-lx', `${lx.toFixed(2)}px`);
-      el.style.setProperty('--ambient-ly', `${ly.toFixed(2)}px`);
-      el.style.setProperty('--ambient-mlx', `${mlx.toFixed(2)}px`);
-      el.style.setProperty('--ambient-mly', `${mly.toFixed(2)}px`);
-      el.style.setProperty('--ambient-rx', `${rx.toFixed(2)}px`);
-      el.style.setProperty('--ambient-ry', `${ry.toFixed(2)}px`);
-      el.style.setProperty('--ambient-mx', `${mx.toFixed(2)}px`);
-      el.style.setProperty('--ambient-my', `${my.toFixed(2)}px`);
-      el.style.setProperty('--ambient-by', `${by.toFixed(2)}px`);
+      el.style.setProperty('--ambient-p', p.toFixed(4));
+      el.style.setProperty('--ambient-lx', `${lx.toFixed(1)}px`);
+      el.style.setProperty('--ambient-ly', `${ly.toFixed(1)}px`);
+      el.style.setProperty('--ambient-lrot', `${lrot.toFixed(2)}deg`);
+      el.style.setProperty('--ambient-lscale', lscale.toFixed(4));
+
+      el.style.setProperty('--ambient-mlx', `${mlx.toFixed(1)}px`);
+      el.style.setProperty('--ambient-mly', `${mly.toFixed(1)}px`);
+      el.style.setProperty('--ambient-mlrot', `${mlrot.toFixed(2)}deg`);
+      el.style.setProperty('--ambient-mlscale', mlscale.toFixed(4));
+
+      el.style.setProperty('--ambient-rx', `${rx.toFixed(1)}px`);
+      el.style.setProperty('--ambient-ry', `${ry.toFixed(1)}px`);
+      el.style.setProperty('--ambient-rrot', `${rrot.toFixed(2)}deg`);
+      el.style.setProperty('--ambient-rscale', rscale.toFixed(4));
+
+      el.style.setProperty('--ambient-mx', `${mx.toFixed(1)}px`);
+      el.style.setProperty('--ambient-my', `${my.toFixed(1)}px`);
+      el.style.setProperty('--ambient-mrot', `${mrot.toFixed(2)}deg`);
+      el.style.setProperty('--ambient-mscale', mscale.toFixed(4));
+
+      el.style.setProperty('--ambient-by', `${by.toFixed(1)}px`);
     };
 
     const scheduleUpdate = () => {
-      if (rafId !== null) return;
-      rafId = window.requestAnimationFrame(updateAmbientOrbit);
+      if (isTabHidden || rafId !== null) return;
+      rafId = window.requestAnimationFrame(updateScrollVars);
     };
 
-    const handleMotionChange = (e: MediaQueryListEvent) => {
-      if (e.matches) {
-        if (rafId !== null) {
-          window.cancelAnimationFrame(rafId);
-          rafId = null;
-        }
-        resetStaticVars();
-      } else {
-        lastScrollKey = '';
+    const handleVisibilityChange = () => {
+      isTabHidden = document.hidden;
+      if (isTabHidden && rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+        rafId = null;
+      } else if (!isTabHidden) {
         scheduleUpdate();
       }
     };
 
-    updateAmbientOrbit();
+    updateScrollVars();
+
     window.addEventListener('scroll', scheduleUpdate, { passive: true });
-    document.addEventListener('scroll', scheduleUpdate, { passive: true });
     window.addEventListener('resize', scheduleUpdate, { passive: true });
-    motionQuery?.addEventListener?.('change', handleMotionChange);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    const handleMotionChange = () => updateScrollVars();
+    if (motionQuery) {
+      if (typeof motionQuery.addEventListener === 'function') {
+        motionQuery.addEventListener('change', handleMotionChange);
+      } else if (typeof motionQuery.addListener === 'function') {
+        motionQuery.addListener(handleMotionChange);
+      }
+    }
 
     return () => {
       window.removeEventListener('scroll', scheduleUpdate);
-      document.removeEventListener('scroll', scheduleUpdate);
       window.removeEventListener('resize', scheduleUpdate);
-      motionQuery?.removeEventListener?.('change', handleMotionChange);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      if (motionQuery) {
+        if (typeof motionQuery.removeEventListener === 'function') {
+          motionQuery.removeEventListener('change', handleMotionChange);
+        } else if (typeof motionQuery.removeListener === 'function') {
+          motionQuery.removeListener(handleMotionChange);
+        }
+      }
       if (rafId !== null) {
         window.cancelAnimationFrame(rafId);
       }
@@ -129,25 +189,29 @@ const AmbientBackground = memo(function AmbientBackground({
 
   return (
     <div
-      ref={containerRef}
+      ref={rootRef}
       aria-hidden="true"
       data-ambient-variant={variant}
       className="edutrack-ambient-bg fixed inset-0 z-0 pointer-events-none overflow-hidden select-none"
     >
-      {/* Left edge: soft EduTrack blue (#155DFC) diffused atmospheric shading */}
-      <div className="ambient-glow-left absolute -left-[18vw] sm:-left-[10vw] -top-[6vh] w-[88vw] sm:w-[64vw] max-w-[960px] h-[64vh] sm:h-[82vh] max-h-[880px]" />
+      {/* Center pearl clarity veil & subtle architectural depth */}
+      <div className="ambient-mesh-backdrop absolute inset-0" />
+      <div className="ambient-dot-grid absolute inset-0" />
 
-      {/* Mid-left layered depth: subtle secondary blue + navy orbital wash */}
-      <div className="ambient-glow-mid-left absolute -left-[16vw] sm:-left-[9vw] top-[36vh] w-[80vw] sm:w-[56vw] max-w-[840px] h-[58vh] sm:h-[74vh] max-h-[800px]" />
+      {/* LEFT SIDE: Deeper Dark Navy / Royal Blue circular orbital glow */}
+      <div className="ambient-glow-left absolute -top-[14%] -left-[16%] w-[68vw] max-w-[820px] h-[68vw] max-h-[820px] rounded-full" />
 
-      {/* Right / upper-right edge: deep navy (#142B60) diffused atmospheric shading */}
-      <div className="ambient-glow-right absolute -right-[16vw] sm:-right-[8vw] -top-[8vh] w-[90vw] sm:w-[66vw] max-w-[1000px] h-[66vh] sm:h-[84vh] max-h-[900px]" />
+      {/* MID-LEFT SUPPORTING: Secondary Royal Navy & Sapphire orbital aura */}
+      <div className="ambient-glow-mid-left absolute top-[40%] -left-[18%] w-[60vw] max-w-[740px] h-[60vw] max-h-[740px] rounded-full" />
 
-      {/* Mid-right / lower-right edge: secondary diffused deep navy radial layer */}
-      <div className="ambient-glow-mid-right absolute -right-[14vw] sm:-right-[6vw] top-[34vh] w-[84vw] sm:w-[60vw] max-w-[900px] h-[62vh] sm:h-[76vh] max-h-[820px]" />
+      {/* RIGHT SIDE: Softer Light Blue / Sky / Mist Blue circular orbital glow */}
+      <div className="ambient-glow-right absolute -top-[12%] -right-[15%] w-[70vw] max-w-[860px] h-[70vw] max-h-[860px] rounded-full" />
 
-      {/* Lower canvas: gentle blue-navy to white scroll transition */}
-      <div className="ambient-glow-lower absolute inset-x-0 -bottom-[12vh] h-[64vh] max-h-[680px]" />
+      {/* MID-RIGHT SUPPORTING: Delicate Mist Blue & Ice Blue orbital aura */}
+      <div className="ambient-glow-mid-right absolute top-[46%] -right-[16%] w-[62vw] max-w-[760px] h-[62vw] max-h-[760px] rounded-full" />
+
+      {/* Lower scroll-reactive asymmetric horizon whisper */}
+      <div className="ambient-glow-lower absolute inset-x-0 bottom-[-10%] h-[50vh]" />
     </div>
   );
 });

@@ -494,8 +494,9 @@ export default function TeacherProfile() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#0B132B] flex items-center justify-center p-6">
-        <div className="w-full max-w-md bg-white dark:bg-[#111A2E] rounded-3xl p-8 border border-slate-200/80 dark:border-slate-800 shadow-sm text-center space-y-4">
+      <div className="relative min-h-screen bg-transparent flex items-center justify-center p-6">
+        <AmbientBackground />
+        <div className="relative z-10 w-full max-w-md royal-surface rounded-3xl p-8 text-center space-y-4">
           <div className="w-12 h-12 rounded-2xl border-4 border-slate-200 dark:border-slate-700 border-t-[#0D5BFF] animate-spin mx-auto" />
           <h2 className="text-base font-bold text-[#0B132B] dark:text-white">
             Loading Tutor Profile
@@ -510,13 +511,14 @@ export default function TeacherProfile() {
 
   if (!tutor) {
     return (
-      <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#0B132B] flex flex-col items-center justify-center p-6 text-center">
+      <div className="relative min-h-screen bg-transparent flex flex-col items-center justify-center p-6 text-center">
+        <AmbientBackground />
         <SEOHead
           title="Tutor Profile Unavailable | EduTrack Bangladesh"
           description="This tutor profile is currently unavailable or awaiting admin verification on EduTrack Bangladesh."
           noindex
         />
-        <div className="w-full max-w-md bg-white dark:bg-[#111A2E] rounded-3xl p-8 sm:p-10 border border-slate-200/80 dark:border-slate-800 shadow-sm">
+        <div className="relative z-10 w-full max-w-md royal-surface rounded-3xl p-8 sm:p-10">
           <div className="w-14 h-14 bg-slate-100 dark:bg-slate-800 rounded-2xl flex items-center justify-center text-slate-500 mx-auto mb-5">
             <GraduationCap className="w-7 h-7" />
           </div>
@@ -626,7 +628,7 @@ export default function TeacherProfile() {
     : undefined;
 
   return (
-    <div className="relative min-h-screen bg-[#FCFDFF] dark:bg-[#0B132B] pt-4 pb-28 md:pb-16 px-4 sm:px-6 lg:px-8 transition-colors">
+    <div className="relative min-h-screen bg-transparent pt-4 pb-28 md:pb-16 px-4 sm:px-6 lg:px-8">
       <AmbientBackground />
       <SEOHead
         title={`${tutor.name} | Verified Tutor in ${tutor.district || 'Bangladesh'} — EduTrack Bangladesh`}

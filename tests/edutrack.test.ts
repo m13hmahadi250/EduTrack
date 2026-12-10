@@ -5858,6 +5858,75 @@ async function runTests() {
           assert.equal(fbLeakCheck.toLowerCase().includes("firebase"), false);
           assert.equal(fbLeakCheck.includes("auth/internal-error"), false);
         });
+
+        // ============================================================
+        console.log("\n--- SECTION 38: Royal Premium UI/UX, Dynamic Ambient Background, Motion & Theme Switching ---");
+
+        await test("Royal Premium motion system, anti-flash theme bootstrap, upgraded ambient lighting, and Login success transition are properly wired", () => {
+          const motionSrc = fs.readFileSync(path.resolve("src/lib/motion.ts"), "utf-8");
+          const appSrc = fs.readFileSync(path.resolve("src/App.tsx"), "utf-8");
+          const indexHtml = fs.readFileSync(path.resolve("index.html"), "utf-8");
+          const storeSrc = fs.readFileSync(path.resolve("src/store.ts"), "utf-8");
+          const indexCss = fs.readFileSync(path.resolve("src/index.css"), "utf-8");
+          const ambientSrc = fs.readFileSync(path.resolve("src/components/AmbientBackground.tsx"), "utf-8");
+          const toggleSrc = fs.readFileSync(path.resolve("src/components/ThemeToggleButton.tsx"), "utf-8");
+          const navbarSrc = fs.readFileSync(path.resolve("src/components/Navbar.tsx"), "utf-8");
+          const dashLayoutSrc = fs.readFileSync(path.resolve("src/components/DashboardLayout.tsx"), "utf-8");
+          const loginSrc = fs.readFileSync(path.resolve("src/pages/Login.tsx"), "utf-8");
+          const signupSrc = fs.readFileSync(path.resolve("src/pages/Signup.tsx"), "utf-8");
+
+          // Shared motion primitives & global reduced-motion respect
+          assert.equal(motionSrc.includes("ROYAL_EASE"), true);
+          assert.equal(motionSrc.includes("ROYAL_SPRING"), true);
+          assert.equal(motionSrc.includes("modalDialogVariants"), true);
+          assert.equal(motionSrc.includes("dropdownVariants"), true);
+          assert.equal(appSrc.includes('<MotionConfig reducedMotion="user">'), true);
+
+          // Synchronous anti-flash theme bootstrap + scoped smooth transition
+          assert.equal(indexHtml.includes("localStorage.getItem('theme')"), true);
+          assert.equal(storeSrc.includes("theme-transitioning"), true);
+          assert.equal(indexCss.includes("html.theme-transitioning"), true);
+          assert.equal(indexCss.includes(".royal-surface"), true);
+          assert.equal(indexCss.includes(".edutrack-shimmer"), true);
+          assert.equal(indexCss.includes(".ambient-mesh-backdrop"), true);
+          assert.equal(indexCss.includes(".ambient-glow-lower"), true);
+
+          // Upgraded ambient background: visibility pause, low-power guard, variants, zero useState
+          assert.equal(ambientSrc.includes("visibilitychange"), true);
+          assert.equal(ambientSrc.includes("hardwareConcurrency"), true);
+          assert.equal(ambientSrc.includes("variant = 'default'"), true);
+          assert.equal(ambientSrc.includes("useState"), false);
+
+          // Animated theme toggle integrated in Navbar & DashboardLayout
+          assert.equal(toggleSrc.includes("AnimatePresence"), true);
+          assert.equal(navbarSrc.includes("<ThemeToggleButton"), true);
+          assert.equal(dashLayoutSrc.includes("<ThemeToggleButton"), true);
+
+          // Login uses inline spinner + real post-auth success transition + auth ambient variant + compact WhatsApp
+          assert.equal(loginSrc.includes("authMethodLoading"), true);
+          assert.equal(loginSrc.includes('data-testid="login-success-transition"'), true);
+          assert.equal(loginSrc.includes('<AmbientBackground variant="auth" />'), true);
+          assert.equal(loginSrc.includes("<AuthWhatsAppSupportCard compact"), true);
+
+          // Signup keeps auth ambient variant + horizontal (non-compact) WhatsApp card on the main form
+          assert.equal(signupSrc.includes('<AmbientBackground variant="auth" />'), true);
+          assert.equal(signupSrc.includes('<AuthWhatsAppSupportCard className="mt-6" />'), true);
+
+          // Asymmetric Left-Navy / Right-Mist-Blue orbital scroll motion & HeroAmbientStage
+          const heroStageSrc = fs.readFileSync(path.resolve("src/components/HeroAmbientStage.tsx"), "utf-8");
+          const homeSrc = fs.readFileSync(path.resolve("src/pages/Home.tsx"), "utf-8");
+          assert.equal(ambientSrc.includes("--ambient-lrot"), true);
+          assert.equal(ambientSrc.includes("--ambient-rrot"), true);
+          assert.equal(indexCss.includes("rotate(var(--ambient-lrot"), true);
+          assert.equal(indexCss.includes("rotate(var(--ambient-rrot"), true);
+          assert.equal(heroStageSrc.includes("const { scrollY } = useScroll()"), true);
+          assert.equal(heroStageSrc.includes("target:"), false);
+          assert.equal(heroStageSrc.includes("useSpring"), true);
+          assert.equal(heroStageSrc.includes("useTransform"), true);
+          assert.equal(heroStageSrc.includes("useReducedMotion"), true);
+          assert.equal(heroStageSrc.includes('data-testid="hero-ambient-stage"'), true);
+          assert.equal(homeSrc.includes("<HeroAmbientStage"), true);
+        });
       } finally {
         await new Promise<void>((resolve) => srvA.server.close(() => resolve()));
         await new Promise<void>((resolve) => srvB.server.close(() => resolve()));

@@ -12,6 +12,7 @@ import {
   AuthWhatsAppSupportCard,
   AuthTrustFooter,
 } from '../components/AuthWhatsAppSupportCard';
+import AmbientBackground from '../components/AmbientBackground';
 import {
   X,
   AlertCircle,
@@ -951,7 +952,8 @@ export default function Signup() {
       : BANGLADESH_DISTRICTS;
 
   return (
-    <div className="min-h-[calc(100vh-80px)] flex flex-col justify-center items-center py-8 sm:py-12 px-4 sm:px-6 lg:px-8 bg-[#F8FAFC] dark:bg-[#0B132B]">
+    <div className="relative min-h-[calc(100vh-80px)] flex flex-col justify-center items-center py-8 sm:py-12 px-4 sm:px-6 lg:px-8 bg-transparent">
+      <AmbientBackground variant="auth" />
       <SEOHead
         title="Create Account | EduTrack Bangladesh"
         description="Register as a Student, Guardian, or Tutor on EduTrack Bangladesh. Tutors complete profile setup and submit either an NID or College/University ID for admin verification."
@@ -959,7 +961,7 @@ export default function Signup() {
         canonicalUrl="https://edutrackbd.vercel.app/signup"
         noindex
       />
-      <div className="w-full max-w-2xl bg-white dark:bg-[#111A2E] rounded-3xl shadow-xl border border-slate-200 dark:border-slate-700/80 p-4 sm:p-10 relative overflow-hidden">
+      <div className="relative z-10 w-full max-w-2xl royal-surface rounded-3xl shadow-[0_26px_70px_-24px_rgba(13,91,255,0.22)] dark:shadow-[0_32px_80px_-24px_rgba(2,6,23,0.88)] p-4 sm:p-10 overflow-hidden">
         {loading ? (
           <motion.div
             initial={{ opacity: 0, scale: 0.95 }}

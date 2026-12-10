@@ -5,11 +5,9 @@ import { Logo } from './Logo';
 import { motion } from 'motion/react';
 import { prefetchPage } from '../utils/prefetch';
 import UserAvatar from './UserAvatar';
+import { ROYAL_SPRING } from '../lib/motion';
 import { 
-  BarChart3, 
-  Calendar, 
   CreditCard, 
-  Map, 
   User, 
   Shield, 
   LogOut,
@@ -69,15 +67,16 @@ const Sidebar = memo(({ onClose }: SidebarProps) => {
   ];
 
   const isActive = (path: string) => location.pathname === path;
+  const activeLayoutPrefix = onClose ? 'sidebar-mobile' : 'sidebar-desktop';
 
   return (
-    <div className="w-full lg:w-72 h-auto min-h-full lg:h-screen bg-white dark:bg-[#111A2E] lg:border-r border-slate-100 dark:border-slate-800/80 flex flex-col p-4 lg:p-5 lg:sticky lg:top-0 transition-colors duration-200">
+    <div className="w-full lg:w-72 h-auto min-h-full lg:h-screen bg-white/85 dark:bg-[#0E1730]/90 backdrop-blur-xl lg:border-r border-blue-100/80 dark:border-blue-900/35 shadow-[8px_0_30px_-22px_rgba(13,91,255,0.16)] dark:shadow-[8px_0_32px_-20px_rgba(2,6,23,0.75)] flex flex-col p-4 lg:p-5 lg:sticky lg:top-0 transition-colors duration-200">
       {/* Logo */}
       <div 
         onClick={() => navigate('/')}
         className="hidden lg:flex items-center space-x-2.5 mb-6 cursor-pointer group w-fit"
       >
-        <Logo className="w-9 h-9 shadow-sm shadow-blue-500/15 dark:shadow-none group-hover:shadow-md group-hover:shadow-blue-500/20" />
+        <Logo className="w-9 h-9" />
         <span className="text-xl font-black font-heading text-[#0B132B] dark:text-white tracking-tight select-none transition-colors duration-200 group-hover:text-[#0D5BFF] dark:group-hover:text-blue-400">
           EduTrack
         </span>
@@ -86,76 +85,102 @@ const Sidebar = memo(({ onClose }: SidebarProps) => {
       {/* Nav Section */}
       <div className="mb-5">
         <nav className="space-y-1.5">
-          {navItems.map((item: any) => (
-            <button
-              key={item.id}
-              data-tour-id={`sidebar-${item.id}`}
-              onClick={() => {
-                navigate(item.path);
-                onClose?.();
-              }}
-              onMouseEnter={() => {
-                if (item.path === '/messages') {
-                  prefetchPage('Messages');
-                } else if (item.path.startsWith('/dashboard')) {
-                  prefetchPage('DashboardRouter');
-                  if (currentUser?.role === 'admin') prefetchPage('AdminDashboard');
-                  else if (currentUser?.role === 'tutor') prefetchPage('TutorDashboard');
-                  else if (currentUser?.role === 'student') prefetchPage('StudentDashboard');
-                }
-              }}
-              onFocus={() => {
-                if (item.path === '/messages') {
-                  prefetchPage('Messages');
-                } else if (item.path.startsWith('/dashboard')) {
-                  prefetchPage('DashboardRouter');
-                  if (currentUser?.role === 'admin') prefetchPage('AdminDashboard');
-                  else if (currentUser?.role === 'tutor') prefetchPage('TutorDashboard');
-                  else if (currentUser?.role === 'student') prefetchPage('StudentDashboard');
-                }
-              }}
-              className={`w-full flex items-center space-x-3 px-4 py-3 rounded-xl transition-colors transition-transform duration-150 active:scale-[0.98] group relative cursor-pointer ${
-                isActive(item.path) 
-                ? 'bg-[#0B132B] dark:bg-[#0D5BFF] text-white shadow-md shadow-slate-200/80 dark:shadow-none font-bold' 
-                : 'text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/50 hover:text-[#0B132B] dark:hover:text-white font-semibold'
-              }`}
-            >
-              <item.icon className={`w-4 h-4 shrink-0 ${isActive(item.path) ? 'text-white' : 'text-slate-500 dark:text-slate-400 group-hover:text-[#0B132B] dark:group-hover:text-white transition-colors duration-150'}`} />
-              <span className="text-[13px] font-extrabold uppercase tracking-wider flex-1 text-left truncate">{item.label}</span>
-              {item.badge > 0 && (
-                <span className="bg-[#E51275] text-white text-[10px] font-black px-2 py-0.5 rounded-full">
-                  {item.badge}
-                </span>
-              )}
-            </button>
-          ))}
+          {navItems.map((item: any) => {
+            const active = isActive(item.path);
+            return (
+              <button
+                key={item.id}
+                data-tour-id={`sidebar-${item.id}`}
+                onClick={() => {
+                  navigate(item.path);
+                  onClose?.();
+                }}
+                onMouseEnter={() => {
+                  if (item.path === '/messages') {
+                    prefetchPage('Messages');
+                  } else if (item.path.startsWith('/dashboard')) {
+                    prefetchPage('DashboardRouter');
+                    if (currentUser?.role === 'admin') prefetchPage('AdminDashboard');
+                    else if (currentUser?.role === 'tutor') prefetchPage('TutorDashboard');
+                    else if (currentUser?.role === 'student') prefetchPage('StudentDashboard');
+                  }
+                }}
+                onFocus={() => {
+                  if (item.path === '/messages') {
+                    prefetchPage('Messages');
+                  } else if (item.path.startsWith('/dashboard')) {
+                    prefetchPage('DashboardRouter');
+                    if (currentUser?.role === 'admin') prefetchPage('AdminDashboard');
+                    else if (currentUser?.role === 'tutor') prefetchPage('TutorDashboard');
+                    else if (currentUser?.role === 'student') prefetchPage('StudentDashboard');
+                  }
+                }}
+                className={`w-full flex items-center space-x-3 px-4 py-3 rounded-xl transition-colors duration-150 active:scale-[0.985] group relative cursor-pointer z-10 ${
+                  active 
+                    ? 'text-white font-bold' 
+                    : 'text-slate-600 dark:text-slate-300 hover:bg-blue-50/75 dark:hover:bg-blue-950/40 hover:text-[#0B132B] dark:hover:text-white font-semibold'
+                }`}
+              >
+                {active && (
+                  <motion.span
+                    layoutId={`${activeLayoutPrefix}-active-bg`}
+                    transition={ROYAL_SPRING}
+                    className="absolute inset-0 rounded-xl bg-gradient-to-r from-[#0B132B] to-[#162652] dark:from-[#0D5BFF] dark:to-[#2563EB] shadow-[0_10px_24px_-10px_rgba(13,91,255,0.45)] -z-10"
+                  />
+                )}
+                <item.icon className={`w-4 h-4 shrink-0 transition-colors duration-150 ${active ? 'text-white' : 'text-slate-500 dark:text-slate-400 group-hover:text-[#0D5BFF] dark:group-hover:text-blue-300'}`} />
+                <span className="text-[13px] font-extrabold uppercase tracking-wider flex-1 text-left truncate">{item.label}</span>
+                {item.badge > 0 && (
+                  <span className="bg-[#E51275] text-white text-[10px] font-black px-2 py-0.5 rounded-full shadow-xs">
+                    {item.badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
         </nav>
       </div>
 
-      {/* Theme Mode Toggle Row */}
-      <div className="mb-4 p-1 bg-slate-50 dark:bg-slate-800/60 rounded-xl flex items-center border border-slate-100/80 dark:border-slate-800 transition-colors duration-200">
+      {/* Theme Mode Toggle Row with Smooth Sliding Indicator */}
+      <div className="mb-4 p-1 bg-blue-50/70 dark:bg-[#0B132B]/75 rounded-xl flex items-center border border-blue-100/80 dark:border-blue-900/40 relative">
         <button
+          type="button"
           onClick={() => theme === 'dark' && toggleTheme()}
-          className={`flex-1 flex items-center justify-center space-x-1.5 py-2 rounded-lg transition-colors duration-150 cursor-pointer ${
+          className={`relative flex-1 flex items-center justify-center space-x-1.5 py-2 rounded-lg transition-colors duration-150 cursor-pointer z-10 ${
             theme === 'light'
-              ? 'bg-white text-[#0B132B] shadow-xs font-black'
-              : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 font-semibold'
+              ? 'text-[#0B132B] font-black'
+              : 'text-slate-500 hover:text-slate-200 font-semibold'
           }`}
           title="Light Mode"
         >
-          <Sun className="w-3.5 h-3.5" />
+          {theme === 'light' && (
+            <motion.span
+              layoutId={`${activeLayoutPrefix}-theme-pill`}
+              transition={ROYAL_SPRING}
+              className="absolute inset-0 rounded-lg bg-white shadow-xs border border-blue-100/80 -z-10"
+            />
+          )}
+          <Sun className={`w-3.5 h-3.5 ${theme === 'light' ? 'text-amber-500' : ''}`} />
           <span className="text-[11px] uppercase tracking-wider font-heading">Light</span>
         </button>
         <button
+          type="button"
           onClick={() => theme === 'light' && toggleTheme()}
-          className={`flex-1 flex items-center justify-center space-x-1.5 py-2 rounded-lg transition-colors duration-150 cursor-pointer ${
+          className={`relative flex-1 flex items-center justify-center space-x-1.5 py-2 rounded-lg transition-colors duration-150 cursor-pointer z-10 ${
             theme === 'dark'
-              ? 'bg-[#111A2E] text-white shadow-xs font-black'
-              : 'text-slate-600 dark:text-slate-400 hover:text-[#0B132B] dark:hover:text-white font-semibold'
+              ? 'text-white font-black'
+              : 'text-slate-600 hover:text-[#0B132B] font-semibold'
           }`}
           title="Dark Mode"
         >
-          <Moon className="w-3.5 h-3.5" />
+          {theme === 'dark' && (
+            <motion.span
+              layoutId={`${activeLayoutPrefix}-theme-pill`}
+              transition={ROYAL_SPRING}
+              className="absolute inset-0 rounded-lg bg-[#162240] shadow-xs border border-blue-400/25 -z-10"
+            />
+          )}
+          <Moon className={`w-3.5 h-3.5 ${theme === 'dark' ? 'text-blue-300' : ''}`} />
           <span className="text-[11px] uppercase tracking-wider font-heading">Dark</span>
         </button>
       </div>
@@ -164,8 +189,8 @@ const Sidebar = memo(({ onClose }: SidebarProps) => {
       {currentUser.role !== 'student' && (
         <div className={`mb-4 p-3 rounded-xl border transition-colors duration-200 ${
           currentUser.isVerified 
-            ? 'bg-emerald-50/40 dark:bg-emerald-950/15 border-emerald-100/80 dark:border-emerald-900/30' 
-            : 'bg-rose-50/40 dark:bg-rose-950/15 border-rose-100/80 dark:border-rose-900/30'
+            ? 'bg-emerald-50/60 dark:bg-emerald-950/20 border-emerald-200/70 dark:border-emerald-800/35' 
+            : 'bg-rose-50/60 dark:bg-rose-950/20 border-rose-200/70 dark:border-rose-800/35'
         }`}>
           <div className="flex justify-between items-center mb-0.5">
             <span className={`text-[11px] font-black uppercase tracking-wider ${
@@ -184,12 +209,12 @@ const Sidebar = memo(({ onClose }: SidebarProps) => {
       )}
 
       {/* User Info & Logout Card */}
-      <div className="flex items-center justify-between p-4 bg-slate-50 dark:bg-slate-800/40 rounded-3xl border border-slate-100/60 dark:border-slate-800/60 transition-colors duration-300">
+      <div className="flex items-center justify-between p-3.5 bg-blue-50/55 dark:bg-[#0B132B]/70 rounded-2xl border border-blue-100/80 dark:border-blue-900/40 transition-colors duration-200">
         <div className="flex items-center space-x-3 min-w-0 flex-1 pr-2">
           <UserAvatar
             src={currentUser.profileImage}
             name={currentUser.name}
-            className="w-10 h-10 rounded-2xl border border-emerald-200/60 dark:border-emerald-900/40"
+            className="w-10 h-10 rounded-xl border border-emerald-200/70 dark:border-emerald-800/40"
             fallbackClassName="bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300"
             textClassName="text-sm font-black"
           />
@@ -208,12 +233,14 @@ const Sidebar = memo(({ onClose }: SidebarProps) => {
         </div>
         
         <button 
+          type="button"
           onClick={() => {
             logout();
             onClose?.();
           }}
-          className="p-2.5 bg-rose-50 dark:bg-rose-950/20 text-rose-500 hover:bg-rose-100 dark:hover:bg-rose-900/30 hover:text-rose-600 dark:hover:text-rose-400 rounded-2xl border border-rose-100/50 dark:border-rose-900/30 transition-all duration-300 group flex-shrink-0"
+          className="p-2.5 bg-rose-50 dark:bg-rose-950/30 text-rose-500 hover:bg-rose-100 dark:hover:bg-rose-900/40 hover:text-rose-600 dark:hover:text-rose-300 rounded-xl border border-rose-200/60 dark:border-rose-900/40 transition-all duration-200 group flex-shrink-0 cursor-pointer active:scale-95"
           title="Logout"
+          aria-label="Logout"
         >
           <LogOut className="w-4 h-4 transition-transform group-hover:translate-x-0.5" />
         </button>

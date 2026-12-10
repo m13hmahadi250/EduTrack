@@ -509,45 +509,45 @@ export default function MessageToastCenter() {
           return (
             <motion.div
               key={toast.id}
-              initial={{ opacity: 0, x: 80, scale: 0.95 }}
+              initial={{ opacity: 0, x: 48, scale: 0.96 }}
               animate={{ opacity: 1, x: 0, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.9, x: 50 }}
-              transition={{ type: "spring", stiffness: 350, damping: 25 }}
+              exit={{ opacity: 0, scale: 0.96, x: 36 }}
+              transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
               onClick={() => handleToastClick(toast)}
-              className={`pointer-events-auto w-full border text-[#0B132B] dark:text-white p-5 rounded-[2rem] shadow-2xl relative overflow-hidden group transition-all duration-300 ${
-                isMsg || isNotif ? 'cursor-pointer hover:translate-x-[-4px]' : ''
+              className={`pointer-events-auto w-full border backdrop-blur-xl text-[#0B132B] dark:text-white p-4 sm:p-5 rounded-2xl shadow-[0_20px_50px_-18px_rgba(11,19,43,0.28)] dark:shadow-[0_24px_60px_-16px_rgba(2,6,23,0.82)] relative overflow-hidden group transition-all duration-200 ${
+                isMsg || isNotif ? 'cursor-pointer hover:-translate-x-1' : ''
               } ${
                 isOnlineToast 
-                  ? 'bg-emerald-50/90 dark:bg-emerald-950/90 border-emerald-500/20 shadow-emerald-500/5' 
+                  ? 'bg-emerald-50/92 dark:bg-emerald-950/92 border-emerald-500/25' 
                   : isOfflineToast 
-                  ? 'bg-amber-50/90 dark:bg-amber-950/90 border-amber-500/20 shadow-amber-500/5' 
+                  ? 'bg-amber-50/92 dark:bg-amber-950/92 border-amber-500/25' 
                   : isNotif
                   ? toast.notifType === 'success'
-                    ? 'bg-emerald-50/95 dark:bg-emerald-950/95 border-emerald-500/20 hover:shadow-emerald-500/10'
+                    ? 'bg-emerald-50/95 dark:bg-emerald-950/95 border-emerald-500/25'
                     : toast.notifType === 'error'
-                    ? 'bg-rose-50/95 dark:bg-rose-950/95 border-rose-500/20 hover:shadow-rose-500/10'
+                    ? 'bg-rose-50/95 dark:bg-rose-950/95 border-rose-500/25'
                     : toast.notifType === 'warning'
-                    ? 'bg-amber-50/95 dark:bg-amber-950/95 border-amber-500/20 hover:shadow-amber-500/10'
-                    : 'bg-indigo-50/95 dark:bg-indigo-950/95 border-indigo-500/20 hover:shadow-indigo-500/10'
-                  : 'bg-white/95 dark:bg-[#0B132B]/95 border-slate-100 dark:border-slate-800/80'
+                    ? 'bg-amber-50/95 dark:bg-amber-950/95 border-amber-500/25'
+                    : 'bg-blue-50/95 dark:bg-[#111A2E]/95 border-blue-500/25'
+                  : 'bg-white/95 dark:bg-[#111A2E]/95 border-blue-100/90 dark:border-blue-900/45'
               }`}
             >
-              {/* Highlight background elements for visuals */}
+              {/* Subtle highlight accent */}
               {isMsg && (
-                <div className="absolute top-0 right-0 w-24 h-24 bg-[#0D5BFF]/5 rounded-full blur-2xl group-hover:bg-[#0D5BFF]/10 transition-all duration-500"></div>
+                <div className="absolute top-0 right-0 w-24 h-24 bg-[#0D5BFF]/8 rounded-full blur-2xl group-hover:bg-[#0D5BFF]/12 transition-all duration-300" />
               )}
               {isNotif && (
-                <div className="absolute top-0 right-0 w-24 h-24 bg-current/5 rounded-full blur-2xl group-hover:bg-current/10 transition-all duration-500"></div>
+                <div className="absolute top-0 right-0 w-24 h-24 bg-current/5 rounded-full blur-2xl group-hover:bg-current/10 transition-all duration-300" />
               )}
 
-              <div className="flex justify-between items-start gap-4 relative z-10">
-                <div className="flex items-start gap-4">
+              <div className="flex justify-between items-start gap-3.5 relative z-10">
+                <div className="flex items-start gap-3.5 min-w-0 flex-1">
                   {/* Status Indicator Icon / Avatar */}
-                  <div className={`w-11 h-11 rounded-2xl flex items-center justify-center flex-shrink-0 border ${
+                  <div className={`w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0 border ${
                     isOnlineToast 
-                      ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border-emerald-500/10' 
+                      ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/20' 
                       : isOfflineToast 
-                      ? 'bg-amber-500/20 text-amber-600 dark:text-amber-400 border-amber-500/10'
+                      ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/20' 
                       : isNotif
                       ? toast.notifType === 'success'
                         ? 'bg-emerald-500/10 text-emerald-500 border-emerald-500/20'
@@ -555,7 +555,7 @@ export default function MessageToastCenter() {
                         ? 'bg-rose-500/10 text-rose-500 border-rose-500/20'
                         : toast.notifType === 'warning'
                         ? 'bg-amber-500/10 text-amber-500 border-amber-500/20'
-                        : 'bg-indigo-500/10 text-indigo-500 border-indigo-500/20'
+                        : 'bg-blue-500/10 text-[#0D5BFF] dark:text-blue-400 border-blue-500/20'
                       : 'bg-[#0D5BFF]/10 text-[#0D5BFF] dark:bg-[#0D5BFF]/20 border-transparent overflow-hidden'
                   }`}>
                     {isMsg ? (
@@ -563,7 +563,7 @@ export default function MessageToastCenter() {
                         src={toast.senderAvatar}
                         locked={!toast.senderAvatar}
                         name={toast.senderName}
-                        className="w-full h-full rounded-2xl"
+                        className="w-full h-full rounded-xl"
                         textClassName="text-sm font-black text-white"
                       />
                     ) : isNotif ? (
@@ -572,12 +572,12 @@ export default function MessageToastCenter() {
                       ) : toast.notifType === 'error' ? (
                         <span className="text-rose-500 font-bold text-lg">✕</span>
                       ) : toast.notifType === 'warning' ? (
-                        <span className="text-amber-500 font-bold text-lg">⚠️</span>
+                        <span className="text-amber-500 font-bold text-lg">!</span>
                       ) : (
-                        <span className="text-indigo-500 font-bold text-lg">ℹ</span>
+                        <span className="text-[#0D5BFF] dark:text-blue-400 font-bold text-lg">i</span>
                       )
                     ) : isOnlineToast ? (
-                      <Wifi className="w-5 h-5 animate-pulse" />
+                      <Wifi className="w-5 h-5" />
                     ) : (
                       <WifiOff className="w-5 h-5" />
                     )}
@@ -585,31 +585,31 @@ export default function MessageToastCenter() {
 
                   {/* Context Content */}
                   <div className="flex-1 min-w-0">
-                    <h4 className={`text-[9px] font-black uppercase tracking-[0.2em] mb-1 ${
+                    <h4 className={`text-[10px] font-extrabold uppercase tracking-[0.14em] mb-0.5 ${
                       isOnlineToast 
                         ? 'text-emerald-600 dark:text-emerald-400' 
                         : isOfflineToast 
                         ? 'text-amber-600 dark:text-amber-500' 
                         : isNotif
                         ? toast.notifType === 'success'
-                          ? 'text-emerald-600 dark:text-emerald-400 font-black'
+                          ? 'text-emerald-600 dark:text-emerald-400'
                           : toast.notifType === 'error'
-                          ? 'text-rose-600 dark:text-rose-400 font-black'
+                          ? 'text-rose-600 dark:text-rose-400'
                           : toast.notifType === 'warning'
-                          ? 'text-amber-600 dark:text-amber-400 font-black'
-                          : 'text-indigo-600 dark:text-indigo-400 font-black'
-                        : 'text-[#0D5BFF]'
+                          ? 'text-amber-600 dark:text-amber-400'
+                          : 'text-[#0D5BFF] dark:text-blue-400'
+                        : 'text-[#0D5BFF] dark:text-blue-400'
                     }`}>
-                      {isMsg ? 'DECONSTRUCTING TRANSMISSION' : toast.title}
+                      {isMsg ? 'New Message' : toast.title}
                     </h4>
                     
                     {isMsg ? (
-                      <div className="space-y-1">
-                        <p className="text-[11px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-wider">
-                          FROM: <span className="text-[#0B132B] dark:text-white font-black italic">{toast.senderName}</span>
+                      <div className="space-y-0.5">
+                        <p className="text-xs font-bold text-[#0B132B] dark:text-white truncate">
+                          {toast.senderName}
                         </p>
-                        <p className="text-xs font-semibold leading-relaxed line-clamp-2 pr-4 break-words text-[#0B132B] dark:text-slate-200">
-                          "{toast.content}"
+                        <p className="text-xs font-medium leading-relaxed line-clamp-2 pr-2 break-words text-slate-600 dark:text-slate-300">
+                          {toast.content}
                         </p>
                       </div>
                     ) : (
@@ -624,7 +624,8 @@ export default function MessageToastCenter() {
                 <button
                   type="button"
                   onClick={(e) => handleDismiss(toast.id, e)}
-                  className="w-8 h-8 rounded-xl hover:bg-slate-100 dark:hover:bg-white/5 flex items-center justify-center transition-all text-slate-400 hover:text-slate-700 dark:hover:text-white flex-shrink-0"
+                  className="w-8 h-8 rounded-lg hover:bg-slate-100 dark:hover:bg-white/10 flex items-center justify-center transition-colors text-slate-400 hover:text-slate-700 dark:hover:text-white flex-shrink-0 cursor-pointer"
+                  aria-label="Dismiss notification"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -632,21 +633,23 @@ export default function MessageToastCenter() {
 
               {/* Navigation CTA footer for actual messages */}
               {(isMsg || isNotif) && (
-                <div className="mt-4 pt-3 border-t border-slate-100/60 dark:border-slate-800/60 flex items-center justify-between text-[9px] font-black uppercase tracking-widest text-[#0D5BFF] relative z-10 group-hover:translate-x-1 transition-transform">
-                  <span className="flex items-center gap-1.5 font-bold">
-                    {isMsg ? 'View transmission in hull' : 'Mark as read'} <ArrowRight className="w-3" />
+                <div className="mt-3 pt-2.5 border-t border-slate-100/80 dark:border-slate-800/70 flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-[#0D5BFF] dark:text-blue-400 relative z-10">
+                  <span className="flex items-center gap-1.5 group-hover:translate-x-0.5 transition-transform">
+                    {isMsg ? 'Open Messages' : 'Mark as read'} <ArrowRight className="w-3 h-3" />
                   </span>
-                  
-                  {/* Subtle timer visual bar */}
-                  <div className="w-10 h-1 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
-                    <motion.div 
-                      initial={{ width: '100%' }}
-                      animate={{ width: '0%' }}
-                      transition={{ duration: 6, ease: 'linear' }}
-                      className="absolute inset-y-0 right-0 bg-[#0D5BFF] h-1"
-                      style={{ width: '100%', position: 'absolute', bottom: 0, left: 0 }}
-                    />
-                  </div>
+                </div>
+              )}
+
+              {/* Subtle bottom progress timer bar */}
+              {(isMsg || isNotif) && (
+                <div className="absolute bottom-0 left-0 right-0 h-[2.5px] bg-blue-100/60 dark:bg-slate-800 overflow-hidden">
+                  <motion.div
+                    initial={{ scaleX: 1 }}
+                    animate={{ scaleX: 0 }}
+                    transition={{ duration: 5, ease: 'linear' }}
+                    style={{ transformOrigin: 'left' }}
+                    className="h-full bg-gradient-to-r from-[#0D5BFF] to-[#3B82F6]"
+                  />
                 </div>
               )}
             </motion.div>

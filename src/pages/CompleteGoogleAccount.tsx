@@ -17,6 +17,7 @@ import {
   GOOGLE_NEW_ACCOUNT_BANGLA_NOTICE,
 } from '../store';
 import SEOHead from '../components/SEOHead';
+import AmbientBackground from '../components/AmbientBackground';
 import {
   AuthWhatsAppSupportCard,
   AuthTrustFooter,
@@ -175,7 +176,8 @@ export default function CompleteGoogleAccount() {
   };
 
   return (
-    <div className="min-h-[calc(100vh-80px)] bg-[#F8FAFC] dark:bg-[#0B132B] py-8 sm:py-12 px-4 sm:px-6 lg:px-8 flex items-center justify-center">
+    <div className="relative min-h-[calc(100vh-80px)] bg-transparent py-8 sm:py-12 px-4 sm:px-6 lg:px-8 flex items-center justify-center">
+      <AmbientBackground variant="auth" />
       <SEOHead
         title="Complete Your EduTrack Account Setup | EduTrack Bangladesh"
         description="Choose your role and finish setting up your EduTrack Bangladesh profile."
@@ -183,7 +185,7 @@ export default function CompleteGoogleAccount() {
         noindex
       />
 
-      <div className="w-full max-w-2xl bg-white dark:bg-[#111A2E] rounded-3xl shadow-xl border border-slate-200 dark:border-slate-800 p-5 sm:p-9 space-y-6">
+      <div className="relative z-10 w-full max-w-2xl royal-surface rounded-3xl shadow-[0_26px_70px_-24px_rgba(13,91,255,0.22)] dark:shadow-[0_32px_80px_-24px_rgba(2,6,23,0.88)] p-5 sm:p-9 space-y-6">
         {/* Clear New-Account / Missing-Profile Notice Banner */}
         <div
           data-testid="google-onboarding-notice"

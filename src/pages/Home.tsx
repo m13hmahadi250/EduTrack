@@ -9,6 +9,7 @@ import Logo from '../components/Logo';
 import SEOHead from '../components/SEOHead';
 import UserAvatar from '../components/UserAvatar';
 import AmbientBackground from '../components/AmbientBackground';
+import HeroAmbientStage from '../components/HeroAmbientStage';
 import { prefetchPage } from '../utils/prefetch';
 import { useBackHandler } from '../utils/mobileWebView';
 import { sanitizeTutorProfileForViewer } from '../../shared/tutorPrivacy';
@@ -175,6 +176,7 @@ export default function Home() {
   const [showAllTutors, setShowAllTutors] = React.useState(false);
   const [visibleTutorsLimit, setVisibleTutorsLimit] = React.useState(18);
   const [howItWorksRole, setHowItWorksRole] = React.useState<'student' | 'tutor'>('student');
+  const heroSectionRef = React.useRef<HTMLElement | null>(null);
 
   const [localFavorites, setLocalFavorites] = React.useState<string[]>(() => {
     try {
@@ -330,7 +332,7 @@ export default function Home() {
   };
 
   return (
-    <div id="top" className="relative min-h-screen bg-[#FCFDFF] dark:bg-[#0B132B] text-[#0B132B] dark:text-slate-100 font-sans selection:bg-[#0D5BFF] selection:text-white transition-colors duration-300">
+    <div id="top" className="relative min-h-screen bg-transparent text-[#0B132B] dark:text-slate-100 font-sans selection:bg-[#0D5BFF] selection:text-white">
       <AmbientBackground />
       <SEOHead
         title="EduTrack Bangladesh | Verified Home & Online Tutors — যাচাইকৃত গৃহশিক্ষক খুঁজুন"
@@ -340,22 +342,26 @@ export default function Home() {
         ogType="website"
       />
 
-      {/* Hero + Search + Verified Tutors Unified Showcase matching Reference Design */}
-      <section className="relative z-10 pt-8 sm:pt-12 pb-16 sm:pb-24 overflow-hidden bg-transparent transition-colors duration-300">
+      {/* Hero + Search + Verified Tutors Unified Showcase */}
+      <section
+        ref={heroSectionRef}
+        className="relative z-10 pt-8 sm:pt-12 pb-16 sm:pb-24 overflow-hidden bg-transparent"
+      >
+        <HeroAmbientStage containerRef={heroSectionRef} />
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
           {/* Top Two-Column Hero Row */}
           <div className="grid lg:grid-cols-12 gap-8 lg:gap-10 items-center">
             {/* Left Column: Headline & Primary Actions */}
             <motion.div
-              initial={{ opacity: 0, y: 16 }}
+              initial={{ opacity: 0, y: 14 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.45 }}
+              transition={{ duration: 0.42, ease: [0.16, 1, 0.3, 1] }}
               className="lg:col-span-6"
             >
-              {/* LIVE IN BANGLADESH Pill */}
-              <div className="inline-flex items-center gap-2 bg-blue-50/90 dark:bg-blue-950/50 px-3.5 py-1.5 rounded-full border border-blue-200/70 dark:border-blue-800/60 mb-5">
-                <MapPin className="w-3.5 h-3.5 text-[#0D5BFF]" />
-                <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#0D5BFF] dark:text-blue-400">
+              {/* LIVE IN BANGLADESH Badge */}
+              <div className="inline-flex items-center gap-2 bg-white/80 dark:bg-[#111A2E]/80 backdrop-blur-md px-3.5 py-1.5 rounded-full border border-blue-200/80 dark:border-blue-500/30 shadow-[0_4px_16px_-6px_rgba(13,91,255,0.2)] mb-5">
+                <MapPin className="w-3.5 h-3.5 text-[#0D5BFF] dark:text-blue-400" />
+                <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#0D5BFF] dark:text-blue-300">
                   Live in Bangladesh
                 </span>
               </div>
@@ -404,7 +410,7 @@ export default function Home() {
                       if (el) el.scrollIntoView({ behavior: 'smooth' });
                     }
                   }}
-                  className="inline-flex items-center justify-center gap-2.5 px-6 sm:px-7 py-3.5 sm:py-4 rounded-xl bg-[#0D5BFF] hover:bg-blue-700 text-white font-bold text-sm sm:text-base shadow-md shadow-blue-500/20 transition-all active:scale-[0.98] cursor-pointer"
+                  className="inline-flex items-center justify-center gap-2.5 px-6 sm:px-7 py-3.5 sm:py-4 rounded-xl bg-gradient-to-r from-[#0D5BFF] to-[#2563EB] hover:from-[#0B4FE0] hover:to-[#1D4ED8] text-white font-bold text-sm sm:text-base shadow-[0_12px_28px_-10px_rgba(13,91,255,0.62)] hover:shadow-[0_16px_34px_-10px_rgba(13,91,255,0.72)] hover:-translate-y-0.5 transition-all duration-200 active:scale-[0.98] cursor-pointer"
                 >
                   <Search className="w-4 h-4" />
                   <span>Find a Tutor</span>
@@ -415,7 +421,7 @@ export default function Home() {
                   to={currentUser?.role === 'tutor' ? '/dashboard' : '/signup?role=tutor'}
                   onMouseEnter={() => prefetchPage('Signup')}
                   onFocus={() => prefetchPage('Signup')}
-                  className="inline-flex items-center justify-center gap-2.5 px-6 sm:px-7 py-3.5 sm:py-4 rounded-xl bg-white dark:bg-[#111A2E] hover:bg-slate-50 dark:hover:bg-slate-800 text-[#0B132B] dark:text-white border-[1.5px] border-[#0B132B] dark:border-slate-600 font-bold text-sm sm:text-base transition-all active:scale-[0.98] cursor-pointer"
+                  className="inline-flex items-center justify-center gap-2.5 px-6 sm:px-7 py-3.5 sm:py-4 rounded-xl bg-white/85 dark:bg-[#111A2E]/85 backdrop-blur-md hover:bg-white dark:hover:bg-[#182647] text-[#0B132B] dark:text-white border border-blue-200/90 dark:border-blue-400/30 hover:border-[#0D5BFF] dark:hover:border-blue-400/60 shadow-[0_8px_22px_-12px_rgba(11,19,43,0.16)] font-bold text-sm sm:text-base hover:-translate-y-0.5 transition-all duration-200 active:scale-[0.98] cursor-pointer"
                 >
                   <UserPlus className="w-4 h-4" />
                   <span>Join as a Tutor</span>
@@ -423,14 +429,14 @@ export default function Home() {
               </div>
             </motion.div>
 
-            {/* Right Column: Feature Showcase Panel matching Reference Screenshot */}
+            {/* Right Column: Feature Showcase Panel */}
             <motion.div
               initial={{ opacity: 0, y: 16 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.5, delay: 0.1 }}
+              transition={{ duration: 0.48, delay: 0.08, ease: [0.16, 1, 0.3, 1] }}
               className="lg:col-span-6"
             >
-              <div className="relative bg-white dark:bg-[#111A2E] rounded-[2rem] border border-slate-200/80 dark:border-slate-800 shadow-[0_20px_50px_-15px_rgba(11,19,43,0.08)] p-6 sm:p-8 overflow-hidden">
+              <div className="relative royal-surface rounded-[2rem] p-6 sm:p-8 overflow-hidden shadow-[0_24px_60px_-24px_rgba(13,91,255,0.22)] dark:shadow-[0_28px_70px_-24px_rgba(2,6,23,0.85)]">
                 {/* Top-right subtle blue corner accent */}
                 <div className="absolute -top-6 -right-6 w-20 h-14 bg-[#0D5BFF] rotate-[28deg] rounded-lg pointer-events-none" />
 
@@ -541,9 +547,9 @@ export default function Home() {
             </motion.div>
           </div>
 
-          {/* Tutor Search Card matching Reference Screenshot */}
+          {/* Tutor Search Card */}
           <div id="find-tutors" className="mt-10 sm:mt-12 scroll-mt-24">
-            <div className="bg-white dark:bg-[#111A2E] rounded-[1.75rem] border border-slate-200/80 dark:border-slate-800 shadow-[0_12px_35px_-10px_rgba(11,19,43,0.06)] p-5 sm:p-7">
+            <div className="royal-surface rounded-[1.75rem] shadow-[0_22px_55px_-24px_rgba(13,91,255,0.20)] dark:shadow-[0_24px_60px_-24px_rgba(2,6,23,0.8)] p-5 sm:p-7">
               {/* Top row: Title + Subtitle + Optional Keyword & Favorites */}
               <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 border-b border-slate-100 dark:border-slate-800/80">
                 <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
@@ -694,7 +700,7 @@ export default function Home() {
                   <button
                     type="button"
                     onClick={handleSearchTrigger}
-                    className="w-full py-3 px-4 bg-[#0D5BFF] hover:bg-blue-700 text-white font-bold text-xs sm:text-sm rounded-xl shadow-sm shadow-blue-500/20 flex items-center justify-center gap-2 transition-all active:scale-[0.98] cursor-pointer"
+                    className="w-full py-3 px-4 bg-gradient-to-r from-[#0D5BFF] to-[#2563EB] hover:from-[#0B4FE0] hover:to-[#1D4ED8] text-white font-bold text-xs sm:text-sm rounded-xl shadow-[0_8px_22px_-8px_rgba(13,91,255,0.58)] flex items-center justify-center gap-2 transition-all duration-200 active:scale-[0.98] cursor-pointer"
                   >
                     <Search className="w-4 h-4" />
                     <span>Search Tutors</span>
@@ -963,7 +969,7 @@ export default function Home() {
       </section>
 
       {/* Detailed Features - Horizontal Alternating */}
-      <section className="relative z-10 py-16 sm:py-24 bg-white/20 dark:bg-[#111A2E]/25 overflow-hidden transition-colors duration-300">
+      <section className="relative z-10 py-16 sm:py-24 bg-transparent border-t border-slate-200/45 dark:border-slate-800/50 overflow-hidden transition-colors duration-300">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           {/* Row 1 - GPS */}
           <div className="flex flex-col lg:flex-row items-center gap-12 lg:gap-16 mb-16 sm:mb-24">
@@ -1067,7 +1073,7 @@ export default function Home() {
               className="lg:w-1/2 w-full relative"
             >
               <div className="absolute inset-0 bg-emerald-500/10 blur-[100px] rounded-full"></div>
-              <div className="relative bg-white dark:bg-[#1E293B] p-6 sm:p-8 rounded-2xl sm:rounded-3xl shadow-xl border border-slate-200/80 dark:border-slate-700/80 transition-colors">
+              <div className="relative royal-surface p-6 sm:p-8 rounded-2xl sm:rounded-3xl shadow-[0_22px_55px_-22px_rgba(13,91,255,0.18)] dark:shadow-[0_24px_60px_-20px_rgba(2,6,23,0.82)] transition-colors">
                  <div className="flex items-center space-x-5 mb-6 pb-6 border-b border-slate-100 dark:border-slate-800/80">
                     <div className="w-16 h-16 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200/70 dark:border-emerald-800/60 rounded-2xl flex items-center justify-center shrink-0">
                        <ShieldCheck className="w-8 h-8 text-emerald-500" />
@@ -1094,7 +1100,7 @@ export default function Home() {
       </section>
 
       {/* Trust & Safety Section - Visible Grid Style */}
-      <section id="safety" className="relative z-10 py-16 sm:py-20 bg-transparent border-y border-slate-100/80 dark:border-slate-800/60 transition-colors duration-300">
+      <section id="safety" className="relative z-10 py-16 sm:py-20 bg-transparent border-y border-slate-200/45 dark:border-slate-800/50 transition-colors duration-300">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center mb-12">
             <h2 className="text-sm font-black text-[#0D5BFF] uppercase tracking-[0.3em] mb-3">Safety First</h2>
@@ -1133,7 +1139,7 @@ export default function Home() {
       </section>
 
       {/* How it Works - Dual Journey Step Layout */}
-      <section id="how-it-works" className="relative z-10 py-16 sm:py-24 bg-slate-50/20 dark:bg-[#111A2E]/20 border-y border-slate-100/60 dark:border-slate-800/40 transition-colors duration-300 scroll-mt-20">
+      <section id="how-it-works" className="relative z-10 py-16 sm:py-24 bg-transparent border-b border-slate-200/45 dark:border-slate-800/45 transition-colors duration-300 scroll-mt-20">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex flex-col lg:flex-row lg:items-end justify-between mb-12 gap-6">
             <div className="max-w-xl">
@@ -1152,28 +1158,42 @@ export default function Home() {
               </p>
             </div>
 
-            {/* Dual Journey Toggle */}
-            <div className="inline-flex flex-wrap sm:flex-nowrap p-1.5 rounded-2xl bg-white dark:bg-[#0B132B] border border-slate-200 dark:border-slate-800 shadow-xs self-start lg:self-auto w-full sm:w-auto gap-1">
+            {/* Dual Journey Toggle with Smooth Royal Sliding Pill */}
+            <div className="inline-flex flex-wrap sm:flex-nowrap p-1.5 rounded-2xl royal-surface self-start lg:self-auto w-full sm:w-auto gap-1 relative">
               <button
                 type="button"
                 onClick={() => setHowItWorksRole('student')}
-                className={`flex-1 sm:flex-initial min-h-[42px] px-4 sm:px-5 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer whitespace-nowrap ${
+                className={`relative flex-1 sm:flex-initial min-h-[42px] px-4 sm:px-5 py-2 rounded-xl text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap z-10 ${
                   howItWorksRole === 'student'
-                    ? 'bg-[#0D5BFF] text-white shadow-xs'
+                    ? 'text-white'
                     : 'text-slate-600 dark:text-slate-300 hover:text-[#0B132B] dark:hover:text-white'
                 }`}
               >
+                {howItWorksRole === 'student' && (
+                  <motion.span
+                    layoutId="how-it-works-role-pill"
+                    transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                    className="absolute inset-0 rounded-xl bg-gradient-to-r from-[#0D5BFF] to-[#2563EB] shadow-[0_6px_16px_-6px_rgba(13,91,255,0.55)] -z-10"
+                  />
+                )}
                 For Students &amp; Guardians
               </button>
               <button
                 type="button"
                 onClick={() => setHowItWorksRole('tutor')}
-                className={`flex-1 sm:flex-initial min-h-[42px] px-4 sm:px-5 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all cursor-pointer whitespace-nowrap ${
+                className={`relative flex-1 sm:flex-initial min-h-[42px] px-4 sm:px-5 py-2 rounded-xl text-xs sm:text-sm font-bold transition-colors cursor-pointer whitespace-nowrap z-10 ${
                   howItWorksRole === 'tutor'
-                    ? 'bg-[#0D5BFF] text-white shadow-xs'
+                    ? 'text-white'
                     : 'text-slate-600 dark:text-slate-300 hover:text-[#0B132B] dark:hover:text-white'
                 }`}
               >
+                {howItWorksRole === 'tutor' && (
+                  <motion.span
+                    layoutId="how-it-works-role-pill"
+                    transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                    className="absolute inset-0 rounded-xl bg-gradient-to-r from-[#0D5BFF] to-[#2563EB] shadow-[0_6px_16px_-6px_rgba(13,91,255,0.55)] -z-10"
+                  />
+                )}
                 For Tutors &amp; Educators
               </button>
             </div>
@@ -1259,7 +1279,7 @@ export default function Home() {
       </section>
 
       {/* Verified Real-User Reviews Section */}
-      <section className="relative z-10 py-16 sm:py-24 bg-transparent dark:bg-[#111A2E]/15 transition-colors duration-300 overflow-hidden">
+      <section className="relative z-10 py-16 sm:py-24 bg-transparent transition-colors duration-300 overflow-hidden">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
           <div className="text-center mb-12">
             <h2 className="text-sm font-black text-[#0D5BFF] uppercase tracking-[0.3em] mb-3">Success Stories</h2>
@@ -1282,7 +1302,7 @@ export default function Home() {
       </section>
 
       {/* Interactive Frequently Asked Questions (FAQ) Section */}
-      <section id="faq" className="relative z-10 py-16 sm:py-24 bg-white/20 dark:bg-transparent border-t border-slate-100/80 dark:border-slate-800/60 transition-colors duration-300 scroll-mt-20">
+      <section id="faq" className="relative z-10 py-16 sm:py-24 bg-transparent border-t border-slate-200/45 dark:border-slate-800/50 transition-colors duration-300 scroll-mt-20">
         <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="text-center mb-12">
             <h2 className="text-sm font-black text-[#0D5BFF] uppercase tracking-[0.3em] mb-3">Common Concerns</h2>
@@ -1307,7 +1327,7 @@ export default function Home() {
       </section>
 
       {/* SEO Directory & Academic Curriculums across Bangladesh */}
-      <section className="relative z-10 py-14 sm:py-20 bg-slate-50/20 dark:bg-[#111A2E]/25 border-t border-slate-100/80 dark:border-slate-800/60 transition-colors duration-300" id="curriculums">
+      <section className="relative z-10 py-14 sm:py-20 bg-transparent border-t border-slate-200/45 dark:border-slate-800/50 transition-colors duration-300" id="curriculums">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           
           {/* Header */}
@@ -1332,9 +1352,9 @@ export default function Home() {
           {/* Curriculum Categories Grid */}
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-5 sm:gap-6">
             
-            <div className="bg-white dark:bg-[#1E293B] p-6 rounded-3xl border border-slate-200/80 dark:border-slate-800 shadow-xs hover:shadow-md transition-all flex flex-col justify-between">
+            <div className="royal-surface royal-card-hover p-6 rounded-3xl flex flex-col justify-between">
               <div>
-                <div className="w-11 h-11 rounded-2xl bg-blue-50 dark:bg-blue-950/50 text-[#0D5BFF] flex items-center justify-center mb-4">
+                <div className="w-11 h-11 rounded-2xl bg-blue-50 dark:bg-blue-950/60 border border-blue-100/80 dark:border-blue-800/40 text-[#0D5BFF] dark:text-blue-400 flex items-center justify-center mb-4">
                   <BookOpen className="w-5 h-5" />
                 </div>
                 <h3 className="text-base font-extrabold text-[#0B132B] dark:text-white tracking-tight mb-2">
@@ -1344,14 +1364,14 @@ export default function Home() {
                   Specialized tutors for Cambridge (CIE) &amp; Edexcel curriculums: IGCSE, O Level, and A Level Pure Math, Physics, Chemistry, Economics &amp; Biology.
                 </p>
               </div>
-              <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 pt-3 border-t border-slate-100 dark:border-slate-800">
+              <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 pt-3 border-t border-blue-100/70 dark:border-slate-800">
                 O Level · A Level · Edexcel / CIE
               </p>
             </div>
 
-            <div className="bg-white dark:bg-[#1E293B] p-6 rounded-3xl border border-slate-200/80 dark:border-slate-800 shadow-xs hover:shadow-md transition-all flex flex-col justify-between">
+            <div className="royal-surface royal-card-hover p-6 rounded-3xl flex flex-col justify-between">
               <div>
-                <div className="w-11 h-11 rounded-2xl bg-emerald-50 dark:bg-emerald-950/50 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mb-4">
+                <div className="w-11 h-11 rounded-2xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-100/80 dark:border-emerald-800/40 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mb-4">
                   <GraduationCap className="w-5 h-5" />
                 </div>
                 <h3 className="text-base font-extrabold text-[#0B132B] dark:text-white tracking-tight mb-2">
@@ -1361,14 +1381,14 @@ export default function Home() {
                   High-scoring mentors for National Curriculum Bangla &amp; English Version: Higher Mathematics, Physics, Chemistry, Biology, and ICT.
                 </p>
               </div>
-              <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 pt-3 border-t border-slate-100 dark:border-slate-800">
+              <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 pt-3 border-t border-blue-100/70 dark:border-slate-800">
                 SSC 2025/26 · HSC Science · English Version
               </p>
             </div>
 
-            <div className="bg-white dark:bg-[#1E293B] p-6 rounded-3xl border border-slate-200/80 dark:border-slate-800 shadow-xs hover:shadow-md transition-all flex flex-col justify-between">
+            <div className="royal-surface royal-card-hover p-6 rounded-3xl flex flex-col justify-between">
               <div>
-                <div className="w-11 h-11 rounded-2xl bg-amber-50 dark:bg-amber-950/50 text-amber-600 dark:text-amber-400 flex items-center justify-center mb-4">
+                <div className="w-11 h-11 rounded-2xl bg-amber-50 dark:bg-amber-950/50 border border-amber-100/80 dark:border-amber-800/40 text-amber-600 dark:text-amber-400 flex items-center justify-center mb-4">
                   <Award className="w-5 h-5" />
                 </div>
                 <h3 className="text-base font-extrabold text-[#0B132B] dark:text-white tracking-tight mb-2">
@@ -1378,14 +1398,14 @@ export default function Home() {
                   Learn from top university toppers from BUET, Dhaka University (DU &apos;Ka&apos; &amp; IBA), Medical Colleges, and GST University Clusters.
                 </p>
               </div>
-              <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 pt-3 border-t border-slate-100 dark:border-slate-800">
+              <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 pt-3 border-t border-blue-100/70 dark:border-slate-800">
                 BUET Engg · Medical / DMC · DU &apos;Ka&apos; / IBA
               </p>
             </div>
 
-            <div className="bg-white dark:bg-[#1E293B] p-6 rounded-3xl border border-slate-200/80 dark:border-slate-800 shadow-xs hover:shadow-md transition-all flex flex-col justify-between">
+            <div className="royal-surface royal-card-hover p-6 rounded-3xl flex flex-col justify-between">
               <div>
-                <div className="w-11 h-11 rounded-2xl bg-purple-50 dark:bg-purple-950/50 text-purple-600 dark:text-purple-400 flex items-center justify-center mb-4">
+                <div className="w-11 h-11 rounded-2xl bg-indigo-50 dark:bg-indigo-950/50 border border-indigo-100/80 dark:border-indigo-800/40 text-indigo-600 dark:text-indigo-400 flex items-center justify-center mb-4">
                   <Building2 className="w-5 h-5" />
                 </div>
                 <h3 className="text-base font-extrabold text-[#0B132B] dark:text-white tracking-tight mb-2">
@@ -1395,7 +1415,7 @@ export default function Home() {
                   Personalized 1-on-1 tutoring for Spoken English, IELTS preparation, Holy Quran &amp; Tajweed recitation, and Python / Web Programming.
                 </p>
               </div>
-              <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 pt-3 border-t border-slate-100 dark:border-slate-800">
+              <p className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 pt-3 border-t border-blue-100/70 dark:border-slate-800">
                 Spoken English · IELTS 7.5+ · Quran / Arabic
               </p>
             </div>
@@ -1406,15 +1426,16 @@ export default function Home() {
       </section>
 
       {/* Lower CTA & Official Android App Download Card */}
-      <section className="relative z-10 py-14 sm:py-20 bg-white/20 dark:bg-transparent transition-colors duration-300">
+      <section className="relative z-10 py-14 sm:py-20 bg-transparent transition-colors duration-300">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="bg-[#0B132B] rounded-3xl sm:rounded-[2rem] p-6 sm:p-10 lg:p-12 relative overflow-hidden border border-slate-800/80 shadow-xl">
-            <div className="absolute top-0 right-0 w-72 h-72 bg-[#0D5BFF]/20 rounded-full blur-3xl -mr-28 -mt-28 pointer-events-none" />
+          <div className="bg-gradient-to-br from-[#081028] via-[#0B1638] to-[#10214F] rounded-3xl sm:rounded-[2rem] p-6 sm:p-10 lg:p-12 relative overflow-hidden border border-blue-400/20 shadow-[0_30px_80px_-24px_rgba(7,13,31,0.72)]">
+            <div className="absolute top-0 right-0 w-80 h-80 bg-[#0D5BFF]/28 rounded-full blur-3xl -mr-28 -mt-28 pointer-events-none" />
+            <div className="absolute bottom-0 left-0 w-72 h-72 bg-indigo-500/18 rounded-full blur-3xl -ml-24 -mb-24 pointer-events-none" />
             <div className="grid lg:grid-cols-12 gap-8 lg:gap-10 items-center relative z-10">
               {/* Left: Primary Conversion Action */}
               <div className="lg:col-span-7 text-center lg:text-left">
                 <h2 className="text-3xl sm:text-5xl lg:text-[3.5rem] font-black font-heading text-white leading-[1.02] uppercase italic mb-4 text-balance">
-                  Ready to <span className="text-[#0D5BFF]">Start?</span>
+                  Ready to <span className="text-blue-400">Start?</span>
                 </h2>
                 <p className="text-slate-200 text-sm sm:text-base mb-2.5 max-w-xl mx-auto lg:mx-0 leading-relaxed">
                   Join thousands of parents and verified educators across Bangladesh using EduTrack for transparent home and online tutoring.
@@ -1430,7 +1451,7 @@ export default function Home() {
                     to={currentUser ? '/dashboard' : '/signup'}
                     onMouseEnter={() => prefetchPage('Signup')}
                     onFocus={() => prefetchPage('Signup')}
-                    className="min-h-[48px] px-7 py-3.5 bg-[#0D5BFF] hover:bg-blue-600 text-white font-bold rounded-xl text-sm flex items-center justify-center gap-2 transition-all active:scale-[0.98] shadow-md shadow-blue-500/20 whitespace-nowrap"
+                    className="min-h-[48px] px-7 py-3.5 bg-gradient-to-r from-[#0D5BFF] to-[#2563EB] hover:from-[#1B68FF] hover:to-[#1D4ED8] text-white font-bold rounded-xl text-sm flex items-center justify-center gap-2 transition-all duration-200 active:scale-[0.98] shadow-[0_12px_28px_-10px_rgba(13,91,255,0.65)] whitespace-nowrap"
                   >
                     <span>{currentUser ? 'Open Dashboard' : 'Get Started Now'}</span>
                     <ArrowRight className="w-4 h-4" />
@@ -1451,7 +1472,7 @@ export default function Home() {
 
               {/* Right: Dedicated Android App Download Card */}
               <div className="lg:col-span-5">
-                <div className="bg-slate-900/90 border border-slate-700/80 rounded-2xl sm:rounded-3xl p-5 sm:p-6 shadow-lg">
+                <div className="bg-[#0B142C]/85 backdrop-blur-xl border border-blue-400/20 rounded-2xl sm:rounded-3xl p-5 sm:p-6 shadow-2xl">
                   <div className="flex items-center gap-3.5 mb-4">
                     <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 border border-emerald-400/30 flex items-center justify-center text-emerald-400 shrink-0">
                       <Smartphone className="w-6 h-6" />
@@ -1491,11 +1512,11 @@ export default function Home() {
       </section>
 
       {/* Footer Section */}
-      <footer className="relative z-10 bg-white/85 dark:bg-[#0B132B]/90 border-t border-slate-200/70 dark:border-slate-800/70 py-14 px-4 sm:px-6 lg:px-8 transition-colors duration-300">
+      <footer className="relative z-10 bg-white/80 dark:bg-[#081024]/88 backdrop-blur-xl border-t border-blue-100/80 dark:border-blue-900/35 py-14 px-4 sm:px-6 lg:px-8 transition-colors duration-300">
         <div className="max-w-7xl mx-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-10 mb-12">
           <div className="sm:col-span-2">
             <div className="flex items-center gap-3 mb-4 select-none group w-fit">
-              <Logo className="w-10 h-10 sm:w-11 sm:h-11 group-hover:shadow-md group-hover:shadow-blue-500/20" />
+              <Logo className="w-10 h-10 sm:w-11 sm:h-11" />
               <h4 className="text-2xl font-black text-[#0B132B] dark:text-white tracking-tight transition-colors duration-200 group-hover:text-[#0D5BFF] dark:group-hover:text-blue-400">
                 EduTrack
               </h4>
@@ -2896,8 +2917,8 @@ const FAQAccordionList = () => {
 
 const TrustCard = React.memo(({ icon, title, description, bnDesc }: { icon: React.ReactNode, title: string, description: string, bnDesc?: string }) => {
   return (
-    <div className="group p-6 sm:p-7 rounded-3xl bg-[#F8F9FA] dark:bg-[#1E293B]/40 hover:bg-white dark:hover:bg-[#1E293B] border border-slate-200/70 dark:border-slate-800/80 hover:border-blue-200 dark:hover:border-slate-700 hover:shadow-lg transition-all duration-300">
-      <div className="mb-5 p-3.5 bg-white dark:bg-[#1E293B] shadow-2xs border border-slate-200/70 dark:border-slate-800 inline-block rounded-2xl text-[#0D5BFF] transform group-hover:scale-105 transition-transform">
+    <div className="group p-6 sm:p-7 rounded-3xl royal-surface royal-card-hover">
+      <div className="mb-5 p-3.5 bg-blue-50/90 dark:bg-blue-950/60 shadow-2xs border border-blue-100/90 dark:border-blue-800/40 inline-block rounded-2xl text-[#0D5BFF] dark:text-blue-400 transform group-hover:scale-105 transition-transform duration-200">
         {icon}
       </div>
       <h4 className="text-xl font-black font-heading text-[#0B132B] dark:text-white mb-3 uppercase tracking-tight italic">{title}</h4>
@@ -2905,7 +2926,7 @@ const TrustCard = React.memo(({ icon, title, description, bnDesc }: { icon: Reac
         {description}
       </p>
       {bnDesc && (
-        <p lang="bn" className="font-bn text-xs text-slate-600 dark:text-slate-400 mt-3 pt-3 border-t border-slate-200/60 dark:border-slate-800/80 leading-[1.65]">
+        <p lang="bn" className="font-bn text-xs text-slate-600 dark:text-slate-400 mt-3 pt-3 border-t border-blue-100/70 dark:border-slate-800/80 leading-[1.65]">
           {bnDesc}
         </p>
       )}
@@ -2983,7 +3004,7 @@ const TutorPreviewCard = React.memo(({
       to={`/teachers/${tutor.id}`} 
       onMouseEnter={() => prefetchPage('TeacherProfile')}
       onFocus={() => prefetchPage('TeacherProfile')}
-      className="bg-white dark:bg-[#111A2E] rounded-2xl p-4 border border-slate-200/80 dark:border-slate-800 hover:border-[#0D5BFF]/50 dark:hover:border-[#0D5BFF]/60 shadow-2xs hover:shadow-sm transition-all duration-200 group flex flex-col justify-between gap-2.5 h-full min-w-0"
+      className="royal-surface royal-card-hover rounded-2xl p-4 group flex flex-col justify-between gap-2.5 h-full min-w-0"
     >
       <div className="space-y-2 min-w-0">
         {/* Header: Privacy-Safe Avatar, Full Readable Name, Verification & Shortlist */}

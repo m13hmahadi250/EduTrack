@@ -1315,10 +1315,31 @@ export const useAppStore = create<AppState>((set, get) => {
       const nextTheme = currentTheme === 'light' ? 'dark' : 'light';
       if (typeof window !== 'undefined') {
         localStorage.setItem('theme', nextTheme);
+        const root = document.documentElement;
+        const prefersReduced =
+          typeof window.matchMedia === 'function' &&
+          window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+        if (!prefersReduced) {
+          root.classList.add('theme-transitioning');
+          const prevTimer = (window as any).__edutrackThemeTimer;
+          if (prevTimer) window.clearTimeout(prevTimer);
+          (window as any).__edutrackThemeTimer = window.setTimeout(() => {
+            root.classList.remove('theme-transitioning');
+          }, 280);
+        }
+
         if (nextTheme === 'dark') {
-          document.documentElement.classList.add('dark');
+          root.classList.add('dark');
+          root.style.colorScheme = 'dark';
         } else {
-          document.documentElement.classList.remove('dark');
+          root.classList.remove('dark');
+          root.style.colorScheme = 'light';
+        }
+
+        const metaTheme = document.querySelector('meta[name="theme-color"]');
+        if (metaTheme) {
+          metaTheme.setAttribute('content', nextTheme === 'dark' ? '#0B132B' : '#0D5BFF');
         }
       }
       set({ theme: nextTheme });

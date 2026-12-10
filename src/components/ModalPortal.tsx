@@ -64,7 +64,7 @@ export default function ModalPortal({
   labelledBy,
   describedBy,
   ariaLabel,
-  overlayClassName = 'bg-slate-950/75 backdrop-blur-xs p-2 sm:p-4 lg:p-6',
+  overlayClassName = 'bg-slate-950/70 backdrop-blur-md p-2 sm:p-4 lg:p-6',
   closeOnBackdropClick = true,
   closeOnEscape = true,
   lockScroll = true,
