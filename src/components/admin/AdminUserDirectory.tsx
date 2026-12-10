@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useRef, useEffect, useDeferredValue } from 'react';
 import { createPortal } from 'react-dom';
-import { User, useAppStore } from '../../store';
+import { User, VerificationAuditRecord, useAppStore } from '../../store';
 import {
   Search,
   Filter,
@@ -26,8 +26,10 @@ import {
   MoreVertical,
   UserCog,
   RotateCcw,
+  Lock,
 } from 'lucide-react';
 import AdminSendMailModal from './AdminSendMailModal';
+import AdminManualVerificationModal from './AdminManualVerificationModal';
 import ModalPortal from '../ModalPortal';
 import { useBackHandler } from '../../utils/mobileWebView';
 import UserAvatar from '../UserAvatar';
@@ -97,6 +99,9 @@ const PAGE_SIZE = 15;
 
 export default function AdminUserDirectory({ users, updateUser, currentUser, onMessageUser }: AdminUserDirectoryProps) {
   const deleteUser = useAppStore((state) => state.deleteUser);
+  const manuallyVerifyTutor = useAppStore((state) => state.manuallyVerifyTutor);
+  const revokeTutorVerification = useAppStore((state) => state.revokeTutorVerification);
+  const fetchTutorVerificationAudits = useAppStore((state) => state.fetchTutorVerificationAudits);
 
   const [searchTerm, setSearchTerm] = useState('');
   const [roleFilter, setRoleFilter] = useState<'all' | 'student' | 'tutor' | 'admin'>('all');
@@ -115,7 +120,33 @@ export default function AdminUserDirectory({ users, updateUser, currentUser, onM
   const [inspectingUser, setInspectingUser] = useState<User | null>(null);
   const [emailModalUser, setEmailModalUser] = useState<User | null>(null);
   const [previewDoc, setPreviewDoc] = useState<VerificationDocDescriptor | null>(null);
+  const [manualVerifyModal, setManualVerifyModal] = useState<{
+    tutor: User;
+    mode: 'manual_approve' | 'revoke';
+  } | null>(null);
+  const [manualVerifyLoading, setManualVerifyLoading] = useState(false);
+  const [inspectAudits, setInspectAudits] = useState<VerificationAuditRecord[]>([]);
+  const [inspectAuditsLoading, setInspectAuditsLoading] = useState(false);
   const deferredSearchTerm = useDeferredValue(searchTerm);
+
+  useEffect(() => {
+    let active = true;
+    if (!inspectingUser || inspectingUser.role !== 'tutor') {
+      setInspectAudits([]);
+      return;
+    }
+    setInspectAuditsLoading(true);
+    fetchTutorVerificationAudits(inspectingUser.id)
+      .then((records) => {
+        if (active) setInspectAudits(records);
+      })
+      .finally(() => {
+        if (active) setInspectAuditsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [inspectingUser?.id, inspectingUser?.role, inspectingUser?.isVerified, fetchTutorVerificationAudits]);
 
   // Inline editors inside Inspect modal
   const [editingBalance, setEditingBalance] = useState(false);
@@ -417,43 +448,57 @@ export default function AdminUserDirectory({ users, updateUser, currentUser, onM
 
   const handleToggleVerification = (user: User) => {
     setOpenActionMenuId(null);
-    const isCurrentlyVerified = !!user.isVerified;
-    const confirmMsg = isCurrentlyVerified
-      ? `Revoke verified status badge for ${user.name}?`
-      : `Manually grant Verified status badge to ${user.name}?`;
+    const verif = getTutorVerificationStatus(user);
+    const isCurrentlyVerified = verif.overall === 'approved';
+    setManualVerifyModal({
+      tutor: user,
+      mode: isCurrentlyVerified ? 'revoke' : 'manual_approve',
+    });
+  };
 
-    triggerConfirm(
-      isCurrentlyVerified ? 'Revoke Verification' : 'Grant Verification',
-      confirmMsg,
-      async () => {
-        setUpdatingUserId(user.id);
-        try {
-          await updateUser(user.id, {
-            isVerified: !isCurrentlyVerified,
-            nidStatus: !isCurrentlyVerified ? 'approved' : 'rejected',
-            academicStatus: !isCurrentlyVerified ? 'approved' : 'rejected',
-          });
-          setInspectingUser((prev) =>
-            prev?.id === user.id
-              ? {
-                  ...prev,
-                  isVerified: !isCurrentlyVerified,
-                  nidStatus: !isCurrentlyVerified ? 'approved' : 'rejected',
-                  academicStatus: !isCurrentlyVerified ? 'approved' : 'rejected',
-                }
-              : prev
-          );
-          showToast('Verification badge status updated.');
-        } catch (err) {
-          console.error(err);
-          showToast('Failed to update verification badge status.', 'error');
-        } finally {
-          setUpdatingUserId(null);
-        }
-      },
-      isCurrentlyVerified ? 'Revoke Badge' : 'Verify Badge',
-      isCurrentlyVerified
-    );
+  const handleConfirmManualVerification = async (reason: string) => {
+    if (!manualVerifyModal) return;
+    const { tutor, mode } = manualVerifyModal;
+    setManualVerifyLoading(true);
+    setUpdatingUserId(tutor.id);
+    try {
+      if (mode === 'manual_approve') {
+        await manuallyVerifyTutor(tutor.id, reason);
+        setInspectingUser((prev) =>
+          prev?.id === tutor.id
+            ? {
+                ...prev,
+                isVerified: true,
+                verificationStatus: 'approved',
+                verificationMethod: 'manual_admin',
+                verifiedBy: currentUser.id,
+                verifiedAt: new Date().toISOString(),
+              }
+            : prev
+        );
+        showToast(`${tutor.name || 'Tutor'} manually verified by Admin.`);
+      } else {
+        await revokeTutorVerification(tutor.id, reason);
+        setInspectingUser((prev) =>
+          prev?.id === tutor.id
+            ? {
+                ...prev,
+                isVerified: false,
+                verificationStatus: 'not_submitted',
+                verificationMethod: 'none',
+              }
+            : prev
+        );
+        showToast(`Verification revoked for ${tutor.name || 'tutor'}.`);
+      }
+      setManualVerifyModal(null);
+    } catch (err: any) {
+      console.error(err);
+      showToast(err?.message || 'Failed to update tutor verification.', 'error');
+    } finally {
+      setManualVerifyLoading(false);
+      setUpdatingUserId(null);
+    }
   };
 
   const handleToggleHomeVisibility = (user: User) => {
@@ -571,7 +616,10 @@ export default function AdminUserDirectory({ users, updateUser, currentUser, onM
     }
     const status = getTutorVerificationStatus(user);
     if (status.overall === 'approved') {
-      return { label: 'Verified', tone: 'verified' as const };
+      return {
+        label: status.isManuallyVerified ? 'Verified (Admin)' : 'Verified (Doc)',
+        tone: 'verified' as const,
+      };
     }
     if (status.overall === 'pending_review') {
       return { label: 'Pending Review', tone: 'pending' as const };
@@ -1433,36 +1481,107 @@ export default function AdminUserDirectory({ users, updateUser, currentUser, onM
                       </div>
                     )}
 
-                    <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2 text-xs">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-slate-500 dark:text-slate-400 font-semibold">NID Check</span>
-                        <span
-                          className={`font-bold uppercase ${
-                            inspectingUser.nidStatus === 'approved'
-                              ? 'text-emerald-600 dark:text-emerald-400'
-                              : inspectingUser.nidStatus === 'rejected'
-                              ? 'text-rose-600 dark:text-rose-400'
-                              : 'text-amber-600 dark:text-amber-400'
-                          }`}
-                        >
-                          {inspectingUser.nidStatus || 'N/A'}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-slate-500 dark:text-slate-400 font-semibold">Academic Check</span>
-                        <span
-                          className={`font-bold uppercase ${
-                            inspectingUser.academicStatus === 'approved'
-                              ? 'text-emerald-600 dark:text-emerald-400'
-                              : inspectingUser.academicStatus === 'rejected'
-                              ? 'text-rose-600 dark:text-rose-400'
-                              : 'text-amber-600 dark:text-amber-400'
-                          }`}
-                        >
-                          {inspectingUser.academicStatus || 'N/A'}
-                        </span>
-                      </div>
-                    </div>
+                    {(() => {
+                      const inspectVerif = getTutorVerificationStatus(inspectingUser);
+                      const formatDocLabel = (status: string, hasSub: boolean) => {
+                        if (!hasSub) return 'Not Uploaded';
+                        if (status === 'approved') return 'Approved';
+                        if (status === 'rejected') return 'Rejected';
+                        return 'Pending';
+                      };
+                      return (
+                        <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-2 text-xs">
+                          {inspectingUser.role === 'tutor' && (
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-slate-500 dark:text-slate-400 font-semibold">Method</span>
+                              <span
+                                className={`font-bold ${
+                                  inspectVerif.overall === 'approved'
+                                    ? 'text-emerald-600 dark:text-emerald-400'
+                                    : 'text-slate-500 dark:text-slate-400'
+                                }`}
+                              >
+                                {inspectVerif.overall === 'approved'
+                                  ? inspectVerif.isManuallyVerified
+                                    ? 'Manually Verified by Admin'
+                                    : 'Document Verified'
+                                  : inspectVerif.label}
+                              </span>
+                            </div>
+                          )}
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-slate-500 dark:text-slate-400 font-semibold">NID Check</span>
+                            <span
+                              className={`font-bold uppercase ${
+                                inspectVerif.nidStatus === 'approved'
+                                  ? 'text-emerald-600 dark:text-emerald-400'
+                                  : inspectVerif.nidStatus === 'rejected'
+                                  ? 'text-rose-600 dark:text-rose-400'
+                                  : inspectVerif.hasNidSubmission
+                                  ? 'text-amber-600 dark:text-amber-400'
+                                  : 'text-slate-400 dark:text-slate-500'
+                              }`}
+                            >
+                              {formatDocLabel(inspectVerif.nidStatus, inspectVerif.hasNidSubmission)}
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-slate-500 dark:text-slate-400 font-semibold">Academic Check</span>
+                            <span
+                              className={`font-bold uppercase ${
+                                inspectVerif.academicStatus === 'approved'
+                                  ? 'text-emerald-600 dark:text-emerald-400'
+                                  : inspectVerif.academicStatus === 'rejected'
+                                  ? 'text-rose-600 dark:text-rose-400'
+                                  : inspectVerif.hasAcademicSubmission
+                                  ? 'text-amber-600 dark:text-amber-400'
+                                  : 'text-slate-400 dark:text-slate-500'
+                              }`}
+                            >
+                              {formatDocLabel(inspectVerif.academicStatus, inspectVerif.hasAcademicSubmission)}
+                            </span>
+                          </div>
+                          {inspectingUser.role === 'tutor' && (
+                            <div className="pt-2 border-t border-slate-200/70 dark:border-slate-800/80 space-y-1.5">
+                              <div className="flex items-center justify-between text-[11px] font-bold text-slate-600 dark:text-slate-300">
+                                <span className="inline-flex items-center gap-1">
+                                  <Lock className="w-3 h-3 text-[#0D5BFF]" />
+                                  Admin Audit Log
+                                </span>
+                                {inspectAuditsLoading && <span className="text-[10px] text-slate-400">Loading...</span>}
+                              </div>
+                              {inspectAudits.length === 0 && !inspectAuditsLoading ? (
+                                <p className="text-[11px] text-slate-400">No audit entries recorded yet.</p>
+                              ) : (
+                                <div className="space-y-1.5 max-h-28 overflow-y-auto pr-1">
+                                  {inspectAudits.slice(0, 4).map((audit) => (
+                                    <div
+                                      key={audit.id}
+                                      className="p-2 rounded-lg bg-white dark:bg-slate-950/70 border border-slate-200/70 dark:border-slate-800 text-[11px]"
+                                    >
+                                      <div className="flex items-center justify-between gap-1 font-bold text-slate-700 dark:text-slate-200">
+                                        <span className="capitalize">{audit.action.replace('_', ' ')}</span>
+                                        <span className="text-[10px] text-slate-400">
+                                          {new Date(audit.timestamp).toLocaleDateString()}
+                                        </span>
+                                      </div>
+                                      {audit.verificationReason && (
+                                        <p className="text-slate-600 dark:text-slate-300 mt-0.5 break-words">
+                                          {audit.verificationReason}
+                                        </p>
+                                      )}
+                                      <p className="text-[10px] text-slate-400 mt-0.5">
+                                        By {audit.adminName || audit.adminEmail || audit.adminId}
+                                      </p>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </div>
 
                   {/* Role & Gender quick selectors */}
@@ -1995,6 +2114,15 @@ export default function AdminUserDirectory({ users, updateUser, currentUser, onM
           onSuccess={(msg) => showToast(msg, 'success')}
         />
       )}
+
+      {/* Manual Admin Verification / Revocation Confirmation Modal */}
+      <AdminManualVerificationModal
+        tutor={manualVerifyModal?.tutor || null}
+        mode={manualVerifyModal?.mode || 'manual_approve'}
+        isSubmitting={manualVerifyLoading}
+        onClose={() => setManualVerifyModal(null)}
+        onConfirm={handleConfirmManualVerification}
+      />
 
       {/* Toast Alert (Portaled above modals) */}
       {toast && typeof document !== 'undefined' && createPortal(

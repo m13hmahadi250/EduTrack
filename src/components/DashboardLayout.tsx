@@ -23,9 +23,14 @@ import {
   Wallet
 } from 'lucide-react';
 import { useBackHandler, useVirtualKeyboardOpen } from '../utils/mobileWebView';
+import { AdminPreviewBanner } from './admin/AdminRolePreviewControls';
+import {
+  isAdminPreviewActive,
+  resolveSafeAdminPreviewRole,
+} from '../../shared/adminPreview';
 
 const DashboardLayout = memo(function DashboardLayout({ children }: { children: React.ReactNode }) {
-  const { currentUser, theme, toggleTheme, messages } = useAppStore();
+  const { currentUser, adminPreviewRole, theme, toggleTheme, messages } = useAppStore();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -44,17 +49,25 @@ const DashboardLayout = memo(function DashboardLayout({ children }: { children: 
     return () => window.removeEventListener('edutrack-tour-drawer', handleTourDrawer);
   }, []);
 
-  const isTutor = currentUser?.role === 'tutor';
-  const isStudent = currentUser?.role === 'student';
-  const isAdmin = currentUser?.role === 'admin';
+  const safePreviewRole = resolveSafeAdminPreviewRole(currentUser, adminPreviewRole);
+  const isPreview = isAdminPreviewActive(currentUser, safePreviewRole);
+  const effectiveNavRole = isPreview
+    ? safePreviewRole === 'tutor'
+      ? 'tutor'
+      : 'student'
+    : currentUser?.role;
+
+  const isTutor = effectiveNavRole === 'tutor';
+  const isStudent = effectiveNavRole === 'student';
+  const isAdmin = effectiveNavRole === 'admin';
   const currentUserId = currentUser?.id || '';
 
   const totalUnreadMessages = useMemo(
     () =>
-      currentUserId && Array.isArray(messages)
+      !isPreview && currentUserId && Array.isArray(messages)
         ? messages.filter((m) => m && m.receiverId === currentUserId && !m.isRead).length
         : 0,
-    [messages, currentUserId]
+    [messages, currentUserId, isPreview]
   );
 
   const navItems = useMemo(() => [
@@ -111,7 +124,7 @@ const DashboardLayout = memo(function DashboardLayout({ children }: { children: 
               EduTrack
             </span>
             <span className="text-[11px] font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider -mt-0.5">
-              {currentUser.role} App
+              {isPreview ? `Preview: ${safePreviewRole}` : `${currentUser.role} App`}
             </span>
           </div>
         </div>
@@ -204,8 +217,9 @@ const DashboardLayout = memo(function DashboardLayout({ children }: { children: 
 
       {/* Main App Content View Container — intentionally omits z-index so fixed modals never trap behind sidebar */}
       <main className={`relative flex-grow p-3.5 sm:p-5 lg:p-7 overflow-x-clip ${isKeyboardOpen ? 'pb-4' : 'pb-24'} lg:pb-8 max-w-[1400px] mx-auto w-full min-w-0`}>
+        <AdminPreviewBanner />
         <motion.div
-          key={location.pathname}
+          key={`${location.pathname}:${safePreviewRole}`}
           initial={{ opacity: 0, y: 6 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.22, ease: ROYAL_EASE }}

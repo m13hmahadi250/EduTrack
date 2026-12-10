@@ -94,6 +94,8 @@ export function matchesTuitionClassFilter(tuitionClass: unknown, selectedClass: 
 
 export function isTutorVerified(tutor: any): boolean {
   if (!tutor || typeof tutor !== 'object') return false;
+  if (tutor.isBlocked === true) return false;
+  if (tutor.isVerified === false) return false;
   return Boolean(
     tutor.isVerified === true ||
       tutor.verified === true ||

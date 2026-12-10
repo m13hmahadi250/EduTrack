@@ -55,8 +55,14 @@ export interface ProfileCompletionUserInput {
   teachingMode?: string;
   bio?: string;
   availabilitySlots?: Record<string, string[]>;
-  // Verification (kept strictly separate from completion)
+  // Verification (kept strictly separate from completion & actual document uploads)
   isVerified?: boolean;
+  isBlocked?: boolean;
+  verificationStatus?: 'not_submitted' | 'pending' | 'approved' | 'rejected' | string;
+  verificationMethod?: 'document' | 'manual_admin' | 'none' | string;
+  verifiedBy?: string;
+  verifiedAt?: string;
+  rejectionReason?: string;
   nidNumber?: string;
   nidFrontImg?: string;
   nidBackImg?: string;
@@ -95,6 +101,7 @@ export type RoleMarketplaceAccessStatus =
   | 'loading'
   | 'unauthenticated'
   | 'allowed'
+  | 'restricted_blocked'
   | 'restricted_incomplete_profile'
   | 'restricted_verification_unsubmitted'
   | 'restricted_verification_pending'
@@ -125,6 +132,8 @@ export const PROFILE_COMPLETED_CONFIRMATION = {
     'Your mandatory profile information is 100% complete. All eligible marketplace features are unlocked.',
 } as const;
 
+export type TutorVerificationMethod = 'document' | 'manual_admin' | 'none';
+
 export type TutorVerificationOverallStatus =
   | 'not_submitted'
   | 'pending_review'
@@ -139,8 +148,15 @@ export interface TutorVerificationSummary {
   nidStatus: 'not_submitted' | 'pending' | 'approved' | 'rejected';
   academicStatus: 'not_submitted' | 'pending' | 'approved' | 'rejected';
   isVerified: boolean;
+  verificationMethod: TutorVerificationMethod;
+  isManuallyVerified: boolean;
+  isLegacyVerified: boolean;
+  hasSubmittedAnyDocument: boolean;
   hasNidSubmission: boolean;
   hasAcademicSubmission: boolean;
+  verifiedBy?: string;
+  verifiedAt?: string;
+  rejectionReason?: string;
 }
 
 const PLACEHOLDER_STRINGS = new Set([
@@ -351,19 +367,29 @@ export function getTutorVerificationStatus(
       nidStatus: 'not_submitted',
       academicStatus: 'not_submitted',
       isVerified: false,
+      verificationMethod: 'none',
+      isManuallyVerified: false,
+      isLegacyVerified: false,
+      hasSubmittedAnyDocument: false,
       hasNidSubmission: false,
       hasAcademicSubmission: false,
     };
   }
 
+  // Strictly reflect actual uploaded identity documents (never fabricate uploads)
   const hasNidSubmission =
     isMeaningfulValue(user.nidFrontImg) ||
-    (isMeaningfulValue(user.nidNumber) && isMeaningfulValue((user as any).nidBackImg));
+    isMeaningfulValue((user as any).nidBackImg);
   const hasAcademicSubmission =
     Array.isArray(user.documents) && user.documents.some((d) => isMeaningfulValue(d));
+  const hasSubmittedAnyDocument = hasNidSubmission || hasAcademicSubmission;
+
+  const isExplicitManualMethod = user.verificationMethod === 'manual_admin';
+  const isExplicitDocumentMethod = user.verificationMethod === 'document';
+  const rejectionReason = cleanMeaningfulString(user.rejectionReason) || undefined;
 
   const nidStatus: TutorVerificationSummary['nidStatus'] =
-    user.nidStatus === 'approved'
+    user.nidStatus === 'approved' && (!isExplicitManualMethod || hasNidSubmission)
       ? 'approved'
       : user.nidStatus === 'rejected'
       ? 'rejected'
@@ -372,7 +398,7 @@ export function getTutorVerificationStatus(
       : 'not_submitted';
 
   const academicStatus: TutorVerificationSummary['academicStatus'] =
-    user.academicStatus === 'approved'
+    user.academicStatus === 'approved' && (!isExplicitManualMethod || hasAcademicSubmission)
       ? 'approved'
       : user.academicStatus === 'rejected'
       ? 'rejected'
@@ -382,31 +408,62 @@ export function getTutorVerificationStatus(
 
   const hasAnyRejection = nidStatus === 'rejected' || academicStatus === 'rejected';
   const hasAnyApproval = nidStatus === 'approved' || academicStatus === 'approved';
+  const isBlocked = user.isBlocked === true;
 
-  // One-Document Verification Rule:
-  // A tutor is verified if user.isVerified is true OR at least one submitted identity document
-  // (NID OR University/College ID) is approved without an active unaddressed rejection.
-  if (user.isVerified || (hasAnyApproval && !hasAnyRejection)) {
+  // Legitimate Verification Methods:
+  // 1. Document-Based Verification: Tutor submits NID OR College/University ID and Admin approves.
+  // 2. Manual Admin Verification (Exception): Authorized Admin independently approves tutor without uploaded documents.
+  // 3. Legacy Manually Approved Tutors: isVerified === true with missing doc/method metadata are treated as verified safely without inventing docs.
+  // Note: Explicit revocation sets isVerified = false (and clears approval), immediately revoking access.
+  const isAdminApproved =
+    user.isVerified === true ||
+    (user.isVerified !== false && hasAnyApproval && !hasAnyRejection);
+
+  if (isAdminApproved) {
+    const isManualNoDocs =
+      isExplicitManualMethod ||
+      (!isExplicitDocumentMethod && !hasSubmittedAnyDocument && !hasAnyApproval);
+    const isLegacyVerified =
+      user.isVerified === true &&
+      !isExplicitManualMethod &&
+      !isExplicitDocumentMethod &&
+      !hasSubmittedAnyDocument;
+    const resolvedMethod: TutorVerificationMethod = isManualNoDocs ? 'manual_admin' : 'document';
+
+    const description =
+      resolvedMethod === 'manual_admin'
+        ? hasSubmittedAnyDocument
+          ? 'Your tutor account has been verified directly by an authorized EduTrack Bangladesh administrator.'
+          : 'Your tutor account has been verified directly by an authorized EduTrack Bangladesh administrator. Uploading an NID or University/College ID is optional.'
+        : nidStatus === 'approved' && academicStatus === 'approved'
+        ? 'Your National ID and institutional credentials are verified by EduTrack.'
+        : nidStatus === 'approved'
+        ? 'Your National ID (NID) is verified by EduTrack.'
+        : academicStatus === 'approved'
+        ? 'Your University/College ID Card is verified by EduTrack.'
+        : 'Your identity credentials are verified by EduTrack.';
+
     return {
       overall: 'approved',
-      label: 'Verified Educator',
-      description:
-        nidStatus === 'approved' && academicStatus === 'approved'
-          ? 'Your National ID and institutional credentials are verified by EduTrack.'
-          : nidStatus === 'approved'
-          ? 'Your National ID (NID) is verified by EduTrack.'
-          : academicStatus === 'approved'
-          ? 'Your University/College ID Card is verified by EduTrack.'
-          : 'Your identity credentials are verified by EduTrack.',
-      nidStatus: user.isVerified && nidStatus === 'not_submitted' && academicStatus === 'not_submitted' ? 'approved' : nidStatus,
-      academicStatus: user.isVerified && nidStatus === 'not_submitted' && academicStatus === 'not_submitted' ? 'approved' : academicStatus,
-      isVerified: true,
-      hasNidSubmission: hasNidSubmission || nidStatus === 'approved' || Boolean(user.isVerified),
-      hasAcademicSubmission: hasAcademicSubmission || academicStatus === 'approved' || Boolean(user.isVerified),
+      label: resolvedMethod === 'manual_admin' ? 'Identity Verified by Admin' : 'Verified Educator',
+      description,
+      // Keep actual document statuses separate from Admin approval status (never fabricate uploads)
+      nidStatus,
+      academicStatus,
+      isVerified: !isBlocked,
+      verificationMethod: resolvedMethod,
+      isManuallyVerified: resolvedMethod === 'manual_admin',
+      isLegacyVerified,
+      hasSubmittedAnyDocument,
+      hasNidSubmission,
+      hasAcademicSubmission,
+      verifiedBy: cleanMeaningfulString(user.verifiedBy) || undefined,
+      verifiedAt: cleanMeaningfulString(user.verifiedAt) || undefined,
     };
   }
 
   if (
+    user.verificationStatus === 'rejected' ||
     (nidStatus === 'rejected' && academicStatus === 'rejected') ||
     (nidStatus === 'rejected' && !hasAcademicSubmission && academicStatus === 'not_submitted') ||
     (academicStatus === 'rejected' && !hasNidSubmission && nidStatus === 'not_submitted')
@@ -414,13 +471,19 @@ export function getTutorVerificationStatus(
     return {
       overall: 'rejected',
       label: 'Verification Rejected',
-      description:
-        'Your submitted identity document could not be verified. Please upload a clear National ID (NID) or University/College ID Card.',
+      description: rejectionReason
+        ? `Verification rejected: ${rejectionReason}. Please upload a clear National ID (NID) or University/College ID Card to resubmit.`
+        : 'Your submitted identity document could not be verified. Please upload a clear National ID (NID) or University/College ID Card.',
       nidStatus,
       academicStatus,
       isVerified: false,
+      verificationMethod: 'none',
+      isManuallyVerified: false,
+      isLegacyVerified: false,
+      hasSubmittedAnyDocument,
       hasNidSubmission,
       hasAcademicSubmission,
+      rejectionReason,
     };
   }
 
@@ -428,13 +491,19 @@ export function getTutorVerificationStatus(
     return {
       overall: 'changes_required',
       label: 'Additional Information Required',
-      description:
-        'A submitted verification document requires attention. Please re-upload a clear file or provide an alternative ID.',
+      description: rejectionReason
+        ? `Attention needed: ${rejectionReason}. Please re-upload a clear file or provide an alternative ID.`
+        : 'A submitted verification document requires attention. Please re-upload a clear file or provide an alternative ID.',
       nidStatus,
       academicStatus,
       isVerified: false,
+      verificationMethod: 'none',
+      isManuallyVerified: false,
+      isLegacyVerified: false,
+      hasSubmittedAnyDocument,
       hasNidSubmission,
       hasAcademicSubmission,
+      rejectionReason,
     };
   }
 
@@ -451,6 +520,10 @@ export function getTutorVerificationStatus(
       nidStatus,
       academicStatus,
       isVerified: false,
+      verificationMethod: 'none',
+      isManuallyVerified: false,
+      isLegacyVerified: false,
+      hasSubmittedAnyDocument,
       hasNidSubmission,
       hasAcademicSubmission,
     };
@@ -464,6 +537,10 @@ export function getTutorVerificationStatus(
     nidStatus: 'not_submitted',
     academicStatus: 'not_submitted',
     isVerified: false,
+    verificationMethod: 'none',
+    isManuallyVerified: false,
+    isLegacyVerified: false,
+    hasSubmittedAnyDocument: false,
     hasNidSubmission: false,
     hasAcademicSubmission: false,
   };
@@ -1035,6 +1112,30 @@ export function evaluateRoleMarketplaceAccess(
     };
   }
 
+  if (rawUser.isBlocked === true && rawUser.role !== 'admin') {
+    const blockedRole =
+      rawUser.role === 'tutor'
+        ? 'tutor'
+        : completion.accountType === 'guardian'
+        ? 'guardian'
+        : 'student';
+    return {
+      allowed: false,
+      status: 'restricted_blocked',
+      role: blockedRole,
+      targetResource: blockedRole === 'tutor' ? 'tuition_opportunities' : 'tutor_listings',
+      completion,
+      verification: blockedRole === 'tutor' ? getTutorVerificationStatus(rawUser) : undefined,
+      title: 'Account Suspended',
+      messageBn:
+        'আপনার অ্যাকাউন্টটি সাময়িকভাবে স্থগিত করা হয়েছে। সহায়তার জন্য EduTrack Bangladesh সাপোর্টে যোগাযোগ করুন।',
+      messageEn:
+        'Your account is currently suspended. Marketplace actions, applications, and listings are restricted until an administrator reactivates your account.',
+      ctaLabel: 'Contact Support',
+      primaryMissingFieldId: '',
+    };
+  }
+
   if (rawUser.role === 'tutor') {
     const verification = getTutorVerificationStatus(rawUser);
 
@@ -1049,13 +1150,13 @@ export function evaluateRoleMarketplaceAccess(
         title: 'Complete Your Tutor Profile',
         messageBn: 'নতুন টিউশন খুঁজতে আপনার প্রোফাইলের প্রয়োজনীয় তথ্যগুলো সম্পূর্ণ করুন।',
         messageEn:
-          'Please complete all mandatory tutor profile details below, and ensure your identity document is approved by Admin, to unlock available tuition opportunities and student listings.',
+          'Please complete all mandatory tutor profile details below, and ensure your account is verified by Admin, to unlock available tuition opportunities and student listings.',
         ctaLabel: 'Complete Now',
         primaryMissingFieldId: completion.firstMissingFieldId || 'tutor-field-university',
       };
     }
 
-    if (verification.overall === 'approved') {
+    if (verification.overall === 'approved' && verification.isVerified) {
       return {
         allowed: true,
         status: 'allowed',

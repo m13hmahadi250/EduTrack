@@ -5927,6 +5927,361 @@ async function runTests() {
           assert.equal(heroStageSrc.includes('data-testid="hero-ambient-stage"'), true);
           assert.equal(homeSrc.includes("<HeroAmbientStage"), true);
         });
+
+        // ============================================================
+        console.log("\n--- SECTION 39: Admin Manual Tutor Verification, Admin Role Preview & System-Wide Logic Audit ---");
+
+        await test("Manual Admin Verification, Document Verification, Legacy Approved, Rejected, Revoked & Blocked Tutors follow centralized rules accurately", async () => {
+          const {
+            getTutorVerificationStatus,
+            calculateProfileCompletion,
+            evaluateRoleMarketplaceAccess,
+          } = await import("../shared/profileCompletion.ts");
+          const { isTutorVerified, isTutorEligibleForStudentSearch } = await import("../shared/tutorListing.ts");
+
+          const baseCompleteTutor = {
+            role: "tutor" as const,
+            name: "Dr. Farhan Rahman",
+            phone: "01711223344",
+            university: "BUET",
+            course: "CSE",
+            year: "4th Year",
+            subjects: ["Mathematics", "Physics"],
+            classes: ["Class 9 - 10 (SSC)", "Class 11 - 12 (HSC)"],
+            district: "Dhaka",
+            thana: "Dhanmondi",
+            area: "Dhanmondi 27",
+            experience: "4 Years",
+            hourlyRate: 8000,
+            teachingMode: "Home & Online",
+            daysPerWeek: 4,
+            availabilitySlots: {
+              Sat: ["Evening (4 PM - 7 PM)"],
+              Mon: ["Evening (4 PM - 7 PM)"],
+            },
+            bio: "Dedicated BUET engineering tutor specializing in Physics and Higher Mathematics for SSC and HSC students.",
+          };
+
+          // Scenario 1: Unverified tutor without documents
+          const unverifiedNoDocs = { ...baseCompleteTutor, isVerified: false };
+          const s1Verif = getTutorVerificationStatus(unverifiedNoDocs);
+          const s1Access = evaluateRoleMarketplaceAccess(unverifiedNoDocs);
+          assert.equal(s1Verif.overall, "not_submitted");
+          assert.equal(s1Verif.isVerified, false);
+          assert.equal(s1Verif.hasSubmittedAnyDocument, false);
+          assert.equal(s1Verif.nidStatus, "not_submitted");
+          assert.equal(s1Verif.academicStatus, "not_submitted");
+          assert.equal(s1Access.allowed, false);
+          assert.equal(s1Access.status, "restricted_verification_unsubmitted");
+          assert.equal(isTutorVerified(unverifiedNoDocs), false);
+          assert.equal(isTutorEligibleForStudentSearch(unverifiedNoDocs), false);
+
+          // Scenario 2: Tutor uploads NID only -> pending approval (NEVER auto-verified)
+          const nidPending = {
+            ...baseCompleteTutor,
+            isVerified: false,
+            nidFrontImg: "https://example.com/private-nid.jpg",
+            nidStatus: "pending" as const,
+          };
+          const s2Verif = getTutorVerificationStatus(nidPending);
+          const s2Access = evaluateRoleMarketplaceAccess(nidPending);
+          assert.equal(s2Verif.overall, "pending_review");
+          assert.equal(s2Verif.isVerified, false);
+          assert.equal(s2Verif.hasNidSubmission, true);
+          assert.equal(s2Verif.hasAcademicSubmission, false);
+          assert.equal(s2Access.allowed, false);
+          assert.equal(s2Access.status, "restricted_verification_pending");
+          assert.equal(isTutorVerified(nidPending), false);
+
+          // Scenario 3: Tutor uploads College/University ID only -> pending approval (NEVER auto-verified)
+          const acadPending = {
+            ...baseCompleteTutor,
+            isVerified: false,
+            documents: ["https://example.com/private-uni-id.jpg"],
+            academicStatus: "pending" as const,
+          };
+          const s3Verif = getTutorVerificationStatus(acadPending);
+          const s3Access = evaluateRoleMarketplaceAccess(acadPending);
+          assert.equal(s3Verif.overall, "pending_review");
+          assert.equal(s3Verif.isVerified, false);
+          assert.equal(s3Verif.hasNidSubmission, false);
+          assert.equal(s3Verif.hasAcademicSubmission, true);
+          assert.equal(s3Access.allowed, false);
+          assert.equal(s3Access.status, "restricted_verification_pending");
+          assert.equal(isTutorVerified(acadPending), false);
+
+          // Scenario 4: Admin approves tutor via document verification (1 doc approved)
+          const docApproved = {
+            ...baseCompleteTutor,
+            isVerified: true,
+            verificationStatus: "approved" as const,
+            verificationMethod: "document" as const,
+            nidFrontImg: "https://example.com/private-nid.jpg",
+            nidStatus: "approved" as const,
+            verifiedBy: "admin_1",
+            verifiedAt: "2026-12-01T10:00:00.000Z",
+          };
+          const s4Verif = getTutorVerificationStatus(docApproved);
+          const s4Access = evaluateRoleMarketplaceAccess(docApproved);
+          assert.equal(s4Verif.overall, "approved");
+          assert.equal(s4Verif.isVerified, true);
+          assert.equal(s4Verif.verificationMethod, "document");
+          assert.equal(s4Verif.isManuallyVerified, false);
+          assert.equal(s4Verif.nidStatus, "approved");
+          assert.equal(s4Verif.academicStatus, "not_submitted");
+          assert.equal(s4Access.allowed, true);
+          assert.equal(s4Access.status, "allowed");
+          assert.equal(isTutorVerified(docApproved), true);
+          assert.equal(isTutorEligibleForStudentSearch(docApproved), true);
+
+          // Scenario 5: Admin manually approves tutor without uploaded documents
+          const manualApproved = {
+            ...baseCompleteTutor,
+            isVerified: true,
+            verificationStatus: "approved" as const,
+            verificationMethod: "manual_admin" as const,
+            verifiedBy: "admin_1",
+            verifiedAt: "2026-12-05T10:00:00.000Z",
+          };
+          const s5Verif = getTutorVerificationStatus(manualApproved);
+          const s5Completion = calculateProfileCompletion(manualApproved);
+          const s5Access = evaluateRoleMarketplaceAccess(manualApproved);
+          assert.equal(s5Verif.overall, "approved");
+          assert.equal(s5Verif.isVerified, true);
+          assert.equal(s5Verif.verificationMethod, "manual_admin");
+          assert.equal(s5Verif.isManuallyVerified, true);
+          assert.equal(s5Verif.label, "Identity Verified by Admin");
+          // NEVER falsely claims NID or Academic ID was uploaded!
+          assert.equal(s5Verif.hasSubmittedAnyDocument, false);
+          assert.equal(s5Verif.hasNidSubmission, false);
+          assert.equal(s5Verif.hasAcademicSubmission, false);
+          assert.equal(s5Verif.nidStatus, "not_submitted");
+          assert.equal(s5Verif.academicStatus, "not_submitted");
+          // Zero profile completion penalty & full unlock
+          assert.equal(s5Completion.percentage, 100);
+          assert.equal(s5Completion.isComplete, true);
+          assert.equal(s5Access.allowed, true);
+          assert.equal(s5Access.status, "allowed");
+          assert.equal(isTutorVerified(manualApproved), true);
+          assert.equal(isTutorEligibleForStudentSearch(manualApproved), true);
+
+          // Scenario 6: Legacy approved tutor (isVerified: true, missing new verification fields & docs)
+          const legacyApproved = {
+            ...baseCompleteTutor,
+            isVerified: true,
+          };
+          const s6Verif = getTutorVerificationStatus(legacyApproved);
+          const s6Access = evaluateRoleMarketplaceAccess(legacyApproved);
+          assert.equal(s6Verif.overall, "approved");
+          assert.equal(s6Verif.isVerified, true);
+          assert.equal(s6Verif.isLegacyVerified, true);
+          assert.equal(s6Verif.isManuallyVerified, true);
+          assert.equal(s6Verif.hasSubmittedAnyDocument, false);
+          assert.equal(s6Access.allowed, true);
+          assert.equal(isTutorVerified(legacyApproved), true);
+          assert.equal(isTutorEligibleForStudentSearch(legacyApproved), true);
+
+          // Scenario 7: Rejected tutor with reason
+          const rejectedTutor = {
+            ...baseCompleteTutor,
+            isVerified: false,
+            verificationStatus: "rejected" as const,
+            nidFrontImg: "https://example.com/blurry-nid.jpg",
+            nidStatus: "rejected" as const,
+            rejectionReason: "Blurry NID photo — please upload a clearer scan.",
+          };
+          const s7Verif = getTutorVerificationStatus(rejectedTutor);
+          const s7Access = evaluateRoleMarketplaceAccess(rejectedTutor);
+          assert.equal(s7Verif.overall, "rejected");
+          assert.equal(s7Verif.isVerified, false);
+          assert.equal(s7Verif.rejectionReason, "Blurry NID photo — please upload a clearer scan.");
+          assert.equal(s7Access.allowed, false);
+          assert.equal(s7Access.status, "restricted_verification_rejected");
+          assert.equal(isTutorVerified(rejectedTutor), false);
+
+          // Scenario 8: Revoked tutor (previously manually verified, now revoked)
+          const revokedTutor = {
+            ...baseCompleteTutor,
+            isVerified: false,
+            verificationStatus: "revoked" as const,
+            verificationMethod: "none" as const,
+          };
+          const s8Verif = getTutorVerificationStatus(revokedTutor);
+          const s8Access = evaluateRoleMarketplaceAccess(revokedTutor);
+          assert.equal(s8Verif.overall, "not_submitted");
+          assert.equal(s8Verif.isVerified, false);
+          assert.equal(s8Access.allowed, false);
+          assert.equal(s8Access.status, "restricted_verification_unsubmitted");
+          assert.equal(isTutorVerified(revokedTutor), false);
+          assert.equal(isTutorEligibleForStudentSearch(revokedTutor), false);
+
+          // Scenario 9: Blocked verified tutor is restricted EVERYWHERE
+          const blockedVerifiedTutor = {
+            ...manualApproved,
+            isBlocked: true,
+          };
+          const s9Verif = getTutorVerificationStatus(blockedVerifiedTutor);
+          const s9Access = evaluateRoleMarketplaceAccess(blockedVerifiedTutor);
+          assert.equal(s9Verif.isVerified, false);
+          assert.equal(s9Access.allowed, false);
+          assert.equal(s9Access.status, "restricted_blocked");
+          assert.equal(isTutorVerified(blockedVerifiedTutor), false);
+          assert.equal(isTutorEligibleForStudentSearch(blockedVerifiedTutor), false);
+        });
+
+        await test("Admin Role Preview helpers enforce Admin-only gating, synthetic isolation, and Verified/Unverified Tutor preview modes", async () => {
+          const {
+            ADMIN_PREVIEW_SYNTHETIC_IDS,
+            canUseAdminPreview,
+            resolveSafeAdminPreviewRole,
+            isAdminPreviewActive,
+            getAdminPreviewLabel,
+            isSyntheticPreviewUserId,
+            buildAdminPreviewUser,
+            buildAdminPreviewGuardianChildProfiles,
+          } = await import("../shared/adminPreview.ts");
+
+          const adminUser = {
+            id: "admin_uid_1",
+            name: "Super Admin",
+            email: "edutrackbangladesh@gmail.com",
+            role: "admin" as const,
+            isVerified: true,
+            isBlocked: false,
+          };
+          const studentUser = {
+            id: "student_uid_1",
+            name: "Ayesha",
+            email: "ayesha@example.com",
+            role: "student" as const,
+          };
+          const tutorUser = {
+            id: "tutor_uid_1",
+            name: "Tariq",
+            email: "tariq@example.com",
+            role: "tutor" as const,
+            isVerified: true,
+          };
+          const blockedAdmin = { ...adminUser, isBlocked: true };
+
+          // Scenario 10 & 13: Only active Admins can use Role Preview; non-Admins & blocked Admins strictly denied
+          assert.equal(canUseAdminPreview(adminUser), true);
+          assert.equal(canUseAdminPreview(studentUser), false);
+          assert.equal(canUseAdminPreview(tutorUser), false);
+          assert.equal(canUseAdminPreview(blockedAdmin), false);
+          assert.equal(canUseAdminPreview(null), false);
+
+          assert.equal(resolveSafeAdminPreviewRole(studentUser, "tutor"), "none");
+          assert.equal(resolveSafeAdminPreviewRole(tutorUser, "student"), "none");
+          assert.equal(isAdminPreviewActive(studentUser, "tutor"), false);
+          assert.equal(isAdminPreviewActive(adminUser, "none"), false);
+          assert.equal(isAdminPreviewActive(adminUser, "student"), true);
+          assert.equal(isAdminPreviewActive(adminUser, "guardian"), true);
+          assert.equal(isAdminPreviewActive(adminUser, "tutor"), true);
+
+          // Labels & synthetic preview users isolate real admin ID from private user data
+          assert.equal(getAdminPreviewLabel("student"), "Admin Preview — Student Panel");
+          assert.equal(getAdminPreviewLabel("guardian"), "Admin Preview — Guardian Panel");
+          assert.equal(getAdminPreviewLabel("tutor"), "Admin Preview — Tutor Panel");
+
+          const previewStudent = buildAdminPreviewUser(adminUser as any, "student");
+          assert.equal(previewStudent?.id, ADMIN_PREVIEW_SYNTHETIC_IDS.student);
+          assert.equal(previewStudent?.role, "student");
+          assert.equal(previewStudent?.accountType, "student");
+          assert.equal(isSyntheticPreviewUserId(previewStudent?.id), true);
+          assert.equal(isSyntheticPreviewUserId(adminUser.id), false);
+
+          const previewGuardian = buildAdminPreviewUser(adminUser as any, "guardian");
+          assert.equal(previewGuardian?.id, ADMIN_PREVIEW_SYNTHETIC_IDS.guardian);
+          assert.equal(previewGuardian?.accountType, "guardian");
+          const previewChildren = buildAdminPreviewGuardianChildProfiles(adminUser.id);
+          assert.equal(previewChildren.length >= 1, true);
+          assert.equal(previewChildren[0].guardianId, ADMIN_PREVIEW_SYNTHETIC_IDS.guardian);
+
+          // Verified & Unverified tutor preview toggle
+          const previewTutorVerified = buildAdminPreviewUser(adminUser as any, "tutor", { tutorVerified: true });
+          const previewTutorUnverified = buildAdminPreviewUser(adminUser as any, "tutor", { tutorVerified: false });
+          assert.equal(previewTutorVerified?.id, ADMIN_PREVIEW_SYNTHETIC_IDS.tutor);
+          assert.equal(previewTutorVerified?.isVerified, true);
+          assert.equal(previewTutorVerified?.verificationMethod, "manual_admin");
+          assert.equal(previewTutorUnverified?.isVerified, false);
+          assert.equal(previewTutorUnverified?.verificationStatus, "not_submitted");
+
+          // Non-admin cannot obtain a preview user
+          assert.equal(buildAdminPreviewUser(studentUser as any, "tutor"), null);
+        });
+
+        await test("Firestore rules, store write-guards, Admin modals, and cross-feature views enforce security & verification consistency", () => {
+          const rulesSrc = fs.readFileSync(path.resolve("firestore.rules"), "utf-8");
+          const storeSrc = fs.readFileSync(path.resolve("src/store.ts"), "utf-8");
+          const adminDashSrc = fs.readFileSync(path.resolve("src/pages/dashboard/AdminDashboard.tsx"), "utf-8");
+          const dirSrc = fs.readFileSync(path.resolve("src/components/admin/AdminUserDirectory.tsx"), "utf-8");
+          const modalSrc = fs.readFileSync(path.resolve("src/components/admin/AdminManualVerificationModal.tsx"), "utf-8");
+          const previewCtrlSrc = fs.readFileSync(path.resolve("src/components/admin/AdminRolePreviewControls.tsx"), "utf-8");
+          const routerSrc = fs.readFileSync(path.resolve("src/pages/DashboardRouter.tsx"), "utf-8");
+          const layoutSrc = fs.readFileSync(path.resolve("src/components/DashboardLayout.tsx"), "utf-8");
+          const sidebarSrc = fs.readFileSync(path.resolve("src/components/Sidebar.tsx"), "utf-8");
+          const tutorDashSrc = fs.readFileSync(path.resolve("src/pages/dashboard/TutorDashboard.tsx"), "utf-8");
+          const studentDashSrc = fs.readFileSync(path.resolve("src/pages/dashboard/StudentDashboard.tsx"), "utf-8");
+          const hubSrc = fs.readFileSync(path.resolve("src/components/TuitionMarketplaceHub.tsx"), "utf-8");
+          const sendMailSrc = fs.readFileSync(path.resolve("src/components/admin/AdminSendMailModal.tsx"), "utf-8");
+          const mapSrc = fs.readFileSync(path.resolve("src/components/admin/AdminUserMap.tsx"), "utf-8");
+          const bulkSrc = fs.readFileSync(path.resolve("src/components/admin/AdminBulkEmailer.tsx"), "utf-8");
+          const profileSrc = fs.readFileSync(path.resolve("src/pages/TeacherProfile.tsx"), "utf-8");
+
+          // Scenario 15: Firestore rules harden verification fields, private reason separation, blocked user enforcement & immutable audits
+          assert.equal(rulesSrc.includes("function isNotBlocked()"), true);
+          assert.equal(rulesSrc.includes("match /verification_audits/{auditId}"), true);
+          assert.equal(rulesSrc.includes("allow get, list: if isAdmin();"), true);
+          assert.equal(rulesSrc.includes("allow update, delete: if false;"), true);
+          assert.equal(rulesSrc.includes("data.get('verificationReason', null) == null"), true);
+          assert.equal(rulesSrc.includes("'verificationMethod'"), true);
+          assert.equal(rulesSrc.includes("'verificationStatus'"), true);
+          assert.equal(rulesSrc.includes("'verifiedBy'"), true);
+          assert.equal(rulesSrc.includes("'verifiedAt'"), true);
+
+          // Store enforces Admin-only verification methods, immutable audit writes, non-admin field stripping & read-only preview guards
+          assert.equal(storeSrc.includes("manuallyVerifyTutor:"), true);
+          assert.equal(storeSrc.includes("revokeTutorVerification:"), true);
+          assert.equal(storeSrc.includes("fetchTutorVerificationAudits:"), true);
+          assert.equal(storeSrc.includes("verification_audits"), true);
+          assert.equal(storeSrc.includes("isAdminPreviewActive(get().currentUser, get().adminPreviewRole)"), true);
+          assert.equal(storeSrc.includes("ADMIN_PREVIEW_BLOCKED_MESSAGE"), true);
+
+          // Scenario 14: TuitionMarketplaceHub blocks all direct Firestore writes during Admin Preview
+          assert.equal(hubSrc.includes("if (isAdminPreview)"), true);
+          assert.equal(hubSrc.includes("showAdminPreviewNotice()"), true);
+
+          // Scenario 10, 11, 12, 16, 17: Admin Manual Verification modal + Role Preview Switcher & Banner wired across desktop & mobile
+          assert.equal(modalSrc.includes("Manually Verify Tutor"), true);
+          assert.equal(modalSrc.includes("Private Verification Reason"), true);
+          assert.equal(modalSrc.includes("Admin-only audit log"), true);
+          assert.equal(modalSrc.includes("Revoke Tutor Verification"), true);
+          assert.equal(adminDashSrc.includes("<AdminManualVerificationModal"), true);
+          assert.equal(adminDashSrc.includes("<AdminRolePreviewSwitcher"), true);
+          assert.equal(adminDashSrc.includes("Admin-Only Verification Audit History"), true);
+          assert.equal(dirSrc.includes("<AdminManualVerificationModal"), true);
+          assert.equal(dirSrc.includes("Admin Audit Log"), true);
+          assert.equal(previewCtrlSrc.includes("Return to Admin Dashboard"), true);
+          assert.equal(previewCtrlSrc.includes("Preview Student Panel"), true);
+          assert.equal(previewCtrlSrc.includes("Preview Guardian Panel"), true);
+          assert.equal(previewCtrlSrc.includes("Preview Tutor Panel"), true);
+          assert.equal(routerSrc.includes("resolveSafeAdminPreviewRole"), true);
+          assert.equal(layoutSrc.includes("<AdminPreviewBanner />"), true);
+          assert.equal(sidebarSrc.includes("<AdminRolePreviewSwitcher"), true);
+
+          // Tutor, Student, TeacherProfile & Admin helper tools have zero legacy `nidStatus === 'approved' && academicStatus === 'approved'` contradictions
+          assert.equal(tutorDashSrc.includes("Identity Verified by Admin"), true);
+          assert.equal(tutorDashSrc.includes("Optional (Not Required)"), true);
+          assert.equal(studentDashSrc.includes("Identity Verified by Admin"), true);
+          assert.equal(profileSrc.includes("Identity Verified by Admin"), true);
+          assert.equal(sendMailSrc.includes("getTutorVerificationStatus"), true);
+          assert.equal(sendMailSrc.includes("user.nidStatus === 'approved' && user.academicStatus === 'approved'"), false);
+          assert.equal(mapSrc.includes("getTutorVerificationStatus"), true);
+          assert.equal(mapSrc.includes("user.nidStatus === 'approved' && user.academicStatus === 'approved'"), false);
+          assert.equal(bulkSrc.includes("getTutorVerificationStatus"), true);
+          assert.equal(bulkSrc.includes("u.nidStatus === 'approved' && u.academicStatus === 'approved'"), false);
+        });
       } finally {
         await new Promise<void>((resolve) => srvA.server.close(() => resolve()));
         await new Promise<void>((resolve) => srvB.server.close(() => resolve()));

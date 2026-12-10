@@ -33,6 +33,12 @@ import {
   calculateProfileCompletion,
   evaluateRoleMarketplaceAccess,
 } from '../../shared/profileCompletion';
+import {
+  ADMIN_PREVIEW_BLOCKED_MESSAGE,
+  buildAdminPreviewGuardianChildProfiles,
+  buildAdminPreviewUser,
+  isAdminPreviewActive,
+} from '../../shared/adminPreview';
 import ProfileCompletionGate from './ProfileCompletionGate';
 import { matchTuitionsForTutor, matchTutorsForStudentNeed } from '../../shared/matching';
 import {
@@ -126,10 +132,13 @@ const TUITIONS_PAGE_SIZE = 16;
 export default function TuitionMarketplaceHub({ mode, onMessageUser }: TuitionMarketplaceHubProps) {
   const navigate = useNavigate();
   const {
-    currentUser,
+    currentUser: rawCurrentUser,
+    adminPreviewRole,
+    adminPreviewTutorVerified,
+    showAdminPreviewNotice,
     users,
     sessions,
-    studentProfiles,
+    studentProfiles: rawStudentProfiles,
     sendNotification,
     bookSession,
     acceptSession,
@@ -141,6 +150,9 @@ export default function TuitionMarketplaceHub({ mode, onMessageUser }: TuitionMa
   } = useAppStore(
     useShallow((state) => ({
       currentUser: state.currentUser,
+      adminPreviewRole: state.adminPreviewRole,
+      adminPreviewTutorVerified: state.adminPreviewTutorVerified,
+      showAdminPreviewNotice: state.showAdminPreviewNotice,
       users: state.users,
       sessions: state.sessions,
       studentProfiles: state.studentProfiles,
@@ -153,6 +165,27 @@ export default function TuitionMarketplaceHub({ mode, onMessageUser }: TuitionMa
       toggleSavedTuition: state.toggleSavedTuition,
       updateNotificationPreferences: state.updateNotificationPreferences,
     }))
+  );
+
+  const isAdminPreview = isAdminPreviewActive(rawCurrentUser, adminPreviewRole);
+  const currentUser = useMemo(
+    () =>
+      isAdminPreview
+        ? buildAdminPreviewUser(rawCurrentUser, adminPreviewRole, {
+            tutorVerified: adminPreviewTutorVerified,
+          })
+        : rawCurrentUser,
+    [isAdminPreview, rawCurrentUser, adminPreviewRole, adminPreviewTutorVerified]
+  );
+
+  const studentProfiles = useMemo(
+    () =>
+      isAdminPreview && adminPreviewRole === 'guardian' && rawCurrentUser
+        ? buildAdminPreviewGuardianChildProfiles(rawCurrentUser.id)
+        : isAdminPreview
+        ? []
+        : rawStudentProfiles,
+    [isAdminPreview, adminPreviewRole, rawCurrentUser, rawStudentProfiles]
   );
 
   const [tuitions, setTuitions] = useState<TuitionCircularRecord[]>([]);
@@ -523,6 +556,11 @@ export default function TuitionMarketplaceHub({ mode, onMessageUser }: TuitionMa
 
   // Publish new Student Tuition Requirement
   const handlePublishTuition = async () => {
+    if (isAdminPreview) {
+      showAdminPreviewNotice();
+      setFeedbackBanner({ type: 'error', text: ADMIN_PREVIEW_BLOCKED_MESSAGE });
+      return;
+    }
     if (!currentUser) {
       navigate('/login');
       return;
@@ -606,6 +644,12 @@ export default function TuitionMarketplaceHub({ mode, onMessageUser }: TuitionMa
   // Tutor submits an application to an open tuition circular
   const handleTutorSubmitApplication = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isAdminPreview) {
+      showAdminPreviewNotice();
+      setFeedbackBanner({ type: 'error', text: ADMIN_PREVIEW_BLOCKED_MESSAGE });
+      setApplyingTuition(null);
+      return;
+    }
     if (!currentUser || !applyingTuition || isSubmittingApp) return;
 
     if (currentUser.role === 'tutor' && !tutorMarketplaceAccess.allowed) {
@@ -689,6 +733,11 @@ export default function TuitionMarketplaceHub({ mode, onMessageUser }: TuitionMa
     newStatus: TuitionApplicationItem['status'],
     extraTrialDate?: string
   ) => {
+    if (isAdminPreview) {
+      showAdminPreviewNotice();
+      setFeedbackBanner({ type: 'error', text: ADMIN_PREVIEW_BLOCKED_MESSAGE });
+      return;
+    }
     if (!currentUser || !tuition.applications) return;
     const actionKey = `${tuition.id}:${targetTutorId}`;
     if (updatingAppKey === actionKey) return;
@@ -859,6 +908,11 @@ export default function TuitionMarketplaceHub({ mode, onMessageUser }: TuitionMa
     action: 'confirm' | 'reschedule' | 'cancel',
     alternateDateTime?: string
   ) => {
+    if (isAdminPreview) {
+      showAdminPreviewNotice();
+      setFeedbackBanner({ type: 'error', text: ADMIN_PREVIEW_BLOCKED_MESSAGE });
+      return;
+    }
     if (!currentUser || !tuition.applications) return;
     const actionKey = `${tuition.id}:${targetTutorId}`;
     if (updatingAppKey === actionKey) return;
@@ -961,6 +1015,11 @@ export default function TuitionMarketplaceHub({ mode, onMessageUser }: TuitionMa
 
   // Close or reopen circular
   const handleToggleCircularStatus = async (tuition: TuitionCircularRecord, nextStatus: 'active' | 'closed') => {
+    if (isAdminPreview) {
+      showAdminPreviewNotice();
+      setFeedbackBanner({ type: 'error', text: ADMIN_PREVIEW_BLOCKED_MESSAGE });
+      return;
+    }
     try {
       await updateDoc(doc(db, 'tuitions', tuition.id), { status: nextStatus });
       setFeedbackBanner({
@@ -976,6 +1035,11 @@ export default function TuitionMarketplaceHub({ mode, onMessageUser }: TuitionMa
   };
 
   const handleDeleteCircular = async (tuitionId: string) => {
+    if (isAdminPreview) {
+      showAdminPreviewNotice();
+      setFeedbackBanner({ type: 'error', text: ADMIN_PREVIEW_BLOCKED_MESSAGE });
+      return;
+    }
     try {
       await deleteDoc(doc(db, 'tuitions', tuitionId));
       setFeedbackBanner({

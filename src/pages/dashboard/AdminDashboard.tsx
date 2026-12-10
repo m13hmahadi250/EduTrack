@@ -1,9 +1,10 @@
-import { useAppStore, User } from "../../store";
+import { useAppStore, User, VerificationAuditRecord } from "../../store";
 import { getTutorVerificationStatus } from "../../../shared/profileCompletion";
 import {
   CheckCircle,
   XCircle,
   Shield,
+  ShieldCheck,
   CreditCard,
   Users,
   History,
@@ -19,6 +20,7 @@ import {
   Mail,
   MessageSquare,
   User as UserIcon,
+  UserCheck,
   Megaphone,
   Smartphone,
   Download,
@@ -34,12 +36,15 @@ import {
   ChevronLeft,
   ChevronRight,
   AlertTriangle,
+  Lock,
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import React, { useState, useEffect, useMemo, useDeferredValue, Suspense } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
 import { formatJoinDate } from "../../components/admin/AdminUserDirectory";
+import AdminManualVerificationModal from "../../components/admin/AdminManualVerificationModal";
+import { AdminRolePreviewSwitcher } from "../../components/admin/AdminRolePreviewControls";
 import UserAvatar from "../../components/UserAvatar";
 import ModalPortal from "../../components/ModalPortal";
 import { lazyWithRetry } from "../../utils/lazyWithRetry";
@@ -67,6 +72,9 @@ export default function AdminDashboard() {
     payments,
     sessions,
     verifyTutor,
+    manuallyVerifyTutor,
+    revokeTutorVerification,
+    fetchTutorVerificationAudits,
     approvePayment,
     rejectPayment,
     withdrawals,
@@ -116,6 +124,13 @@ export default function AdminDashboard() {
   const [activeDocTab, setActiveDocTab] = useState<"nid" | "academic">("nid");
   const [zoomDoc, setZoomDoc] = useState<VerificationDocDescriptor | null>(null);
   const [bulkConfirm, setBulkConfirm] = useState<{ status: "approved" | "rejected"; count: number } | null>(null);
+  const [manualVerifyModal, setManualVerifyModal] = useState<{
+    tutor: User;
+    mode: "manual_approve" | "revoke";
+  } | null>(null);
+  const [manualVerifyLoading, setManualVerifyLoading] = useState(false);
+  const [selectedTutorAudits, setSelectedTutorAudits] = useState<VerificationAuditRecord[]>([]);
+  const [selectedTutorAuditsLoading, setSelectedTutorAuditsLoading] = useState(false);
   const [adminToast, setAdminToast] = useState<{ message: string; type: "success" | "error" } | null>(null);
 
   const showAdminToast = (message: string, type: "success" | "error" = "success") => {
@@ -133,6 +148,26 @@ export default function AdminDashboard() {
       setSelectedTutor(fresh);
     }
   }, [users, selectedTutor]);
+
+  // Load Admin-only verification audit history whenever a tutor modal is open
+  useEffect(() => {
+    let active = true;
+    if (!selectedTutor) {
+      setSelectedTutorAudits([]);
+      return;
+    }
+    setSelectedTutorAuditsLoading(true);
+    fetchTutorVerificationAudits(selectedTutor.id)
+      .then((records) => {
+        if (active) setSelectedTutorAudits(records);
+      })
+      .finally(() => {
+        if (active) setSelectedTutorAuditsLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [selectedTutor?.id, selectedTutor?.isVerified, selectedTutor?.verificationStatus, fetchTutorVerificationAudits]);
 
   useBackHandler(Boolean(selectedTutor), () => setSelectedTutor(null), "admin-verify-tutor-modal");
   useBackHandler(Boolean(bulkConfirm), () => setBulkConfirm(null), "admin-bulk-verify-confirm");
@@ -209,25 +244,32 @@ export default function AdminDashboard() {
     setBulkConfirm(null);
     setBulkLoading(true);
     try {
-      await Promise.all(
-        selectedTutorIds.map((tutorId) => verifyTutor(tutorId, "both", status))
-      );
-
-      if (selectedTutor && selectedTutorIds.includes(selectedTutor.id)) {
-        setSelectedTutor((prev) => {
-          if (!prev) return prev;
-          return {
-            ...prev,
-            nidStatus: status,
-            academicStatus: status,
-            isVerified: status === "approved",
-          };
-        });
+      let processedCount = 0;
+      let skippedNoDocCount = 0;
+      for (const tutorId of selectedTutorIds) {
+        const tutor = users.find((u) => u.id === tutorId);
+        if (!tutor) continue;
+        const verif = getTutorVerificationStatus(tutor);
+        if (status === "approved" && !verif.hasSubmittedAnyDocument) {
+          skippedNoDocCount += 1;
+          continue;
+        }
+        await verifyTutor(tutorId, "both", status);
+        processedCount += 1;
       }
 
-      const count = selectedTutorIds.length;
       setSelectedTutorIds([]);
-      showAdminToast(`Bulk ${status} completed for ${count} tutor${count === 1 ? "" : "s"}.`, "success");
+      if (skippedNoDocCount > 0) {
+        showAdminToast(
+          `Processed ${processedCount} tutor${processedCount === 1 ? "" : "s"}. Skipped ${skippedNoDocCount} without uploaded documents — use individual Manual Verification with a reason.`,
+          processedCount > 0 ? "success" : "error"
+        );
+      } else {
+        showAdminToast(
+          `Bulk ${status} completed for ${processedCount} tutor${processedCount === 1 ? "" : "s"}.`,
+          "success"
+        );
+      }
     } catch (err) {
       console.error(err);
       showAdminToast("Failed to complete bulk verification action.", "error");
@@ -236,38 +278,64 @@ export default function AdminDashboard() {
     }
   };
 
+  const handleConfirmManualVerification = async (reason: string) => {
+    if (!manualVerifyModal) return;
+    const { tutor, mode } = manualVerifyModal;
+    setManualVerifyLoading(true);
+    try {
+      if (mode === "manual_approve") {
+        await manuallyVerifyTutor(tutor.id, reason);
+        showAdminToast(`${tutor.name || "Tutor"} manually verified by Admin.`, "success");
+      } else {
+        await revokeTutorVerification(tutor.id, reason);
+        showAdminToast(`Verification revoked for ${tutor.name || "tutor"}.`, "success");
+      }
+      setManualVerifyModal(null);
+      if (selectedTutor?.id === tutor.id) {
+        const refreshedAudits = await fetchTutorVerificationAudits(tutor.id);
+        setSelectedTutorAudits(refreshedAudits);
+      }
+    } catch (err: any) {
+      console.error(err);
+      showAdminToast(err?.message || "Failed to update verification status.", "error");
+    } finally {
+      setManualVerifyLoading(false);
+    }
+  };
+
   const handleVerifyTutor = async (
     tutorId: string,
     type: "nid" | "academic",
     status: "approved" | "rejected",
   ) => {
+    const targetTutor = users.find((u) => u.id === tutorId) || selectedTutor;
+    if (targetTutor && status === "approved") {
+      const verif = getTutorVerificationStatus(targetTutor);
+      const hasDoc = type === "nid" ? verif.hasNidSubmission : verif.hasAcademicSubmission;
+      if (!hasDoc) {
+        setManualVerifyModal({ tutor: targetTutor, mode: "manual_approve" });
+        return;
+      }
+    }
     try {
       await verifyTutor(tutorId, type, status);
-      setSelectedTutor((prev) => {
-        if (!prev || prev.id !== tutorId) return prev;
-        const updated = {
-          ...prev,
-          [type === "nid" ? "nidStatus" : "academicStatus"]: status,
-        };
-        const verif = getTutorVerificationStatus(updated);
-        return {
-          ...updated,
-          isVerified: verif.overall === "approved",
-        };
-      });
       if (status === "approved") {
         setApprovedAnim({ type });
         setTimeout(() => {
           setApprovedAnim({ type: null });
         }, 2200);
       }
+      if (selectedTutor?.id === tutorId) {
+        const refreshedAudits = await fetchTutorVerificationAudits(tutorId);
+        setSelectedTutorAudits(refreshedAudits);
+      }
       showAdminToast(
         `${type === "nid" ? "NID" : "Academic ID"} ${status === "approved" ? "approved" : "rejected"}.`,
         "success"
       );
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
-      showAdminToast("Failed to save verification status.", "error");
+      showAdminToast(err?.message || "Failed to save verification status.", "error");
     }
   };
 
@@ -481,7 +549,8 @@ export default function AdminDashboard() {
             </span>
           </p>
         </div>
-        <div className="flex items-center space-x-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <AdminRolePreviewSwitcher align="right" />
           <div className="bg-[#0B132B] text-white px-5 py-3 rounded-2xl flex items-center space-x-3 shadow-lg">
             <Activity className="w-4 h-4 text-[#0D5BFF]" />
             <div className="border-l border-white/10 pl-3">
@@ -1155,49 +1224,76 @@ export default function AdminDashboard() {
                       </div>
 
                       {/* Verification Status Badges */}
-                      <div className="flex flex-wrap justify-center sm:justify-start gap-2 mt-3">
-                        <span
-                          className={`px-3 py-1 rounded-full text-[8px] font-black uppercase tracking-widest border flex items-center gap-1.5 ${
-                            tutor.nidStatus === "approved"
-                              ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                              : tutor.nidStatus === "rejected"
-                                ? "bg-rose-50 text-rose-700 border-rose-200"
-                                : "bg-amber-50 text-amber-800 border-amber-200"
-                          }`}
-                        >
-                          <div
-                            className={`w-1.5 h-1.5 rounded-full ${
-                              tutor.nidStatus === "approved"
-                                ? "bg-emerald-500"
-                                : tutor.nidStatus === "rejected"
-                                  ? "bg-rose-500"
-                                  : "bg-amber-500 animate-pulse"
-                            }`}
-                          />
-                          NID: {tutor.nidStatus || "Pending"}
-                        </span>
+                      {(() => {
+                        const tutorVerif = getTutorVerificationStatus(tutor);
+                        return (
+                          <div className="flex flex-wrap justify-center sm:justify-start gap-2 mt-3">
+                            {tutorVerif.overall === "approved" && (
+                              <span className="px-3 py-1 rounded-full text-[8px] font-black uppercase tracking-widest border flex items-center gap-1.5 bg-emerald-600 text-white border-emerald-600">
+                                <ShieldCheck className="w-3 h-3" />
+                                {tutorVerif.isManuallyVerified
+                                  ? "Identity Verified by Admin"
+                                  : "Document Verified"}
+                              </span>
+                            )}
+                            <span
+                              className={`px-3 py-1 rounded-full text-[8px] font-black uppercase tracking-widest border flex items-center gap-1.5 ${
+                                tutorVerif.nidStatus === "approved"
+                                  ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                  : tutorVerif.nidStatus === "rejected"
+                                    ? "bg-rose-50 text-rose-700 border-rose-200"
+                                    : tutorVerif.hasNidSubmission
+                                      ? "bg-amber-50 text-amber-800 border-amber-200"
+                                      : "bg-slate-50 text-slate-500 border-slate-200"
+                              }`}
+                            >
+                              <div
+                                className={`w-1.5 h-1.5 rounded-full ${
+                                  tutorVerif.nidStatus === "approved"
+                                    ? "bg-emerald-500"
+                                    : tutorVerif.nidStatus === "rejected"
+                                      ? "bg-rose-500"
+                                      : tutorVerif.hasNidSubmission
+                                        ? "bg-amber-500 animate-pulse"
+                                        : "bg-slate-400"
+                                }`}
+                              />
+                              NID:{" "}
+                              {tutorVerif.hasNidSubmission
+                                ? tutorVerif.nidStatus
+                                : "Not Uploaded"}
+                            </span>
 
-                        <span
-                          className={`px-3 py-1 rounded-full text-[8px] font-black uppercase tracking-widest border flex items-center gap-1.5 ${
-                            tutor.academicStatus === "approved"
-                              ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                              : tutor.academicStatus === "rejected"
-                                ? "bg-rose-50 text-rose-700 border-rose-200"
-                                : "bg-amber-50 text-amber-800 border-amber-200"
-                          }`}
-                        >
-                          <div
-                            className={`w-1.5 h-1.5 rounded-full ${
-                              tutor.academicStatus === "approved"
-                                ? "bg-emerald-500"
-                                : tutor.academicStatus === "rejected"
-                                  ? "bg-rose-500"
-                                  : "bg-amber-500 animate-pulse"
-                            }`}
-                          />
-                          Acad: {tutor.academicStatus || "Pending"}
-                        </span>
-                      </div>
+                            <span
+                              className={`px-3 py-1 rounded-full text-[8px] font-black uppercase tracking-widest border flex items-center gap-1.5 ${
+                                tutorVerif.academicStatus === "approved"
+                                  ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                  : tutorVerif.academicStatus === "rejected"
+                                    ? "bg-rose-50 text-rose-700 border-rose-200"
+                                    : tutorVerif.hasAcademicSubmission
+                                      ? "bg-amber-50 text-amber-800 border-amber-200"
+                                      : "bg-slate-50 text-slate-500 border-slate-200"
+                              }`}
+                            >
+                              <div
+                                className={`w-1.5 h-1.5 rounded-full ${
+                                  tutorVerif.academicStatus === "approved"
+                                    ? "bg-emerald-500"
+                                    : tutorVerif.academicStatus === "rejected"
+                                      ? "bg-rose-500"
+                                      : tutorVerif.hasAcademicSubmission
+                                        ? "bg-amber-500 animate-pulse"
+                                        : "bg-slate-400"
+                                }`}
+                              />
+                              Acad:{" "}
+                              {tutorVerif.hasAcademicSubmission
+                                ? tutorVerif.academicStatus
+                                : "Not Uploaded"}
+                            </span>
+                          </div>
+                        );
+                      })()}
                     </div>
                   </div>
 
@@ -2105,155 +2201,290 @@ export default function AdminDashboard() {
                         শিক্ষকের NID অথবা বিশ্ববিদ্যালয়/কলেজের আইডি কার্ড—যেকোনো একটি যাচাই ও অনুমোদন করুন।
                       </p>
                     </div>
-                    <div className="space-y-4">
-                      {/* NID Section */}
-                      <div className={`p-6 rounded-3xl border space-y-4 transition-all duration-500 ${
-                        selectedTutor.nidStatus === "approved"
-                          ? "bg-emerald-950/90 text-emerald-100 border-emerald-500/40 shadow-lg shadow-emerald-950/20"
-                          : selectedTutor.nidStatus === "rejected"
-                          ? "bg-[#1f0d11]/90 text-rose-100 border-rose-500/30"
-                          : "bg-[#0B132B] text-white border-white/5"
-                      }`}>
-                        <div className="flex items-center justify-between">
-                          <div className="flex items-center gap-3">
-                            <Shield className={`w-4 h-4 ${selectedTutor.nidStatus === "approved" ? "text-emerald-400" : "text-[#0D5BFF]"}`} />
-                            <span className="text-[10px] font-black uppercase tracking-widest">
-                              NID DOCUMENTATION
-                            </span>
+                    {(() => {
+                      const selVerif = getTutorVerificationStatus(selectedTutor);
+                      const isVerifiedTutor = selVerif.overall === "approved";
+                      return (
+                        <div className="space-y-4">
+                          {/* Overall Verification Method & Manual Admin Verification Exception */}
+                          <div
+                            className={`p-5 rounded-3xl border flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+                              isVerifiedTutor
+                                ? "bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-800/60"
+                                : "bg-indigo-50/70 dark:bg-indigo-950/30 border-indigo-200/80 dark:border-indigo-800/50"
+                            }`}
+                          >
+                            <div className="space-y-1 min-w-0">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span
+                                  className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
+                                    isVerifiedTutor
+                                      ? "bg-emerald-600 text-white"
+                                      : "bg-indigo-600 text-white"
+                                  }`}
+                                >
+                                  <ShieldCheck className="w-3.5 h-3.5" />
+                                  {isVerifiedTutor
+                                    ? selVerif.isManuallyVerified
+                                      ? "Manually Verified by Admin"
+                                      : "Document Verified"
+                                    : selVerif.label}
+                                </span>
+                                {selectedTutor.verifiedAt && isVerifiedTutor && (
+                                  <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400">
+                                    {new Date(selectedTutor.verifiedAt).toLocaleDateString()}
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                                {isVerifiedTutor
+                                  ? selVerif.isManuallyVerified && !selVerif.hasSubmittedAnyDocument
+                                    ? "Approved via Authorized Manual Admin Verification (no identity documents uploaded)."
+                                    : "Tutor currently holds full Verified Tutor privileges across the platform."
+                                  : selVerif.hasSubmittedAnyDocument
+                                    ? "Review submitted identity documents below, or use Manual Verification if verified offline."
+                                    : "No identity document uploaded yet. You may approve via Authorized Manual Verification if verified independently."}
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                              {!isVerifiedTutor ? (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setManualVerifyModal({
+                                      tutor: selectedTutor,
+                                      mode: "manual_approve",
+                                    })
+                                  }
+                                  className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 shadow-sm cursor-pointer whitespace-nowrap"
+                                >
+                                  <UserCheck className="w-3.5 h-3.5" />
+                                  Manually Verify Tutor
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setManualVerifyModal({
+                                      tutor: selectedTutor,
+                                      mode: "revoke",
+                                    })
+                                  }
+                                  className="px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-[10px] font-black uppercase tracking-wider inline-flex items-center gap-1.5 shadow-sm cursor-pointer whitespace-nowrap"
+                                >
+                                  <ShieldAlert className="w-3.5 h-3.5" />
+                                  Revoke Verification
+                                </button>
+                              )}
+                            </div>
                           </div>
-                          <span
-                            className={`text-[8px] font-black uppercase tracking-widest px-2.5 py-1 rounded-md ${
-                              selectedTutor.nidStatus === "approved"
-                                ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 font-mono"
-                                : selectedTutor.nidStatus === "rejected"
-                                ? "bg-rose-500/20 text-rose-400 border border-rose-500/30 font-mono"
-                                : "text-amber-400 font-mono"
-                            }`}
-                          >
-                            {selectedTutor.nidStatus || "Awaiting"}
-                          </span>
-                        </div>
-                        <div className="flex gap-4">
-                          <button
-                            disabled={selectedTutor.nidStatus === "approved"}
-                            onClick={() =>
-                              handleVerifyTutor(selectedTutor.id, "nid", "approved")
-                            }
-                            className={`flex-1 py-3 text-white rounded-xl text-[9px] font-black uppercase italic transition-all flex items-center justify-center gap-1.5 ${
-                              selectedTutor.nidStatus === "approved"
-                                ? "bg-emerald-600 cursor-default border border-emerald-400/50 shadow-md shadow-emerald-600/10"
-                                : "bg-emerald-500 hover:bg-emerald-600 hover:scale-[1.02] active:scale-[0.98]"
-                            }`}
-                          >
-                            {selectedTutor.nidStatus === "approved" ? "✓ Approved NID" : "Approve NID"}
-                          </button>
-                          <button
-                            disabled={selectedTutor.nidStatus === "rejected"}
-                            onClick={() =>
-                              handleVerifyTutor(selectedTutor.id, "nid", "rejected")
-                            }
-                            className={`flex-1 py-3 rounded-xl text-[9px] font-black uppercase italic transition-all flex items-center justify-center gap-1.5 ${
-                              selectedTutor.nidStatus === "rejected"
-                                ? "bg-rose-600 text-white border border-rose-400 cursor-default"
-                                : "bg-rose-500/20 hover:bg-rose-500 text-rose-500 hover:text-white border border-rose-500/30 hover:scale-[1.02] active:scale-[0.98]"
-                            }`}
-                          >
-                            {selectedTutor.nidStatus === "rejected" ? "✗ Rejected" : "Reject"}
-                          </button>
-                        </div>
-                      </div>
 
-                      {/* Academic Section */}
-                      <div className={`p-6 rounded-3xl border space-y-4 transition-all duration-500 ${
-                        selectedTutor.academicStatus === "approved"
-                          ? "bg-emerald-50 border-emerald-200 text-emerald-900 shadow-lg shadow-emerald-100/30"
-                          : selectedTutor.academicStatus === "rejected"
-                          ? "bg-rose-50 border-rose-100 text-rose-900"
-                          : "bg-slate-50 border-slate-100"
-                      }`}>
-                        <div className="flex items-center justify-between">
-                          <div className="flex items-center gap-3">
-                            <GraduationCap className={`w-4 h-4 ${selectedTutor.academicStatus === "approved" ? "text-emerald-600" : "text-[#0D5BFF]"}`} />
-                            <span className="text-[10px] font-black uppercase tracking-widest">
-                              ACADEMIC CREDENTIALS
-                            </span>
+                          {/* NID Section */}
+                          <div className={`p-6 rounded-3xl border space-y-4 transition-all duration-500 ${
+                            selVerif.nidStatus === "approved"
+                              ? "bg-emerald-950/90 text-emerald-100 border-emerald-500/40 shadow-lg shadow-emerald-950/20"
+                              : selVerif.nidStatus === "rejected"
+                              ? "bg-[#1f0d11]/90 text-rose-100 border-rose-500/30"
+                              : "bg-[#0B132B] text-white border-white/5"
+                          }`}>
+                            <div className="flex items-center justify-between">
+                              <div className="flex items-center gap-3">
+                                <Shield className={`w-4 h-4 ${selVerif.nidStatus === "approved" ? "text-emerald-400" : "text-[#0D5BFF]"}`} />
+                                <span className="text-[10px] font-black uppercase tracking-widest">
+                                  NID DOCUMENTATION
+                                </span>
+                              </div>
+                              <span
+                                className={`text-[8px] font-black uppercase tracking-widest px-2.5 py-1 rounded-md ${
+                                  selVerif.nidStatus === "approved"
+                                    ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 font-mono"
+                                    : selVerif.nidStatus === "rejected"
+                                    ? "bg-rose-500/20 text-rose-400 border border-rose-500/30 font-mono"
+                                    : selVerif.hasNidSubmission
+                                    ? "text-amber-400 font-mono"
+                                    : "text-slate-400 font-mono"
+                                }`}
+                              >
+                                {selVerif.hasNidSubmission ? selVerif.nidStatus : "Not Uploaded"}
+                              </span>
+                            </div>
+                            <div className="flex gap-4">
+                              <button
+                                disabled={selVerif.nidStatus === "approved"}
+                                onClick={() =>
+                                  handleVerifyTutor(selectedTutor.id, "nid", "approved")
+                                }
+                                className={`flex-1 py-3 text-white rounded-xl text-[9px] font-black uppercase italic transition-all flex items-center justify-center gap-1.5 ${
+                                  selVerif.nidStatus === "approved"
+                                    ? "bg-emerald-600 cursor-default border border-emerald-400/50 shadow-md shadow-emerald-600/10"
+                                    : "bg-emerald-500 hover:bg-emerald-600 hover:scale-[1.02] active:scale-[0.98]"
+                                }`}
+                              >
+                                {selVerif.nidStatus === "approved"
+                                  ? "✓ Approved NID"
+                                  : selVerif.hasNidSubmission
+                                  ? "Approve NID"
+                                  : "Manual Verify (No NID)"}
+                              </button>
+                              <button
+                                disabled={!selVerif.hasNidSubmission || selVerif.nidStatus === "rejected"}
+                                onClick={() =>
+                                  handleVerifyTutor(selectedTutor.id, "nid", "rejected")
+                                }
+                                className={`flex-1 py-3 rounded-xl text-[9px] font-black uppercase italic transition-all flex items-center justify-center gap-1.5 disabled:opacity-50 ${
+                                  selVerif.nidStatus === "rejected"
+                                    ? "bg-rose-600 text-white border border-rose-400 cursor-default"
+                                    : "bg-rose-500/20 hover:bg-rose-500 text-rose-500 hover:text-white border border-rose-500/30 hover:scale-[1.02] active:scale-[0.98]"
+                                }`}
+                              >
+                                {selVerif.nidStatus === "rejected" ? "✗ Rejected" : "Reject"}
+                              </button>
+                            </div>
                           </div>
-                          <span
-                            className={`text-[8px] font-black uppercase tracking-widest px-2.5 py-1 rounded-md ${
-                              selectedTutor.academicStatus === "approved"
-                                ? "bg-emerald-100 text-emerald-800 border border-emerald-200 font-mono font-bold"
-                                : selectedTutor.academicStatus === "rejected"
-                                ? "bg-rose-100 text-rose-800 border border-rose-200 font-mono font-bold"
-                                : "text-amber-700 font-bold font-mono"
-                            }`}
-                          >
-                            {selectedTutor.academicStatus || "Awaiting"}
-                          </span>
-                        </div>
-                        <div className="flex gap-4">
-                          <button
-                            disabled={selectedTutor.academicStatus === "approved"}
-                            onClick={() =>
-                              handleVerifyTutor(
-                                selectedTutor.id,
-                                "academic",
-                                "approved",
-                              )
-                            }
-                            className={`flex-1 py-3 text-white rounded-xl text-[9px] font-black uppercase italic transition-all flex items-center justify-center gap-1.5 ${
-                              selectedTutor.academicStatus === "approved"
-                                ? "bg-emerald-600 border border-emerald-400/50 cursor-default shadow-md shadow-emerald-600/10"
-                                : "bg-[#0D5BFF] hover:bg-blue-700 hover:scale-[1.02] active:scale-[0.98]"
-                            }`}
-                          >
-                            {selectedTutor.academicStatus === "approved" ? "✓ Credentials Approved" : "Verify Academic"}
-                          </button>
-                          <button
-                            disabled={selectedTutor.academicStatus === "rejected"}
-                            onClick={() =>
-                              handleVerifyTutor(
-                                selectedTutor.id,
-                                "academic",
-                                "rejected",
-                              )
-                            }
-                            className={`flex-1 py-3 rounded-xl text-[9px] font-black uppercase italic transition-all flex items-center justify-center gap-1.5 ${
-                              selectedTutor.academicStatus === "rejected"
-                                ? "bg-rose-600 text-white border border-rose-400 cursor-default"
-                                : "bg-slate-200 hover:bg-rose-500 hover:text-white text-slate-700 hover:scale-[1.02] active:scale-[0.98] font-bold"
-                            }`}
-                          >
-                            {selectedTutor.academicStatus === "rejected" ? "✗ Rejected" : "Reject"}
-                          </button>
-                        </div>
-                      </div>
 
-                      {/* Request Corrections / Additional Information Action */}
-                      <div className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                        <div>
-                          <p className="text-[10px] font-black uppercase tracking-wider text-amber-900 dark:text-amber-300">
-                            Need Clearer NID or University ID Scans?
-                          </p>
-                          <p className="text-[10px] text-amber-800/80 dark:text-amber-200/80">
-                            Notify {selectedTutor.name} to re-upload or clarify verification documents.
-                          </p>
+                          {/* Academic Section */}
+                          <div className={`p-6 rounded-3xl border space-y-4 transition-all duration-500 ${
+                            selVerif.academicStatus === "approved"
+                              ? "bg-emerald-50 border-emerald-200 text-emerald-900 shadow-lg shadow-emerald-100/30"
+                              : selVerif.academicStatus === "rejected"
+                              ? "bg-rose-50 border-rose-100 text-rose-900"
+                              : "bg-slate-50 border-slate-100"
+                          }`}>
+                            <div className="flex items-center justify-between">
+                              <div className="flex items-center gap-3">
+                                <GraduationCap className={`w-4 h-4 ${selVerif.academicStatus === "approved" ? "text-emerald-600" : "text-[#0D5BFF]"}`} />
+                                <span className="text-[10px] font-black uppercase tracking-widest">
+                                  ACADEMIC CREDENTIALS
+                                </span>
+                              </div>
+                              <span
+                                className={`text-[8px] font-black uppercase tracking-widest px-2.5 py-1 rounded-md ${
+                                  selVerif.academicStatus === "approved"
+                                    ? "bg-emerald-100 text-emerald-800 border border-emerald-200 font-mono font-bold"
+                                    : selVerif.academicStatus === "rejected"
+                                    ? "bg-rose-100 text-rose-800 border border-rose-200 font-mono font-bold"
+                                    : selVerif.hasAcademicSubmission
+                                    ? "text-amber-700 font-bold font-mono"
+                                    : "text-slate-500 font-bold font-mono"
+                                }`}
+                              >
+                                {selVerif.hasAcademicSubmission ? selVerif.academicStatus : "Not Uploaded"}
+                              </span>
+                            </div>
+                            <div className="flex gap-4">
+                              <button
+                                disabled={selVerif.academicStatus === "approved"}
+                                onClick={() =>
+                                  handleVerifyTutor(
+                                    selectedTutor.id,
+                                    "academic",
+                                    "approved",
+                                  )
+                                }
+                                className={`flex-1 py-3 text-white rounded-xl text-[9px] font-black uppercase italic transition-all flex items-center justify-center gap-1.5 ${
+                                  selVerif.academicStatus === "approved"
+                                    ? "bg-emerald-600 border border-emerald-400/50 cursor-default shadow-md shadow-emerald-600/10"
+                                    : "bg-[#0D5BFF] hover:bg-blue-700 hover:scale-[1.02] active:scale-[0.98]"
+                                }`}
+                              >
+                                {selVerif.academicStatus === "approved"
+                                  ? "✓ Credentials Approved"
+                                  : selVerif.hasAcademicSubmission
+                                  ? "Verify Academic"
+                                  : "Manual Verify (No ID)"}
+                              </button>
+                              <button
+                                disabled={!selVerif.hasAcademicSubmission || selVerif.academicStatus === "rejected"}
+                                onClick={() =>
+                                  handleVerifyTutor(
+                                    selectedTutor.id,
+                                    "academic",
+                                    "rejected",
+                                  )
+                                }
+                                className={`flex-1 py-3 rounded-xl text-[9px] font-black uppercase italic transition-all flex items-center justify-center gap-1.5 disabled:opacity-50 ${
+                                  selVerif.academicStatus === "rejected"
+                                    ? "bg-rose-600 text-white border border-rose-400 cursor-default"
+                                    : "bg-slate-200 hover:bg-rose-500 hover:text-white text-slate-700 hover:scale-[1.02] active:scale-[0.98] font-bold"
+                                }`}
+                              >
+                                {selVerif.academicStatus === "rejected" ? "✗ Rejected" : "Reject"}
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* Request Corrections / Additional Information Action */}
+                          <div className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/50 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div>
+                              <p className="text-[10px] font-black uppercase tracking-wider text-amber-900 dark:text-amber-300">
+                                Need Clearer NID or University ID Scans?
+                              </p>
+                              <p className="text-[10px] text-amber-800/80 dark:text-amber-200/80">
+                                Notify {selectedTutor.name} to re-upload or clarify verification documents.
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await sendNotification(
+                                  selectedTutor.id,
+                                  "Verification Update: Additional Information Required",
+                                  "Our verification team reviewed your profile and requested clearer NID / University ID documentation. Please update your documents in your Pro Profile.",
+                                  "warning"
+                                );
+                              }}
+                              className="px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-[9px] font-black uppercase tracking-wider whitespace-nowrap cursor-pointer shrink-0"
+                            >
+                              Request Corrections
+                            </button>
+                          </div>
+
+                          {/* Admin-Only Verification Audit History */}
+                          <div className="p-5 rounded-3xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200/80 dark:border-slate-800 space-y-3">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-slate-700 dark:text-slate-200">
+                                <Lock className="w-3.5 h-3.5 text-[#0D5BFF]" />
+                                Admin-Only Verification Audit History
+                              </span>
+                              {selectedTutorAuditsLoading && (
+                                <span className="text-[10px] text-slate-400">Loading...</span>
+                              )}
+                            </div>
+                            {selectedTutorAudits.length === 0 && !selectedTutorAuditsLoading ? (
+                              <p className="text-xs text-slate-500 dark:text-slate-400">
+                                No verification audit records logged yet for this tutor.
+                              </p>
+                            ) : (
+                              <div className="space-y-2 max-h-44 overflow-y-auto pr-1">
+                                {selectedTutorAudits.map((entry) => (
+                                  <div
+                                    key={entry.id}
+                                    className="p-3 rounded-2xl bg-white dark:bg-slate-950/80 border border-slate-200/70 dark:border-slate-800 text-xs space-y-1"
+                                  >
+                                    <div className="flex items-center justify-between gap-2">
+                                      <span className="font-bold text-slate-900 dark:text-white capitalize">
+                                        {entry.action.replace("_", " ")} ({entry.verificationMethod})
+                                      </span>
+                                      <span className="text-[10px] font-mono text-slate-400">
+                                        {new Date(entry.timestamp).toLocaleString()}
+                                      </span>
+                                    </div>
+                                    {entry.verificationReason && (
+                                      <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
+                                        {entry.verificationReason}
+                                      </p>
+                                    )}
+                                    <p className="text-[10px] text-slate-400">
+                                      Admin: {entry.adminName || entry.adminEmail || entry.adminId}
+                                    </p>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
                         </div>
-                        <button
-                          type="button"
-                          onClick={async () => {
-                            await sendNotification(
-                              selectedTutor.id,
-                              "Verification Update: Additional Information Required",
-                              "Our verification team reviewed your profile and requested clearer NID / University ID documentation. Please update your documents in your Pro Profile.",
-                              "warning"
-                            );
-                          }}
-                          className="px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-[9px] font-black uppercase tracking-wider whitespace-nowrap cursor-pointer shrink-0"
-                        >
-                          Request Corrections
-                        </button>
-                      </div>
-                    </div>
+                      );
+                    })()}
 
                     {/* Financial Footprint */}
                     <div className="space-y-4">
@@ -2636,6 +2867,13 @@ export default function AdminDashboard() {
           </div>
         </div>
       </div>
+      <AdminManualVerificationModal
+        tutor={manualVerifyModal?.tutor || null}
+        mode={manualVerifyModal?.mode || "manual_approve"}
+        isSubmitting={manualVerifyLoading}
+        onClose={() => setManualVerifyModal(null)}
+        onConfirm={handleConfirmManualVerification}
+      />
     </div>
   );
 }

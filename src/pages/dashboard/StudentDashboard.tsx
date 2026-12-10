@@ -77,9 +77,15 @@ import {
   calculateProfileCompletion,
   cleanMeaningfulString,
   evaluateRoleMarketplaceAccess,
+  getTutorVerificationStatus,
   parseSubjectsList,
   StudentProfileRecord,
 } from '../../../shared/profileCompletion';
+import {
+  buildAdminPreviewGuardianChildProfiles,
+  buildAdminPreviewUser,
+  isAdminPreviewActive,
+} from '../../../shared/adminPreview';
 import {
   isTutorEligibleForStudentSearch,
   isTutorVerified,
@@ -316,7 +322,8 @@ const getDistance = (lat1: number, lon1: number, lat2: number, lon2: number) => 
 
 export default function StudentDashboard() {
   const { 
-    currentUser, 
+    currentUser: rawCurrentUser, 
+    adminPreviewRole,
     users, 
     submitPayment, 
     payments, 
@@ -328,7 +335,7 @@ export default function StudentDashboard() {
     endSession,
     updateUser,
     toggleSavedTutor,
-    studentProfiles,
+    studentProfiles: rawStudentProfiles,
     createStudentProfile,
     updateStudentProfile,
     deleteStudentProfile,
@@ -344,6 +351,7 @@ export default function StudentDashboard() {
     markAllAsRead,
   } = useAppStore(useShallow((state) => ({
     currentUser: state.currentUser,
+    adminPreviewRole: state.adminPreviewRole,
     users: state.users,
     submitPayment: state.submitPayment,
     payments: state.payments,
@@ -370,6 +378,28 @@ export default function StudentDashboard() {
     markAsRead: state.markAsRead,
     markAllAsRead: state.markAllAsRead,
   })));
+
+  const isAdminPreview =
+    isAdminPreviewActive(rawCurrentUser, adminPreviewRole) &&
+    (adminPreviewRole === 'student' || adminPreviewRole === 'guardian');
+
+  const currentUser = useMemo(
+    () =>
+      isAdminPreview
+        ? buildAdminPreviewUser(rawCurrentUser, adminPreviewRole)
+        : rawCurrentUser,
+    [isAdminPreview, rawCurrentUser, adminPreviewRole]
+  );
+
+  const studentProfiles = useMemo(
+    () =>
+      isAdminPreview && adminPreviewRole === 'guardian' && rawCurrentUser
+        ? buildAdminPreviewGuardianChildProfiles(rawCurrentUser.id)
+        : isAdminPreview
+        ? []
+        : rawStudentProfiles,
+    [isAdminPreview, adminPreviewRole, rawCurrentUser, rawStudentProfiles]
+  );
   const [searchTerm, setSearchTerm] = useState('');
   const deferredSearch = useDeferredValue(searchTerm);
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -5248,33 +5278,47 @@ export default function StudentDashboard() {
               </div>
 
               <div className="p-6 sm:p-10 space-y-6 flex-1 overflow-y-auto custom-scrollbar">
-                <div className="grid sm:grid-cols-2 gap-4">
-                  <div className="bg-slate-50 dark:bg-slate-800 p-4 rounded-2xl border border-slate-100 dark:border-slate-800/60 flex items-center justify-between">
-                    <div className="flex items-center gap-3">
-                      <Shield className={`w-6 h-6 ${viewingProfileUser.nidStatus === 'approved' ? 'text-emerald-500' : 'text-slate-400'}`} />
-                      <div>
-                        <div className="text-[9px] font-black text-slate-400 uppercase tracking-widest">NID Status</div>
-                        <div className="text-xs font-black uppercase text-[#0B132B] dark:text-white mt-0.5">
-                          {viewingProfileUser.nidStatus === 'approved' ? 'Verified Citizen' : 'Pending Verification'}
+                {(() => {
+                  const viewingVerif = getTutorVerificationStatus(viewingProfileUser);
+                  const isVerifiedEducator = viewingVerif.overall === 'approved';
+                  return (
+                    <div className="grid sm:grid-cols-2 gap-4">
+                      <div className="bg-slate-50 dark:bg-slate-800 p-4 rounded-2xl border border-slate-100 dark:border-slate-800/60 flex items-center justify-between">
+                        <div className="flex items-center gap-3">
+                          <Shield className={`w-6 h-6 ${isVerifiedEducator ? 'text-emerald-500' : 'text-slate-400'}`} />
+                          <div>
+                            <div className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Identity Verification</div>
+                            <div className="text-xs font-black uppercase text-[#0B132B] dark:text-white mt-0.5">
+                              {isVerifiedEducator
+                                ? viewingVerif.isManuallyVerified && !viewingVerif.hasSubmittedAnyDocument
+                                  ? 'Identity Verified by Admin'
+                                  : 'Verified Educator'
+                                : 'Pending Verification'}
+                            </div>
+                          </div>
                         </div>
+                        {isVerifiedEducator && <Check className="w-5 h-5 text-emerald-500 bg-emerald-50 rounded-full p-1" />}
                       </div>
-                    </div>
-                    {viewingProfileUser.nidStatus === 'approved' && <Check className="w-5 h-5 text-emerald-500 bg-emerald-50 rounded-full p-1" />}
-                  </div>
 
-                  <div className="bg-slate-50 dark:bg-slate-800 p-4 rounded-2xl border border-slate-100 dark:border-slate-800/60 flex items-center justify-between">
-                    <div className="flex items-center gap-3">
-                      <Award className={`w-6 h-6 ${viewingProfileUser.academicStatus === 'approved' ? 'text-emerald-500' : 'text-slate-400'}`} />
-                      <div>
-                        <div className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Academic Status</div>
-                        <div className="text-xs font-black uppercase text-[#0B132B] dark:text-white mt-0.5">
-                          {viewingProfileUser.academicStatus === 'approved' ? 'Verified Credentials' : 'Documents Pending'}
+                      <div className="bg-slate-50 dark:bg-slate-800 p-4 rounded-2xl border border-slate-100 dark:border-slate-800/60 flex items-center justify-between">
+                        <div className="flex items-center gap-3">
+                          <Award className={`w-6 h-6 ${isVerifiedEducator ? 'text-emerald-500' : 'text-slate-400'}`} />
+                          <div>
+                            <div className="text-[9px] font-black text-slate-400 uppercase tracking-widest">Academic Standing</div>
+                            <div className="text-xs font-black uppercase text-[#0B132B] dark:text-white mt-0.5">
+                              {viewingVerif.academicStatus === 'approved'
+                                ? 'Verified Academic ID'
+                                : isVerifiedEducator
+                                ? 'Admin Verified Profile'
+                                : 'Under Review'}
+                            </div>
+                          </div>
                         </div>
+                        {isVerifiedEducator && <Check className="w-5 h-5 text-emerald-500 bg-emerald-50 rounded-full p-1" />}
                       </div>
                     </div>
-                    {viewingProfileUser.academicStatus === 'approved' && <Check className="w-5 h-5 text-emerald-500 bg-emerald-50 rounded-full p-1" />}
-                  </div>
-                </div>
+                  );
+                })()}
 
                 <div className="grid sm:grid-cols-2 gap-4">
                   <div className="space-y-1">

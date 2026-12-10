@@ -21,9 +21,32 @@ import { useBackHandler, scrollFieldIntoView } from '../utils/mobileWebView';
 import UserAvatar from '../components/UserAvatar';
 import SEOHead from '../components/SEOHead';
 import { canViewTutorPhoto } from '../../shared/tutorPrivacy';
+import {
+  buildAdminPreviewUser,
+  isAdminPreviewActive,
+} from '../../shared/adminPreview';
 
 export default function Messages() {
-  const { currentUser, users, messages, sendMessage, markMessagesAsRead, sessions } = useAppStore();
+  const {
+    currentUser: rawCurrentUser,
+    adminPreviewRole,
+    adminPreviewTutorVerified,
+    users,
+    messages,
+    sendMessage,
+    markMessagesAsRead,
+    sessions,
+  } = useAppStore();
+  const isAdminPreview = isAdminPreviewActive(rawCurrentUser, adminPreviewRole);
+  const currentUser = React.useMemo(
+    () =>
+      isAdminPreview
+        ? buildAdminPreviewUser(rawCurrentUser, adminPreviewRole, {
+            tutorVerified: adminPreviewTutorVerified,
+          })
+        : rawCurrentUser,
+    [isAdminPreview, rawCurrentUser, adminPreviewRole, adminPreviewTutorVerified]
+  );
   const [searchParams] = useSearchParams();
   const targetTId = searchParams.get('tId');
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
@@ -57,10 +80,10 @@ export default function Messages() {
 
   // Mark as read when selecting a user or when new messages arrive for the selected user
   useEffect(() => {
-    if (selectedUserId && currentUser) {
+    if (!isAdminPreview && selectedUserId && currentUser) {
       markMessagesAsRead(selectedUserId);
     }
-  }, [selectedUserId, messages.length, currentUser?.id]);
+  }, [isAdminPreview, selectedUserId, messages.length, currentUser?.id]);
 
   const quickReplies = React.useMemo(() => {
     if (currentUser?.role === 'tutor') {

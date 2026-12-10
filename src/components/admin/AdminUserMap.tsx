@@ -6,6 +6,7 @@ import { BANGLADESH_DISTRICTS, BANGLADESH_DIVISIONS, BANGLADESH_DIV_TO_DIST, BAN
 import { getCoordinatesForLocation } from '../../utils/geocoding';
 import { formatJoinDate } from './AdminUserDirectory';
 import UserAvatar from '../UserAvatar';
+import { getTutorVerificationStatus } from '../../../shared/profileCompletion';
 import {
   MapPin,
   Users,
@@ -94,7 +95,7 @@ function createAdminUserMarkerIcon(user: User, isSelected: boolean) {
   const badgeBg = isTutor ? '#0D5BFF' : '#0891B2';
   const roleLabel = isTutor ? 'TEACHER' : 'STUDENT';
   const isOnline = user.isOnline ?? false;
-  const isVerified = user.isVerified || (user.nidStatus === 'approved' && user.academicStatus === 'approved');
+  const isVerified = getTutorVerificationStatus(user).overall === 'approved';
   const hasGps = Boolean(user.location && user.location.lat && user.location.lng);
 
   const initial = (user.name || 'U').trim().split(/\s+/).slice(0, 3).map((p) => p[0] || '').join('').toUpperCase() || 'ET';
@@ -265,10 +266,10 @@ export default function AdminUserMap({ users, onMessageUser, onSelectUser }: Adm
 
       // 7. Verified Filter
       if (verifiedFilter === 'verified') {
-        const isVer = user.isVerified || (user.nidStatus === 'approved' && user.academicStatus === 'approved');
+        const isVer = getTutorVerificationStatus(user).overall === 'approved';
         if (!isVer) return false;
       } else if (verifiedFilter === 'pending') {
-        const isVer = user.isVerified || (user.nidStatus === 'approved' && user.academicStatus === 'approved');
+        const isVer = getTutorVerificationStatus(user).overall === 'approved';
         if (isVer) return false;
       }
 
@@ -388,7 +389,7 @@ export default function AdminUserMap({ users, onMessageUser, onSelectUser }: Adm
       const isTutor = user.role === 'tutor';
       const roleBadgeBg = isTutor ? '#0D5BFF' : '#0891B2';
       const joinInfo = formatJoinDate(user.createdAt);
-      const isVerified = user.isVerified || (user.nidStatus === 'approved' && user.academicStatus === 'approved');
+      const isVerified = getTutorVerificationStatus(user).overall === 'approved';
 
       const popupHtml = `
         <div style="font-family: system-ui, -apple-system, sans-serif; min-width: 220px; max-width: 280px; padding: 4px;">

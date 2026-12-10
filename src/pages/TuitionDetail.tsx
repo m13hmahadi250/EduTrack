@@ -677,7 +677,7 @@ export default function TuitionDetail() {
                 </h3>
               </div>
             </div>
-            <p className="text-[10px] font-semibold text-slate-400">NID & Student ID verification required</p>
+            <p className="text-[10px] font-semibold text-slate-400">Admin identity verification required</p>
           </div>
 
         </div>

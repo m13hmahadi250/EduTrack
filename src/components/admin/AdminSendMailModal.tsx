@@ -3,6 +3,7 @@ import { User } from '../../store';
 import { Send, X, Mail, CheckCircle2, AlertCircle, Info, FileCheck, RefreshCw, Copy, Check } from 'lucide-react';
 import { sendWelcomeMail, sendCustomAdminMail } from '../../services/mailService';
 import ModalPortal from '../ModalPortal';
+import { getTutorVerificationStatus } from '../../../shared/profileCompletion';
 
 interface AdminSendMailModalProps {
   user: User;
@@ -19,9 +20,10 @@ export function computeMissingFieldsList(user: User): string[] {
     missing.push("Your preferred Tuition Days & Time");
   }
 
-  const isVerified = user.isVerified || (user.nidStatus === 'approved' && user.academicStatus === 'approved');
-  const hasIdProof = !!(user.nidFrontImg || user.nidBackImg || (user.documents && user.documents.length > 0));
-  if (!isVerified || !hasIdProof) {
+  const verif = getTutorVerificationStatus(user);
+  const isVerified = verif.overall === 'approved';
+  const hasIdProof = verif.hasSubmittedAnyDocument;
+  if (user.role === 'tutor' && !isVerified && !hasIdProof) {
     missing.push("A clear photo of your NID or University Student ID Card");
   }
 
@@ -47,7 +49,9 @@ export function computeMissingFieldsList(user: User): string[] {
 
   if (missing.length === 0) {
     missing.push("Your preferred Tuition Days & Time");
-    missing.push("A clear photo of your NID or University Student ID Card");
+    if (user.role === 'tutor' && !isVerified) {
+      missing.push("A clear photo of your NID or University Student ID Card");
+    }
   }
 
   return missing;

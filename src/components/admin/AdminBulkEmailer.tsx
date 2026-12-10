@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { User } from '../../store';
+import { getTutorVerificationStatus } from '../../../shared/profileCompletion';
 import { 
   Mail, 
   Send, 
@@ -213,17 +214,18 @@ export default function AdminBulkEmailer({
       if (audienceRole === 'tutor') {
         if (u.role !== 'tutor') return false;
       } else if (audienceRole === 'tutor_verified') {
-        const isVerified = u.isVerified || (u.nidStatus === 'approved' && u.academicStatus === 'approved');
+        const isVerified = getTutorVerificationStatus(u).overall === 'approved';
         if (u.role !== 'tutor' || !isVerified) return false;
       } else if (audienceRole === 'tutor_unverified') {
-        const isVerified = u.isVerified || (u.nidStatus === 'approved' && u.academicStatus === 'approved');
+        const isVerified = getTutorVerificationStatus(u).overall === 'approved';
         if (u.role !== 'tutor' || isVerified) return false;
       } else if (audienceRole === 'student') {
         if ((u.role as string) !== 'student' && (u.role as string) !== 'guardian') return false;
       } else if (audienceRole === 'incomplete') {
-        const hasId = !!(u.nidFrontImg || u.nidBackImg || (u.documents && u.documents.length > 0));
+        const verif = getTutorVerificationStatus(u);
+        const hasIdOrVerified = verif.overall === 'approved' || verif.hasSubmittedAnyDocument;
         const hasDays = !!(u.daysPerWeek || (u.availabilitySlots && Object.keys(u.availabilitySlots).length > 0));
-        const isComplete = hasId && hasDays && u.district;
+        const isComplete = (u.role !== 'tutor' || hasIdOrVerified) && hasDays && u.district;
         if (isComplete) return false;
       }
 

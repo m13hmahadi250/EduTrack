@@ -24,22 +24,46 @@ import {
   Activity
 } from 'lucide-react';
 
+import { AdminRolePreviewSwitcher } from './admin/AdminRolePreviewControls';
+import {
+  canUseAdminPreview,
+  isAdminPreviewActive,
+  resolveSafeAdminPreviewRole,
+} from '../../shared/adminPreview';
+import { getTutorVerificationStatus } from '../../shared/profileCompletion';
+
 interface SidebarProps {
   onClose?: () => void;
 }
 
 const Sidebar = memo(({ onClose }: SidebarProps) => {
-  const { currentUser, messages, logout, theme, toggleTheme } = useAppStore();
+  const { currentUser, adminPreviewRole, adminPreviewTutorVerified, messages, logout, theme, toggleTheme } = useAppStore();
   const navigate = useNavigate();
   const location = useLocation();
 
   if (!currentUser) return null;
 
-  const totalUnreadMessages = messages.filter(m => m.receiverId === currentUser.id && !m.isRead).length;
+  const safePreviewRole = resolveSafeAdminPreviewRole(currentUser, adminPreviewRole);
+  const isPreview = isAdminPreviewActive(currentUser, safePreviewRole);
+  const effectiveRole = isPreview
+    ? safePreviewRole === 'tutor'
+      ? 'tutor'
+      : 'student'
+    : currentUser.role;
 
-  const isAdmin = currentUser.role === 'admin';
-  const isTutor = currentUser.role === 'tutor';
-  const isStudent = currentUser.role === 'student';
+  const totalUnreadMessages = isPreview
+    ? 0
+    : messages.filter(m => m.receiverId === currentUser.id && !m.isRead).length;
+
+  const isAdmin = effectiveRole === 'admin';
+  const isTutor = effectiveRole === 'tutor';
+  const isStudent = effectiveRole === 'student';
+  const tutorVerified =
+    isPreview && safePreviewRole === 'tutor'
+      ? adminPreviewTutorVerified
+      : currentUser.role === 'tutor'
+      ? getTutorVerificationStatus(currentUser).overall === 'approved'
+      : Boolean(currentUser.isVerified);
 
   const navItems = [
     ...(isTutor ? [
@@ -74,13 +98,19 @@ const Sidebar = memo(({ onClose }: SidebarProps) => {
       {/* Logo */}
       <div 
         onClick={() => navigate('/')}
-        className="hidden lg:flex items-center space-x-2.5 mb-6 cursor-pointer group w-fit"
+        className="hidden lg:flex items-center space-x-2.5 mb-5 cursor-pointer group w-fit"
       >
         <Logo className="w-9 h-9" />
         <span className="text-xl font-black font-heading text-[#0B132B] dark:text-white tracking-tight select-none transition-colors duration-200 group-hover:text-[#0D5BFF] dark:group-hover:text-blue-400">
           EduTrack
         </span>
       </div>
+
+      {canUseAdminPreview(currentUser) && (
+        <div className="mb-4">
+          <AdminRolePreviewSwitcher compact align="left" />
+        </div>
+      )}
 
       {/* Nav Section */}
       <div className="mb-5">
@@ -186,24 +216,24 @@ const Sidebar = memo(({ onClose }: SidebarProps) => {
       </div>
 
       {/* Profile Status Card - Only for tutors/admins */}
-      {currentUser.role !== 'student' && (
+      {effectiveRole !== 'student' && (
         <div className={`mb-4 p-3 rounded-xl border transition-colors duration-200 ${
-          currentUser.isVerified 
+          tutorVerified
             ? 'bg-emerald-50/60 dark:bg-emerald-950/20 border-emerald-200/70 dark:border-emerald-800/35' 
             : 'bg-rose-50/60 dark:bg-rose-950/20 border-rose-200/70 dark:border-rose-800/35'
         }`}>
           <div className="flex justify-between items-center mb-0.5">
             <span className={`text-[11px] font-black uppercase tracking-wider ${
-              currentUser.isVerified ? 'text-emerald-700 dark:text-emerald-300' : 'text-rose-700 dark:text-rose-300'
+              tutorVerified ? 'text-emerald-700 dark:text-emerald-300' : 'text-rose-700 dark:text-rose-300'
             }`}>Profile Status</span>
             <Shield className={`w-3.5 h-3.5 ${
-              currentUser.isVerified ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
+              tutorVerified ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
             }`} />
           </div>
           <div className={`text-xs font-extrabold ${
-            currentUser.isVerified ? 'text-emerald-950 dark:text-emerald-200' : 'text-rose-950 dark:text-rose-200'
+            tutorVerified ? 'text-emerald-950 dark:text-emerald-200' : 'text-rose-950 dark:text-rose-200'
           }`}>
-            {currentUser.isVerified ? 'Verified Account' : 'Verification Required'}
+            {tutorVerified ? 'Verified Account' : 'Verification Required'}
           </div>
         </div>
       )}

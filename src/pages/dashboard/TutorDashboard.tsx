@@ -87,6 +87,10 @@ import {
   getTutorVerificationStatus,
   TUTOR_VERIFICATION_PENDING_MESSAGE,
 } from "../../../shared/profileCompletion";
+import {
+  buildAdminPreviewUser,
+  isAdminPreviewActive,
+} from "../../../shared/adminPreview";
 import ProfileCompletionGate from "../../components/ProfileCompletionGate";
 import { motion, AnimatePresence } from "motion/react";
 import { BANGLADESH_DISTRICTS, BANGLADESH_THANAS } from "../../data/bangladeshData";
@@ -149,7 +153,9 @@ const getDistance = (lat1: number, lon1: number, lat2: number, lon2: number) => 
 
 export default function TutorDashboard() {
   const {
-    currentUser,
+    currentUser: rawCurrentUser,
+    adminPreviewRole,
+    adminPreviewTutorVerified,
     toggleTracking,
     updateLocation,
     sessions,
@@ -177,6 +183,8 @@ export default function TutorDashboard() {
   } = useAppStore(
     useShallow((state) => ({
       currentUser: state.currentUser,
+      adminPreviewRole: state.adminPreviewRole,
+      adminPreviewTutorVerified: state.adminPreviewTutorVerified,
       toggleTracking: state.toggleTracking,
       updateLocation: state.updateLocation,
       sessions: state.sessions,
@@ -202,6 +210,19 @@ export default function TutorDashboard() {
       markAsRead: state.markAsRead,
       markAllAsRead: state.markAllAsRead,
     })),
+  );
+
+  const isAdminPreview =
+    isAdminPreviewActive(rawCurrentUser, adminPreviewRole) && adminPreviewRole === "tutor";
+
+  const currentUser = useMemo(
+    () =>
+      isAdminPreview
+        ? buildAdminPreviewUser(rawCurrentUser, "tutor", {
+            tutorVerified: adminPreviewTutorVerified,
+          })
+        : rawCurrentUser,
+    [isAdminPreview, rawCurrentUser, adminPreviewTutorVerified]
   );
 
   const [isRefreshingLocation, setIsRefreshingLocation] = useState(false);
@@ -261,7 +282,7 @@ export default function TutorDashboard() {
 
   // Synchronize badges in the database when new milestones are achieved
   useEffect(() => {
-    if (currentUser && sessions && sessions.length > 0) {
+    if (!isAdminPreview && currentUser && sessions && sessions.length > 0) {
       const currentBadges = currentUser.badges || [];
       const calculatedBadges = calculateEarnedBadges(currentUser, sessions);
       
@@ -272,7 +293,7 @@ export default function TutorDashboard() {
         updateUser(currentUser.id, { badges: calculatedBadges });
       }
     }
-  }, [currentUser, sessions, updateUser]);
+  }, [isAdminPreview, currentUser, sessions, updateUser]);
 
   const activeTab = useMemo<
     | "my_session"
@@ -1008,11 +1029,13 @@ export default function TutorDashboard() {
             </span>
           </p>
           <div className="mt-4 flex flex-wrap gap-3 items-center">
-            {currentUser.isVerified ? (
+            {tutorVerification.overall === "approved" ? (
               <div className="px-5 py-2.5 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-600 dark:text-emerald-400 border border-emerald-100 dark:border-emerald-900/40 rounded-2xl flex items-center space-x-3">
                 <ShieldCheck className="w-4 h-4 text-emerald-500" />
                 <span className="text-[10px] font-black uppercase tracking-widest text-emerald-700 dark:text-emerald-300">
-                  VERIFIED
+                  {tutorVerification.isManuallyVerified && !tutorVerification.hasSubmittedAnyDocument
+                    ? "VERIFIED • IDENTITY VERIFIED BY ADMIN"
+                    : "VERIFIED"}
                 </span>
               </div>
             ) : tutorVerification.overall === "rejected" || tutorVerification.overall === "changes_required" ? (
@@ -2554,6 +2577,13 @@ export default function TutorDashboard() {
                       <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-snug">
                         {tutorVerification.description}
                       </p>
+                      {(tutorVerification.overall === "rejected" ||
+                        tutorVerification.overall === "changes_required") &&
+                        tutorVerification.rejectionReason && (
+                          <div className="p-2.5 rounded-xl bg-rose-100/70 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800/60 text-[11px] font-semibold text-rose-800 dark:text-rose-200">
+                            Admin Note: {tutorVerification.rejectionReason}
+                          </div>
+                        )}
                       {(tutorVerification.overall === "not_submitted" ||
                         tutorVerification.overall === "rejected" ||
                         tutorVerification.overall === "changes_required") && (
@@ -2576,7 +2606,8 @@ export default function TutorDashboard() {
                       <div className="flex items-center gap-3">
                         <ShieldCheck
                           className={`w-4 h-4 ${
-                            tutorVerification.nidStatus === "approved"
+                            tutorVerification.nidStatus === "approved" ||
+                            (tutorVerification.overall === "approved" && tutorVerification.isManuallyVerified)
                               ? "text-emerald-500"
                               : tutorVerification.nidStatus === "rejected"
                               ? "text-rose-500"
@@ -2591,6 +2622,8 @@ export default function TutorDashboard() {
                         className={`px-3.5 py-1 rounded-full text-[8px] font-black uppercase tracking-widest border ${
                           tutorVerification.nidStatus === "approved"
                             ? "bg-emerald-50 text-emerald-600 border-emerald-100"
+                            : tutorVerification.overall === "approved" && !tutorVerification.hasNidSubmission
+                            ? "bg-emerald-50/70 text-emerald-700 border-emerald-200/70 dark:bg-emerald-950/30 dark:text-emerald-300 dark:border-emerald-800/50"
                             : tutorVerification.nidStatus === "rejected"
                             ? "bg-rose-50 text-rose-600 border-rose-100"
                             : tutorVerification.nidStatus === "pending"
@@ -2598,14 +2631,17 @@ export default function TutorDashboard() {
                             : "bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700"
                         }`}
                       >
-                        {tutorVerification.nidStatus.replace("_", " ")}
+                        {tutorVerification.overall === "approved" && !tutorVerification.hasNidSubmission
+                          ? "Optional (Not Required)"
+                          : tutorVerification.nidStatus.replace("_", " ")}
                       </span>
                     </div>
                     <div className="flex items-center justify-between px-5 py-3.5 bg-slate-50 dark:bg-slate-950/40 rounded-2xl border border-slate-100 dark:border-slate-800/80">
                       <div className="flex items-center gap-3">
                         <GraduationCap
                           className={`w-4 h-4 ${
-                            tutorVerification.academicStatus === "approved"
+                            tutorVerification.academicStatus === "approved" ||
+                            (tutorVerification.overall === "approved" && tutorVerification.isManuallyVerified)
                               ? "text-emerald-500"
                               : tutorVerification.academicStatus === "rejected"
                               ? "text-rose-500"
@@ -2620,6 +2656,8 @@ export default function TutorDashboard() {
                         className={`px-3.5 py-1 rounded-full text-[8px] font-black uppercase tracking-widest border ${
                           tutorVerification.academicStatus === "approved"
                             ? "bg-emerald-50 text-emerald-600 border-emerald-100"
+                            : tutorVerification.overall === "approved" && !tutorVerification.hasAcademicSubmission
+                            ? "bg-emerald-50/70 text-emerald-700 border-emerald-200/70 dark:bg-emerald-950/30 dark:text-emerald-300 dark:border-emerald-800/50"
                             : tutorVerification.academicStatus === "rejected"
                             ? "bg-rose-50 text-rose-600 border-rose-100"
                             : tutorVerification.academicStatus === "pending"
@@ -2627,7 +2665,9 @@ export default function TutorDashboard() {
                             : "bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700"
                         }`}
                       >
-                        {tutorVerification.academicStatus.replace("_", " ")}
+                        {tutorVerification.overall === "approved" && !tutorVerification.hasAcademicSubmission
+                          ? "Optional (Not Required)"
+                          : tutorVerification.academicStatus.replace("_", " ")}
                       </span>
                     </div>
                   </div>
@@ -2848,6 +2888,25 @@ export default function TutorDashboard() {
                             </span>
                           </div>
                         </div>
+
+                        {tutorVerification.overall === "approved" &&
+                          tutorVerification.isManuallyVerified &&
+                          !tutorVerification.hasSubmittedAnyDocument && (
+                            <div
+                              data-testid="tutor-manual-verified-banner"
+                              className="p-4 rounded-2xl bg-emerald-50 dark:bg-emerald-950/35 border border-emerald-200 dark:border-emerald-800/60 flex items-start gap-3"
+                            >
+                              <ShieldCheck className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
+                              <div className="space-y-0.5 text-xs">
+                                <p className="font-black text-emerald-900 dark:text-emerald-200">
+                                  Identity Verified by Admin
+                                </p>
+                                <p className="text-emerald-800/90 dark:text-emerald-300/90 leading-relaxed">
+                                  Your tutor account has full Verified privileges approved directly by an EduTrack administrator. Uploading an NID or University/College ID below is completely optional.
+                                </p>
+                              </div>
+                            </div>
+                          )}
 
                         {/* Document-Type Selector: Option A (NID) vs Option B (University / College ID Card) */}
                         <div className="space-y-2">

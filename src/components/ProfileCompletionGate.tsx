@@ -43,6 +43,43 @@ export default function ProfileCompletionGate({
   const isTutor = role === 'tutor';
   const isGuardian = !isTutor && accountType === 'guardian';
 
+  if (
+    variant === 'gate' &&
+    accessEvaluation &&
+    !accessEvaluation.allowed &&
+    accessEvaluation.status === 'restricted_blocked'
+  ) {
+    return (
+      <div
+        data-testid="profile-completion-gate"
+        data-gate-status="restricted_blocked"
+        className="w-full max-w-3xl mx-auto my-4 sm:my-8 rounded-3xl border border-rose-200 dark:border-rose-900/60 bg-white dark:bg-[#111A2E] shadow-sm overflow-hidden text-left"
+      >
+        <div className="bg-gradient-to-r from-[#2A0E18] via-[#1C1226] to-[#111A2E] p-6 sm:p-8 text-white flex items-start gap-4">
+          <div className="w-12 h-12 rounded-2xl bg-rose-500/20 border border-rose-400/40 text-rose-300 flex items-center justify-center shrink-0">
+            <ShieldAlert className="w-6 h-6" />
+          </div>
+          <div className="space-y-1.5">
+            <span className="inline-block px-2.5 py-0.5 rounded-md bg-rose-500/20 border border-rose-400/30 text-[10px] font-bold uppercase tracking-widest text-rose-200">
+              Account Restricted
+            </span>
+            <h2 className="text-xl sm:text-2xl font-black text-white tracking-tight">
+              {accessEvaluation.title}
+            </h2>
+          </div>
+        </div>
+        <div className="p-6 sm:p-8 space-y-3">
+          <p lang="bn" className="font-bn text-sm sm:text-base font-bold text-[#0B132B] dark:text-white leading-[1.75]">
+            {accessEvaluation.messageBn}
+          </p>
+          <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
+            {accessEvaluation.messageEn}
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   // Admin Verification Pending / Rejected / Unsubmitted Gates for Tutors with 100% profile
   if (
     isTutor &&
@@ -145,6 +182,11 @@ export default function ProfileCompletionGate({
             <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed">
               {accessEvaluation.messageEn}
             </p>
+            {isRejected && accessEvaluation.verification?.rejectionReason && (
+              <p className="text-xs font-semibold text-rose-700 dark:text-rose-300 pt-1">
+                Admin Note: {accessEvaluation.verification.rejectionReason}
+              </p>
+            )}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">

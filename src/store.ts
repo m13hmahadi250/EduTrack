@@ -46,10 +46,20 @@ import { normalizeAvailabilitySlots } from '../shared/availabilityUtils';
 import {
   AccountType,
   StudentProfileRecord,
+  TutorVerificationMethod,
   calculateProfileCompletion,
   cleanMeaningfulString,
+  getTutorVerificationStatus,
   normalizeUserProfileFields,
 } from '../shared/profileCompletion';
+import {
+  AdminPreviewRole,
+  ADMIN_PREVIEW_BLOCKED_MESSAGE,
+  canUseAdminPreview,
+  isAdminPreviewActive,
+  isSyntheticPreviewUserId,
+  resolveSafeAdminPreviewRole,
+} from '../shared/adminPreview';
 import {
   normalizeBangladeshScheduleIso,
   hasScheduleConflict,
@@ -227,6 +237,11 @@ export interface User {
   nidNumber?: string;
   birthDate?: string;
   isVerified?: boolean;
+  verificationStatus?: 'not_submitted' | 'pending' | 'approved' | 'rejected';
+  verificationMethod?: TutorVerificationMethod;
+  verifiedBy?: string;
+  verifiedAt?: string;
+  rejectionReason?: string;
   nidStatus?: 'pending' | 'approved' | 'rejected';
   academicStatus?: 'pending' | 'approved' | 'rejected';
   nidFrontImg?: string;
@@ -385,9 +400,26 @@ export interface HomeworkAssignment {
   reviewedAt?: string;
 }
 
+export interface VerificationAuditRecord {
+  id: string;
+  tutorId: string;
+  tutorName?: string;
+  action: 'approve_document' | 'approve_manual' | 'reject' | 'revoke';
+  verificationMethod: TutorVerificationMethod;
+  adminId: string;
+  adminEmail?: string;
+  adminName?: string;
+  verificationReason?: string;
+  hadDocuments?: boolean;
+  timestamp: string;
+}
+
 interface AppState {
   currentUser: User | null;
   pendingGoogleOnboarding: PendingGoogleOnboarding | null;
+  adminPreviewRole: AdminPreviewRole;
+  adminPreviewTutorVerified: boolean;
+  adminPreviewNotice: string | null;
   users: User[];
   payments: Payment[];
   sessions: Session[];
@@ -454,7 +486,15 @@ interface AppState {
   deleteHomeworkAssignment: (assignmentId: string) => Promise<void>;
   
   // Admin actions
-  verifyTutor: (id: string, type: 'nid' | 'academic' | 'both', status: 'approved' | 'rejected') => Promise<void>;
+  verifyTutor: (id: string, type: 'nid' | 'academic' | 'both', status: 'approved' | 'rejected', reason?: string) => Promise<void>;
+  manuallyVerifyTutor: (id: string, reason: string) => Promise<void>;
+  revokeTutorVerification: (id: string, reason?: string) => Promise<void>;
+  fetchTutorVerificationAudits: (tutorId: string) => Promise<VerificationAuditRecord[]>;
+  setAdminPreviewRole: (role: AdminPreviewRole) => void;
+  setAdminPreviewTutorVerified: (verified: boolean) => void;
+  exitAdminPreview: () => void;
+  showAdminPreviewNotice: (message?: string) => void;
+  clearAdminPreviewNotice: () => void;
   approvePayment: (id: string) => Promise<void>;
   rejectPayment: (id: string) => Promise<void>;
   approveWithdrawal: (id: string, adminNote?: string) => Promise<void>;
@@ -1288,11 +1328,53 @@ export const useAppStore = create<AppState>((set, get) => {
     isLoading: false,
     isInitialized: true,
     isLoggingOut: false,
+    adminPreviewRole: 'none' as AdminPreviewRole,
+    adminPreviewTutorVerified: true,
+    adminPreviewNotice: null as string | null,
     typingStatus: {},
     theme: (typeof window !== 'undefined' ? (localStorage.getItem('theme') as 'light' | 'dark' || 'light') : 'light'),
 
     promotionalBannerText: "0% COMMISSION FOR INTERNATIONAL ISLAMIC UNIVERSITY CHITTAGONG (IIUC) STUDENTS  • JOIN AS A TUTOR TODAY AND GET 0% COMMISSION FOR THE FIRST 3 MONTHS! • VERIFIED EXPERT MENTORS AVAILABLE IN OUR NEAR • ",
     androidAppLink: "https://github.com/m13hmahadi250/EduTrack-Bangladesh-APP/releases/download/edutrackbd/EduTrack.Bangladesh.apk",
+
+    setAdminPreviewRole: (role: AdminPreviewRole) => {
+      const current = get().currentUser;
+      const safeRole = resolveSafeAdminPreviewRole(current, role);
+      set({
+        adminPreviewRole: safeRole,
+        adminPreviewNotice: null,
+      });
+    },
+
+    setAdminPreviewTutorVerified: (verified: boolean) => {
+      if (!canUseAdminPreview(get().currentUser)) return;
+      set({ adminPreviewTutorVerified: Boolean(verified) });
+    },
+
+    exitAdminPreview: () => {
+      set({
+        adminPreviewRole: 'none',
+        adminPreviewNotice: null,
+      });
+    },
+
+    showAdminPreviewNotice: (message?: string) => {
+      const text = message || ADMIN_PREVIEW_BLOCKED_MESSAGE;
+      set({ adminPreviewNotice: text });
+      if (typeof window !== 'undefined') {
+        const prevTimer = (window as any).__edutrackPreviewNoticeTimer;
+        if (prevTimer) window.clearTimeout(prevTimer);
+        (window as any).__edutrackPreviewNoticeTimer = window.setTimeout(() => {
+          if (get().adminPreviewNotice === text) {
+            set({ adminPreviewNotice: null });
+          }
+        }, 4500);
+      }
+    },
+
+    clearAdminPreviewNotice: () => {
+      set({ adminPreviewNotice: null });
+    },
 
     updatePromotionalBannerText: async (text: string) => {
       try {
@@ -1364,6 +1446,10 @@ export const useAppStore = create<AppState>((set, get) => {
     },
 
     createReferralInvite: async (name: string, email: string, refereeRole: 'student' | 'tutor') => {
+      if (isAdminPreviewActive(get().currentUser, get().adminPreviewRole)) {
+        get().showAdminPreviewNotice();
+        return;
+      }
       const currentUser = get().currentUser;
       if (!currentUser) throw new Error("Must be logged in to invite colleagues");
       
@@ -2094,6 +2180,9 @@ export const useAppStore = create<AppState>((set, get) => {
       set({
         currentUser: null,
         pendingGoogleOnboarding: null,
+        adminPreviewRole: 'none',
+        adminPreviewTutorVerified: true,
+        adminPreviewNotice: null,
         users: [],
         payments: [],
         sessions: [],
@@ -2408,13 +2497,29 @@ export const useAppStore = create<AppState>((set, get) => {
     updateUser: async (id, data) => {
       try {
         const current = get().currentUser;
+        if (
+          isSyntheticPreviewUserId(id) ||
+          (isAdminPreviewActive(current, get().adminPreviewRole) && id === current?.id)
+        ) {
+          get().showAdminPreviewNotice();
+          return;
+        }
         const baseUser = current?.id === id ? current : get().users.find(u => u.id === id);
         let payloadToWrite: Partial<User> = cleanUndefined(data);
+        // Never allow private Admin verificationReason on the public users/{id} document
+        delete (payloadToWrite as any).verificationReason;
         if (current?.role !== 'admin') {
           delete payloadToWrite.isVerified;
           delete payloadToWrite.isBlocked;
           delete payloadToWrite.balance;
           delete payloadToWrite.role;
+          delete payloadToWrite.verificationMethod;
+          delete payloadToWrite.verifiedBy;
+          delete payloadToWrite.verifiedAt;
+          delete payloadToWrite.rejectionReason;
+          if (payloadToWrite.verificationStatus && payloadToWrite.verificationStatus !== 'pending') {
+            delete payloadToWrite.verificationStatus;
+          }
           if (payloadToWrite.nidStatus && payloadToWrite.nidStatus !== 'pending') {
             delete payloadToWrite.nidStatus;
           }
@@ -2580,6 +2685,9 @@ export const useAppStore = create<AppState>((set, get) => {
     },
 
     updateQuickStartTourState: async (status) => {
+      if (isAdminPreviewActive(get().currentUser, get().adminPreviewRole)) {
+        return;
+      }
       const current = get().currentUser;
       if (!current) return;
 
@@ -2610,6 +2718,10 @@ export const useAppStore = create<AppState>((set, get) => {
 
     createStudentProfile: async (profileData) => {
       const current = get().currentUser;
+      if (isAdminPreviewActive(current, get().adminPreviewRole)) {
+        get().showAdminPreviewNotice();
+        throw new Error(ADMIN_PREVIEW_BLOCKED_MESSAGE);
+      }
       if (!current) {
         throw new Error('You must be signed in to add a student profile.');
       }
@@ -2668,6 +2780,10 @@ export const useAppStore = create<AppState>((set, get) => {
     },
 
     updateStudentProfile: async (profileId, updates) => {
+      if (isAdminPreviewActive(get().currentUser, get().adminPreviewRole)) {
+        get().showAdminPreviewNotice();
+        return;
+      }
       const current = get().currentUser;
       if (!current) return;
       const existing = get().studentProfiles.find((p) => p.id === profileId);
@@ -2740,6 +2856,10 @@ export const useAppStore = create<AppState>((set, get) => {
     },
 
     deleteStudentProfile: async (profileId) => {
+      if (isAdminPreviewActive(get().currentUser, get().adminPreviewRole)) {
+        get().showAdminPreviewNotice();
+        return;
+      }
       const current = get().currentUser;
       if (!current) return;
       try {
@@ -2789,6 +2909,10 @@ export const useAppStore = create<AppState>((set, get) => {
     },
 
     setActiveStudentProfile: async (profileId) => {
+      if (isAdminPreviewActive(get().currentUser, get().adminPreviewRole)) {
+        get().showAdminPreviewNotice();
+        return;
+      }
       const current = get().currentUser;
       if (!current) return;
       const target = get().studentProfiles.find((p) => p.id === profileId);
@@ -2826,6 +2950,9 @@ export const useAppStore = create<AppState>((set, get) => {
     },
 
     updateLocation: async (id, lat, lng) => {
+      if (isSyntheticPreviewUserId(id) || isAdminPreviewActive(get().currentUser, get().adminPreviewRole)) {
+        return;
+      }
       try {
         const now = new Date().toISOString();
         const location = { lat, lng };
@@ -2896,6 +3023,10 @@ export const useAppStore = create<AppState>((set, get) => {
     },
 
     toggleTracking: async (id, isOn) => {
+      if (isSyntheticPreviewUserId(id) || isAdminPreviewActive(get().currentUser, get().adminPreviewRole)) {
+        get().showAdminPreviewNotice();
+        return;
+      }
       try {
         await updateDoc(doc(db, 'users', id), { isTrackingOn: isOn });
         
@@ -2921,6 +3052,10 @@ export const useAppStore = create<AppState>((set, get) => {
 
     updateAvailabilitySlots: async (slots) => {
       const user = get().currentUser;
+      if (isAdminPreviewActive(user, get().adminPreviewRole)) {
+        get().showAdminPreviewNotice();
+        return;
+      }
       if (!user) return;
       const normalized = normalizeAvailabilitySlots(slots);
       const candidateUser = normalizeUserProfileFields({
@@ -2953,57 +3088,332 @@ export const useAppStore = create<AppState>((set, get) => {
       }
     },
 
-    verifyTutor: async (id, type, status) => {
+    verifyTutor: async (id, type, status, reason) => {
+      const admin = get().currentUser;
+      if (!admin || admin.role !== 'admin') {
+        throw new Error('Only authorized administrators can modify tutor verification status.');
+      }
+
       try {
-        const updateData: any = {};
-        if (type === 'nid' || type === 'both') updateData.nidStatus = status;
-        if (type === 'academic' || type === 'both') updateData.academicStatus = status;
-
-        // One-Document Verification Rule:
-        // Approving either NID OR University/College ID (without an active rejection) verifies the tutor.
         const user = get().users.find(u => u.id === id);
-        const nextNidStatus = type === 'nid' || type === 'both' ? status : user?.nidStatus;
-        const nextAcademicStatus = type === 'academic' || type === 'both' ? status : user?.academicStatus;
+        const currentVerif = getTutorVerificationStatus(user);
+        const nowIso = new Date().toISOString();
+        const trimmedReason = typeof reason === 'string' ? reason.trim() : '';
 
-        if (user) {
-          const hasAnyApproval = nextNidStatus === 'approved' || nextAcademicStatus === 'approved';
-          const hasAnyRejection = nextNidStatus === 'rejected' || nextAcademicStatus === 'rejected';
-          updateData.isVerified = Boolean(hasAnyApproval && !hasAnyRejection);
+        const updateData: Record<string, any> = {};
+        const localUpdateData: Partial<User> = {};
+
+        // Never fabricate nidStatus/academicStatus approvals when approving a tutor who has no uploaded documents
+        const hasNid = currentVerif.hasNidSubmission;
+        const hasAcademic = currentVerif.hasAcademicSubmission;
+        const hasAnyDoc = currentVerif.hasSubmittedAnyDocument;
+
+        if (status === 'approved' && type === 'both' && !hasAnyDoc) {
+          // Route document-less approval through legitimate Manual Admin Verification without fabricating uploads
+          updateData.isVerified = true;
+          updateData.verificationStatus = 'approved';
+          updateData.verificationMethod = 'manual_admin';
+          updateData.verifiedBy = admin.id;
+          updateData.verifiedAt = nowIso;
+          updateData.rejectionReason = deleteField();
+
+          localUpdateData.isVerified = true;
+          localUpdateData.verificationStatus = 'approved';
+          localUpdateData.verificationMethod = 'manual_admin';
+          localUpdateData.verifiedBy = admin.id;
+          localUpdateData.verifiedAt = nowIso;
+          localUpdateData.rejectionReason = undefined;
         } else {
-          updateData.isVerified = status === 'approved';
+          if (type === 'nid' || (type === 'both' && (hasNid || status === 'rejected'))) {
+            updateData.nidStatus = status;
+            localUpdateData.nidStatus = status;
+          }
+          if (type === 'academic' || (type === 'both' && (hasAcademic || status === 'rejected'))) {
+            updateData.academicStatus = status;
+            localUpdateData.academicStatus = status;
+          }
+
+          const nextNidStatus = localUpdateData.nidStatus ?? user?.nidStatus;
+          const nextAcademicStatus = localUpdateData.academicStatus ?? user?.academicStatus;
+
+          let nextIsVerified = status === 'approved';
+          if (user) {
+            const hasAnyApproval = nextNidStatus === 'approved' || nextAcademicStatus === 'approved';
+            const hasAnyRejection = nextNidStatus === 'rejected' || nextAcademicStatus === 'rejected';
+            nextIsVerified = Boolean(hasAnyApproval && !hasAnyRejection);
+          }
+
+          updateData.isVerified = nextIsVerified;
+          localUpdateData.isVerified = nextIsVerified;
+
+          if (nextIsVerified) {
+            const method: TutorVerificationMethod = hasAnyDoc ? 'document' : 'manual_admin';
+            updateData.verificationStatus = 'approved';
+            updateData.verificationMethod = method;
+            updateData.verifiedBy = admin.id;
+            updateData.verifiedAt = nowIso;
+            updateData.rejectionReason = deleteField();
+
+            localUpdateData.verificationStatus = 'approved';
+            localUpdateData.verificationMethod = method;
+            localUpdateData.verifiedBy = admin.id;
+            localUpdateData.verifiedAt = nowIso;
+            localUpdateData.rejectionReason = undefined;
+          } else if (status === 'rejected') {
+            updateData.verificationStatus = 'rejected';
+            updateData.verificationMethod = 'none';
+            updateData.verifiedBy = deleteField();
+            updateData.verifiedAt = deleteField();
+            if (trimmedReason) {
+              updateData.rejectionReason = trimmedReason.slice(0, 1000);
+              localUpdateData.rejectionReason = trimmedReason.slice(0, 1000);
+            }
+            localUpdateData.verificationStatus = 'rejected';
+            localUpdateData.verificationMethod = 'none';
+            localUpdateData.verifiedBy = undefined;
+            localUpdateData.verifiedAt = undefined;
+          }
         }
 
         await updateDoc(doc(db, 'users', id), updateData);
 
+        // Record Admin-only immutable verification audit log
+        const auditId = `vaudit_${id}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+        const auditMethod: TutorVerificationMethod = localUpdateData.isVerified
+          ? (localUpdateData.verificationMethod || (hasAnyDoc ? 'document' : 'manual_admin'))
+          : 'none';
+        const auditRecord: VerificationAuditRecord = {
+          id: auditId,
+          tutorId: id,
+          tutorName: user?.name || 'Tutor',
+          action: status === 'rejected'
+            ? 'reject'
+            : auditMethod === 'manual_admin'
+            ? 'approve_manual'
+            : 'approve_document',
+          verificationMethod: auditMethod,
+          adminId: admin.id,
+          adminEmail: admin.email || '',
+          adminName: admin.name || 'Admin',
+          verificationReason: trimmedReason || (status === 'approved' ? `Approved via ${type}` : `Rejected ${type}`),
+          hadDocuments: hasAnyDoc,
+          timestamp: nowIso,
+        };
+        try {
+          await setDoc(doc(db, 'verification_audits', auditId), cleanUndefined(auditRecord));
+        } catch (auditErr) {
+          console.warn('Non-blocking: could not save verification audit record:', auditErr);
+        }
+
         // Immediately sync local users state so sequential/bulk calls never read stale statuses
         set((state) => ({
-          users: state.users.map((u) => (u.id === id ? { ...u, ...updateData } : u)),
-          currentUser: state.currentUser?.id === id ? { ...state.currentUser, ...updateData } : state.currentUser,
+          users: state.users.map((u) => (u.id === id ? { ...u, ...localUpdateData } : u)),
+          currentUser: state.currentUser?.id === id ? { ...state.currentUser, ...localUpdateData } : state.currentUser,
         }));
 
         const typeLabel =
-          type === 'both'
+          localUpdateData.verificationMethod === 'manual_admin' && !hasAnyDoc
+            ? 'tutor account'
+            : type === 'both'
             ? 'Identity Documents (NID & Academic ID)'
             : type === 'nid'
-              ? 'National ID (NID)'
-              : 'University / College ID Card';
+            ? 'National ID (NID)'
+            : 'University / College ID Card';
 
-        if (updateData.isVerified) {
-          await get().sendNotification(
-            id,
-            'Verification Complete',
-            `Your ${typeLabel} approved. Your tutor profile is now verified on EduTrack Bangladesh!`,
-            'success'
-          );
+        if (localUpdateData.isVerified) {
+          const msg =
+            localUpdateData.verificationMethod === 'manual_admin' && !hasAnyDoc
+              ? 'Your tutor account has been manually verified by EduTrack Bangladesh Admin. Full verified tutor privileges are now active!'
+              : `Your ${typeLabel} approved. Your tutor profile is now verified on EduTrack Bangladesh!`;
+          await get().sendNotification(id, 'Verification Complete', msg, 'success');
         } else {
           const message =
             status === 'approved'
               ? `Your ${typeLabel} has been approved.`
+              : trimmedReason
+              ? `Your ${typeLabel} verification was rejected (${trimmedReason}). Please re-upload a clear identity document.`
               : `Your ${typeLabel} verification was rejected. Please re-upload a clear identity document.`;
           await get().sendNotification(id, 'Verification Update', message, status === 'approved' ? 'success' : 'error');
         }
       } catch (error) {
         handleFirestoreError(error, OperationType.UPDATE, `users/${id}`);
+      }
+    },
+
+    manuallyVerifyTutor: async (id, reason) => {
+      const admin = get().currentUser;
+      if (!admin || admin.role !== 'admin') {
+        throw new Error('Only authorized administrators can manually verify tutors.');
+      }
+
+      const trimmedReason = String(reason || '').trim();
+      if (trimmedReason.length < 4) {
+        throw new Error('A private verification reason is required for Manual Admin Verification.');
+      }
+
+      try {
+        const user = get().users.find((u) => u.id === id);
+        const currentVerif = getTutorVerificationStatus(user);
+        const nowIso = new Date().toISOString();
+
+        // Preserve actual document statuses untouched — NEVER falsely claim NID/University ID was uploaded
+        const updateData: Record<string, any> = {
+          isVerified: true,
+          verificationStatus: 'approved',
+          verificationMethod: 'manual_admin',
+          verifiedBy: admin.id,
+          verifiedAt: nowIso,
+          rejectionReason: deleteField(),
+        };
+
+        await updateDoc(doc(db, 'users', id), updateData);
+
+        const auditId = `vaudit_${id}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+        const auditRecord: VerificationAuditRecord = {
+          id: auditId,
+          tutorId: id,
+          tutorName: user?.name || 'Tutor',
+          action: 'approve_manual',
+          verificationMethod: 'manual_admin',
+          adminId: admin.id,
+          adminEmail: admin.email || '',
+          adminName: admin.name || 'Admin',
+          verificationReason: trimmedReason.slice(0, 2000),
+          hadDocuments: currentVerif.hasSubmittedAnyDocument,
+          timestamp: nowIso,
+        };
+        await setDoc(doc(db, 'verification_audits', auditId), cleanUndefined(auditRecord));
+
+        const localPatch: Partial<User> = {
+          isVerified: true,
+          verificationStatus: 'approved',
+          verificationMethod: 'manual_admin',
+          verifiedBy: admin.id,
+          verifiedAt: nowIso,
+          rejectionReason: undefined,
+        };
+
+        set((state) => ({
+          users: state.users.map((u) => (u.id === id ? { ...u, ...localPatch } : u)),
+          currentUser: state.currentUser?.id === id ? { ...state.currentUser, ...localPatch } : state.currentUser,
+        }));
+
+        await get().sendNotification(
+          id,
+          'Identity Verified by Admin',
+          'Your tutor account has been verified directly by an authorized EduTrack Bangladesh administrator. All verified tutor privileges are now active!',
+          'success'
+        );
+      } catch (error) {
+        handleFirestoreError(error, OperationType.UPDATE, `users/${id}`);
+      }
+    },
+
+    revokeTutorVerification: async (id, reason) => {
+      const admin = get().currentUser;
+      if (!admin || admin.role !== 'admin') {
+        throw new Error('Only authorized administrators can revoke tutor verification.');
+      }
+
+      try {
+        const user = get().users.find((u) => u.id === id);
+        const currentVerif = getTutorVerificationStatus(user);
+        const nowIso = new Date().toISOString();
+        const trimmedReason = typeof reason === 'string' ? reason.trim() : '';
+
+        const nextStatus: User['verificationStatus'] = currentVerif.hasSubmittedAnyDocument ? 'pending' : 'not_submitted';
+        const updateData: Record<string, any> = {
+          isVerified: false,
+          verificationStatus: nextStatus,
+          verificationMethod: 'none',
+          verifiedBy: deleteField(),
+          verifiedAt: deleteField(),
+        };
+
+        const localPatch: Partial<User> = {
+          isVerified: false,
+          verificationStatus: nextStatus,
+          verificationMethod: 'none',
+          verifiedBy: undefined,
+          verifiedAt: undefined,
+        };
+
+        // Reset approved doc flags accurately without deleting uploaded files
+        if (user?.nidStatus === 'approved') {
+          if (currentVerif.hasNidSubmission) {
+            updateData.nidStatus = 'pending';
+            localPatch.nidStatus = 'pending';
+          } else {
+            updateData.nidStatus = deleteField();
+            localPatch.nidStatus = undefined;
+          }
+        }
+        if (user?.academicStatus === 'approved') {
+          if (currentVerif.hasAcademicSubmission) {
+            updateData.academicStatus = 'pending';
+            localPatch.academicStatus = 'pending';
+          } else {
+            updateData.academicStatus = deleteField();
+            localPatch.academicStatus = undefined;
+          }
+        }
+
+        await updateDoc(doc(db, 'users', id), updateData);
+
+        const auditId = `vaudit_${id}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+        const auditRecord: VerificationAuditRecord = {
+          id: auditId,
+          tutorId: id,
+          tutorName: user?.name || 'Tutor',
+          action: 'revoke',
+          verificationMethod: 'none',
+          adminId: admin.id,
+          adminEmail: admin.email || '',
+          adminName: admin.name || 'Admin',
+          verificationReason: trimmedReason || 'Verification revoked by Admin',
+          hadDocuments: currentVerif.hasSubmittedAnyDocument,
+          timestamp: nowIso,
+        };
+        try {
+          await setDoc(doc(db, 'verification_audits', auditId), cleanUndefined(auditRecord));
+        } catch (auditErr) {
+          console.warn('Non-blocking: could not save revocation audit record:', auditErr);
+        }
+
+        set((state) => ({
+          users: state.users.map((u) => (u.id === id ? { ...u, ...localPatch } : u)),
+          currentUser: state.currentUser?.id === id ? { ...state.currentUser, ...localPatch } : state.currentUser,
+        }));
+
+        await get().sendNotification(
+          id,
+          'Verification Status Updated',
+          currentVerif.hasSubmittedAnyDocument
+            ? 'Your tutor verification has been revoked pending re-review. Marketplace actions are temporarily restricted.'
+            : 'Your tutor verification has been revoked. Please upload either your NID or College/University ID for Admin verification.',
+          'warning'
+        );
+      } catch (error) {
+        handleFirestoreError(error, OperationType.UPDATE, `users/${id}`);
+      }
+    },
+
+    fetchTutorVerificationAudits: async (tutorId) => {
+      const admin = get().currentUser;
+      if (!admin || admin.role !== 'admin' || !tutorId) return [];
+      try {
+        const q = query(
+          collection(db, 'verification_audits'),
+          where('tutorId', '==', tutorId),
+          limit(25)
+        );
+        const snap = await getDocs(q);
+        return snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as any) } as VerificationAuditRecord))
+          .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
+      } catch (err) {
+        console.warn('Could not load verification audit records:', err);
+        return [];
       }
     },
 
@@ -3089,6 +3499,10 @@ export const useAppStore = create<AppState>((set, get) => {
     },
 
     submitPayment: async (paymentData) => {
+      if (isAdminPreviewActive(get().currentUser, get().adminPreviewRole)) {
+        get().showAdminPreviewNotice();
+        return;
+      }
       const id = `pay_${Date.now()}`;
       try {
         await setDoc(doc(db, 'payments', id), {
@@ -3109,6 +3523,14 @@ export const useAppStore = create<AppState>((set, get) => {
     },
 
     bookSession: async (sessionData) => {
+      if (
+        isAdminPreviewActive(get().currentUser, get().adminPreviewRole) ||
+        isSyntheticPreviewUserId(sessionData.studentId) ||
+        isSyntheticPreviewUserId(sessionData.tutorId)
+      ) {
+        get().showAdminPreviewNotice();
+        throw new Error(ADMIN_PREVIEW_BLOCKED_MESSAGE);
+      }
       const bookingLockKey = `${sessionData.studentId}:${sessionData.tutorId}`;
       if (bookingInFlightKeys.has(bookingLockKey)) {
         throw new Error('A booking request with this tutor is already being submitted. Please wait a moment.');
@@ -3191,6 +3613,10 @@ export const useAppStore = create<AppState>((set, get) => {
     },
 
     acceptSession: async (id) => {
+      if (isAdminPreviewActive(get().currentUser, get().adminPreviewRole)) {
+        get().showAdminPreviewNotice();
+        return;
+      }
       try {
         const s = get().sessions.find((x) => x.id === id);
         const nowIso = new Date().toISOString();
@@ -3231,6 +3657,10 @@ export const useAppStore = create<AppState>((set, get) => {
     },
 
     rejectSession: async (id) => {
+      if (isAdminPreviewActive(get().currentUser, get().adminPreviewRole)) {
+        get().showAdminPreviewNotice();
+        return;
+      }
       try {
         const s = get().sessions.find((x) => x.id === id);
         const nowIso = new Date().toISOString();
@@ -3255,6 +3685,10 @@ export const useAppStore = create<AppState>((set, get) => {
     },
 
     confirmTrialSession: async (sessionId) => {
+      if (isAdminPreviewActive(get().currentUser, get().adminPreviewRole)) {
+        get().showAdminPreviewNotice();
+        return;
+      }
       const s = get().sessions.find((x) => x.id === sessionId);
       if (!s) return;
       const nowIso = new Date().toISOString();
@@ -3290,6 +3724,10 @@ export const useAppStore = create<AppState>((set, get) => {
     },
 
     proposeSessionReschedule: async (sessionId, newScheduledIso, isTrial) => {
+      if (isAdminPreviewActive(get().currentUser, get().adminPreviewRole)) {
+        get().showAdminPreviewNotice();
+        throw new Error(ADMIN_PREVIEW_BLOCKED_MESSAGE);
+      }
       const s = get().sessions.find((x) => x.id === sessionId);
       const current = get().currentUser;
       if (!s || !current) return;
@@ -3357,6 +3795,10 @@ export const useAppStore = create<AppState>((set, get) => {
     },
 
     startSession: async (id) => {
+      if (isAdminPreviewActive(get().currentUser, get().adminPreviewRole)) {
+        get().showAdminPreviewNotice();
+        return;
+      }
       try {
         await updateDoc(doc(db, 'sessions', id), { 
           status: 'active', 
@@ -3374,6 +3816,10 @@ export const useAppStore = create<AppState>((set, get) => {
     },
 
     endSession: async (id) => {
+      if (isAdminPreviewActive(get().currentUser, get().adminPreviewRole)) {
+        get().showAdminPreviewNotice();
+        return;
+      }
       try {
         const sess = get().sessions.find(s => s.id === id);
         if (sess && !sess.studentPermissionGranted) {
@@ -3389,6 +3835,10 @@ export const useAppStore = create<AppState>((set, get) => {
     },
 
     grantEndPermission: async (id, granted) => {
+      if (isAdminPreviewActive(get().currentUser, get().adminPreviewRole)) {
+        get().showAdminPreviewNotice();
+        return;
+      }
       try {
         await updateDoc(doc(db, 'sessions', id), {
           studentPermissionGranted: granted
@@ -3407,6 +3857,10 @@ export const useAppStore = create<AppState>((set, get) => {
     },
 
     requestEndPermission: async (id) => {
+      if (isAdminPreviewActive(get().currentUser, get().adminPreviewRole)) {
+        get().showAdminPreviewNotice();
+        return;
+      }
       try {
         await updateDoc(doc(db, 'sessions', id), {
           tutorRequestedEnd: true
@@ -3421,6 +3875,10 @@ export const useAppStore = create<AppState>((set, get) => {
     },
 
     cancelSession: async (id) => {
+      if (isAdminPreviewActive(get().currentUser, get().adminPreviewRole)) {
+        get().showAdminPreviewNotice();
+        return;
+      }
       try {
         const sess = get().sessions.find((s) => s.id === id);
         const current = get().currentUser;
@@ -3450,6 +3908,10 @@ export const useAppStore = create<AppState>((set, get) => {
     },
 
     rateSession: async (sessionId, rating, feedback) => {
+      if (isAdminPreviewActive(get().currentUser, get().adminPreviewRole)) {
+        get().showAdminPreviewNotice();
+        return;
+      }
       try {
         const session = get().sessions.find(s => s.id === sessionId);
         if (!session) return;
@@ -3479,6 +3941,10 @@ export const useAppStore = create<AppState>((set, get) => {
     },
 
     logClass: async (studentId, tutorId, subject, date, notes = '') => {
+      if (isAdminPreviewActive(get().currentUser, get().adminPreviewRole)) {
+        get().showAdminPreviewNotice();
+        return;
+      }
       const id = `clog_${Date.now()}`;
       try {
         await setDoc(doc(db, 'class_logs', id), {
@@ -3507,6 +3973,10 @@ export const useAppStore = create<AppState>((set, get) => {
     },
 
     verifyClass: async (classLogId, status, notes = '') => {
+      if (isAdminPreviewActive(get().currentUser, get().adminPreviewRole)) {
+        get().showAdminPreviewNotice();
+        return;
+      }
       try {
         const updates: any = { 
           status,
@@ -3539,6 +4009,10 @@ export const useAppStore = create<AppState>((set, get) => {
     },
 
     assignHomework: async (classLogId, homework) => {
+      if (isAdminPreviewActive(get().currentUser, get().adminPreviewRole)) {
+        get().showAdminPreviewNotice();
+        return;
+      }
       try {
         await updateDoc(doc(db, 'class_logs', classLogId), { homework });
 
@@ -3559,6 +4033,10 @@ export const useAppStore = create<AppState>((set, get) => {
     },
 
     deleteClassLog: async (classLogId) => {
+      if (isAdminPreviewActive(get().currentUser, get().adminPreviewRole)) {
+        get().showAdminPreviewNotice();
+        return;
+      }
       try {
         await deleteDoc(doc(db, 'class_logs', classLogId));
       } catch (error) {
@@ -3567,6 +4045,10 @@ export const useAppStore = create<AppState>((set, get) => {
     },
 
     createHomeworkAssignment: async (assignmentData) => {
+      if (isAdminPreviewActive(get().currentUser, get().adminPreviewRole)) {
+        get().showAdminPreviewNotice();
+        return;
+      }
       try {
         const id = `hw_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
         const newAssignment: HomeworkAssignment = {
@@ -3598,6 +4080,10 @@ export const useAppStore = create<AppState>((set, get) => {
     },
 
     submitHomeworkCompletion: async (assignmentId, submissionNotes, submissionFileUrl) => {
+      if (isAdminPreviewActive(get().currentUser, get().adminPreviewRole)) {
+        get().showAdminPreviewNotice();
+        return;
+      }
       try {
         const assignment = get().homeworkAssignments.find(h => h.id === assignmentId);
         if (!assignment) throw new Error('Homework assignment not found');
@@ -3628,6 +4114,10 @@ export const useAppStore = create<AppState>((set, get) => {
     },
 
     reviewHomeworkAssignment: async (assignmentId, status, feedback) => {
+      if (isAdminPreviewActive(get().currentUser, get().adminPreviewRole)) {
+        get().showAdminPreviewNotice();
+        return;
+      }
       try {
         const assignment = get().homeworkAssignments.find(h => h.id === assignmentId);
         if (!assignment) throw new Error('Homework assignment not found');
@@ -3662,6 +4152,10 @@ export const useAppStore = create<AppState>((set, get) => {
     },
 
     deleteHomeworkAssignment: async (assignmentId) => {
+      if (isAdminPreviewActive(get().currentUser, get().adminPreviewRole)) {
+        get().showAdminPreviewNotice();
+        return;
+      }
       try {
         await deleteDoc(doc(db, 'homework_assignments', assignmentId));
       } catch (error) {
@@ -3670,6 +4164,10 @@ export const useAppStore = create<AppState>((set, get) => {
     },
 
     requestWithdrawal: async (withdrawalData) => {
+      if (isAdminPreviewActive(get().currentUser, get().adminPreviewRole)) {
+        get().showAdminPreviewNotice();
+        throw new Error(ADMIN_PREVIEW_BLOCKED_MESSAGE);
+      }
       const id = `with_${Date.now()}`;
       
       // Real-world validations
@@ -3706,6 +4204,14 @@ export const useAppStore = create<AppState>((set, get) => {
     },
 
     sendMessage: async (msgData) => {
+      if (
+        isAdminPreviewActive(get().currentUser, get().adminPreviewRole) ||
+        isSyntheticPreviewUserId(msgData.senderId) ||
+        isSyntheticPreviewUserId(msgData.receiverId)
+      ) {
+        get().showAdminPreviewNotice();
+        return;
+      }
       const id = `msg_${Date.now()}`;
       try {
         await setDoc(doc(db, 'messages', id), {
@@ -3816,6 +4322,10 @@ export const useAppStore = create<AppState>((set, get) => {
 
     toggleNotifyTutor: async (tutorId: string) => {
       const currentUser = get().currentUser;
+      if (isAdminPreviewActive(currentUser, get().adminPreviewRole)) {
+        get().showAdminPreviewNotice();
+        return false;
+      }
       if (!currentUser) return false;
 
       const currentList = Array.isArray(currentUser.notifyTutorIds) ? currentUser.notifyTutorIds : [];
@@ -3863,6 +4373,10 @@ export const useAppStore = create<AppState>((set, get) => {
 
     toggleSavedTutor: async (tutorId: string) => {
       const currentUser = get().currentUser;
+      if (isAdminPreviewActive(currentUser, get().adminPreviewRole)) {
+        get().showAdminPreviewNotice();
+        return false;
+      }
       if (!currentUser || !tutorId) return false;
 
       const currentSaved = Array.isArray(currentUser.savedTutors) ? currentUser.savedTutors : [];
@@ -3890,6 +4404,10 @@ export const useAppStore = create<AppState>((set, get) => {
 
     toggleSavedTuition: async (tuitionId: string) => {
       const currentUser = get().currentUser;
+      if (isAdminPreviewActive(currentUser, get().adminPreviewRole)) {
+        get().showAdminPreviewNotice();
+        return false;
+      }
       const cleanId = String(tuitionId || '').trim();
       if (!cleanId) return false;
 
@@ -3931,6 +4449,10 @@ export const useAppStore = create<AppState>((set, get) => {
 
     updateNotificationPreferences: async (prefs: Partial<NotificationPreferences>) => {
       const currentUser = get().currentUser;
+      if (isAdminPreviewActive(currentUser, get().adminPreviewRole)) {
+        get().showAdminPreviewNotice();
+        return;
+      }
       if (!currentUser) return;
       const existing = currentUser.notificationPreferences || {
         emailAlertsEnabled: true,

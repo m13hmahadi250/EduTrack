@@ -6,6 +6,11 @@ import { lazyWithRetry } from '../utils/lazyWithRetry';
 import { AppErrorBoundary } from '../components/AppErrorBoundary';
 import SEOHead from '../components/SEOHead';
 import BeautifulSkeleton from '../components/BeautifulSkeleton';
+import {
+  getAdminPreviewLabel,
+  isAdminPreviewActive,
+  resolveSafeAdminPreviewRole,
+} from '../../shared/adminPreview';
 
 const AdminDashboard = lazyWithRetry(() => import('./dashboard/AdminDashboard'), 'AdminDashboard');
 const TutorDashboard = lazyWithRetry(() => import('./dashboard/TutorDashboard'), 'TutorDashboard');
@@ -49,6 +54,7 @@ const BlockedScreen = () => {
 
 const DashboardRouter = memo(function DashboardRouter() {
   const currentUser = useAppStore(state => state.currentUser);
+  const adminPreviewRole = useAppStore(state => state.adminPreviewRole);
   const location = useLocation();
   const role = currentUser?.role;
 
@@ -58,15 +64,29 @@ const DashboardRouter = memo(function DashboardRouter() {
     return <BlockedScreen />;
   }
 
-  const roleTitle =
-    role === 'admin'
-      ? 'Admin Dashboard | EduTrack Bangladesh'
-      : role === 'tutor'
-      ? 'Tutor Dashboard | EduTrack Bangladesh'
-      : 'Student & Guardian Dashboard | EduTrack Bangladesh';
+  const safePreviewRole = resolveSafeAdminPreviewRole(currentUser, adminPreviewRole);
+  const isPreview = isAdminPreviewActive(currentUser, safePreviewRole);
+  const effectiveRenderRole =
+    isPreview && safePreviewRole === 'tutor'
+      ? 'tutor'
+      : isPreview && (safePreviewRole === 'student' || safePreviewRole === 'guardian')
+      ? 'student'
+      : role;
+
+  const roleTitle = isPreview
+    ? `Admin Preview (${getAdminPreviewLabel(safePreviewRole)}) | EduTrack Bangladesh`
+    : role === 'admin'
+    ? 'Admin Dashboard | EduTrack Bangladesh'
+    : role === 'tutor'
+    ? 'Tutor Dashboard | EduTrack Bangladesh'
+    : 'Student & Guardian Dashboard | EduTrack Bangladesh';
 
   return (
-    <AppErrorBoundary level="dashboard" sectionName={`${role} Dashboard`} resetKey={location.pathname}>
+    <AppErrorBoundary
+      level="dashboard"
+      sectionName={`${effectiveRenderRole} Dashboard`}
+      resetKey={`${location.pathname}:${safePreviewRole}`}
+    >
       <SEOHead
         title={roleTitle}
         description="Private account dashboard for managing EduTrack Bangladesh tutoring sessions, requests, and profiles."
@@ -74,7 +94,7 @@ const DashboardRouter = memo(function DashboardRouter() {
       />
       <Suspense fallback={<DashboardLoading />}>
         {(() => {
-          switch (role) {
+          switch (effectiveRenderRole) {
             case 'admin':
               return <AdminDashboard />;
             case 'tutor':

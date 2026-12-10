@@ -23,6 +23,7 @@ import {
 } from '../../shared/tuitionLifecycle';
 import {
   calculateProfileCompletion,
+  getTutorVerificationStatus,
   TUTOR_VERIFICATION_PENDING_MESSAGE,
 } from '../../shared/profileCompletion';
 import { isTutorVerified } from '../../shared/tutorListing';
@@ -1194,44 +1195,59 @@ export default function TeacherProfile() {
                 <UserCheck className="w-5 h-5 text-emerald-500" />
                 <span>Safety &amp; Verification</span>
               </h3>
-              <div className="space-y-2.5 text-xs sm:text-sm">
-                <div className="flex items-center justify-between p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/60 dark:border-slate-800">
-                  <span className="font-medium text-slate-700 dark:text-slate-300">
-                    Identity Verification (NID / Univ ID)
-                  </span>
-                  <span
-                    className={`font-bold ${
-                      isStrictlyVerified
-                        ? 'text-emerald-600 dark:text-emerald-400'
-                        : 'text-amber-600 dark:text-amber-400'
-                    }`}
-                  >
-                    {isStrictlyVerified ? 'Verified' : 'Under Review'}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/60 dark:border-slate-800">
-                  <span className="font-medium text-slate-700 dark:text-slate-300">
-                    Credential Compliance
-                  </span>
-                  <span
-                    className={`font-bold ${
-                      isStrictlyVerified
-                        ? 'text-emerald-600 dark:text-emerald-400'
-                        : 'text-amber-600 dark:text-amber-400'
-                    }`}
-                  >
-                    {isStrictlyVerified ? 'Approved' : 'Pending Check'}
-                  </span>
-                </div>
-                {!isStrictlyVerified && isOwner && (
-                  <p lang="bn" className="font-bn text-xs font-semibold text-amber-700 dark:text-amber-300 pt-1">
-                    {TUTOR_VERIFICATION_PENDING_MESSAGE}
-                  </p>
-                )}
-              </div>
-              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-                Identity documents (NID or University/College ID Card) are reviewed privately by EduTrack compliance administrators and are never exposed publicly.
-              </p>
+              {(() => {
+                const tutorVerif = getTutorVerificationStatus(tutor);
+                const isManualNoDoc =
+                  isStrictlyVerified &&
+                  tutorVerif.isManuallyVerified &&
+                  !tutorVerif.hasSubmittedAnyDocument;
+                return (
+                  <>
+                    <div className="space-y-2.5 text-xs sm:text-sm">
+                      <div className="flex items-center justify-between p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/60 dark:border-slate-800">
+                        <span className="font-medium text-slate-700 dark:text-slate-300">
+                          Identity Verification
+                        </span>
+                        <span
+                          className={`font-bold ${
+                            isStrictlyVerified
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : 'text-amber-600 dark:text-amber-400'
+                          }`}
+                        >
+                          {isStrictlyVerified
+                            ? isManualNoDoc
+                              ? 'Identity Verified by Admin'
+                              : 'Verified'
+                            : 'Under Review'}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/60 dark:border-slate-800">
+                        <span className="font-medium text-slate-700 dark:text-slate-300">
+                          Credential Compliance
+                        </span>
+                        <span
+                          className={`font-bold ${
+                            isStrictlyVerified
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : 'text-amber-600 dark:text-amber-400'
+                          }`}
+                        >
+                          {isStrictlyVerified ? 'Approved' : 'Pending Check'}
+                        </span>
+                      </div>
+                      {!isStrictlyVerified && isOwner && (
+                        <p lang="bn" className="font-bn text-xs font-semibold text-amber-700 dark:text-amber-300 pt-1">
+                          {TUTOR_VERIFICATION_PENDING_MESSAGE}
+                        </p>
+                      )}
+                    </div>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
+                      Tutor identities are verified by EduTrack compliance administrators through document review or authorized manual verification; private records are never exposed publicly.
+                    </p>
+                  </>
+                );
+              })()}
             </div>
 
             {/* Conditional Contact Unlock Card */}

@@ -509,7 +509,7 @@ export default function Home() {
                           Verified Tutors
                         </h3>
                         <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed mt-0.5">
-                          NID-verified and qualified educators.
+                          Admin-verified and qualified educators.
                         </p>
                       </div>
                     </div>

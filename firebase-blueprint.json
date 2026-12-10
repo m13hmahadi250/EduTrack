@@ -31,6 +31,12 @@
         "nidNumber": { "type": "string" },
         "birthDate": { "type": "string" },
         "isVerified": { "type": "boolean" },
+        "isBlocked": { "type": "boolean" },
+        "verificationStatus": { "type": "string", "enum": ["not_submitted", "pending", "approved", "rejected"] },
+        "verificationMethod": { "type": "string", "enum": ["document", "manual_admin", "none"] },
+        "verifiedBy": { "type": "string" },
+        "verifiedAt": { "type": "string" },
+        "rejectionReason": { "type": "string" },
         "isTrackingOn": { "type": "boolean" },
         "hasDismissedProfileNotice": { "type": "boolean" },
         "location": {
@@ -324,6 +330,25 @@
         "updatedAt": { "type": "string" }
       },
       "required": ["id", "eventKey", "eventType", "actorId", "recipientId", "status", "createdAt"]
+    },
+    "VerificationAudit": {
+      "title": "VerificationAudit",
+      "description": "Immutable Admin-only audit record for document-based approval, manual Admin approval, rejection, and revocation, including private verification reasons.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "tutorId": { "type": "string" },
+        "tutorName": { "type": "string" },
+        "action": { "type": "string", "enum": ["approve_document", "approve_manual", "reject", "revoke"] },
+        "verificationMethod": { "type": "string", "enum": ["document", "manual_admin", "none"] },
+        "adminId": { "type": "string" },
+        "adminEmail": { "type": "string" },
+        "adminName": { "type": "string" },
+        "verificationReason": { "type": "string" },
+        "hadDocuments": { "type": "boolean" },
+        "timestamp": { "type": "string" }
+      },
+      "required": ["id", "tutorId", "action", "verificationMethod", "adminId", "timestamp"]
     }
   },
   "firestore": {
@@ -390,6 +415,10 @@
     "/student_profiles/{profileId}": {
       "schema": "StudentProfile",
       "description": "Child/student profiles managed by parent/guardian accounts"
+    },
+    "/verification_audits/{auditId}": {
+      "schema": "VerificationAudit",
+      "description": "Admin-only immutable audit log for tutor verification approvals, manual verifications, rejections, and revocations"
     }
   }
 }
