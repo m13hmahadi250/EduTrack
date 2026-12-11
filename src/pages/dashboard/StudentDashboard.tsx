@@ -19,6 +19,7 @@ import {
   resolveSessionTrackerState,
 } from '../../../shared/tuitionLifecycle';
 import ApplicationStatusTracker from '../../components/ApplicationStatusTracker';
+import DashboardTabBar from '../../components/DashboardTabBar';
 import ModalPortal from '../../components/ModalPortal';
 import { formatUserFriendlyError } from '../../lib/errorMonitoring';
 import { 
@@ -72,6 +73,12 @@ import {
   ExternalLink,
   Plus,
   Edit3,
+  LayoutGrid,
+  UserSearch,
+  BarChart2,
+  Layers,
+  BusFront,
+  User as UserIcon,
 } from 'lucide-react';
 import { useBackHandler, scrollFieldIntoView } from '../../utils/mobileWebView';
 import {
@@ -453,22 +460,6 @@ export default function StudentDashboard() {
   const [isSubjectDropdownOpen, setIsSubjectDropdownOpen] = useState(false);
   const [subjectFilterSearch, setSubjectFilterSearch] = useState('');
   const subjectDropdownRef = useRef<HTMLDivElement>(null);
-  const desktopNavScrollRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const el = desktopNavScrollRef.current;
-    if (!el) return;
-    const handleWheel = (e: WheelEvent) => {
-      if (e.deltaY !== 0) {
-        e.preventDefault();
-        el.scrollLeft += e.deltaY;
-      }
-    };
-    el.addEventListener('wheel', handleWheel, { passive: false });
-    return () => {
-      el.removeEventListener('wheel', handleWheel);
-    };
-  }, []);
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -1631,104 +1622,31 @@ export default function StudentDashboard() {
         </div>
       </div>
 
-      {/* Mobile/Tablet Adaptive Grid Selector (All Panels Fully Visible) */}
-      <div className="lg:hidden block mb-6" id="student-mobile-tablet-tab-matrix">
-        <p className="text-[9px] font-black uppercase tracking-widest text-[#0B132B]/50 mb-3 italic">
-          Quick Navigation Dashboard Matrix
-        </p>
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-          {[
-            { id: 'overview', label: 'Overview', icon: LayoutDashboard },
-            { id: 'find', label: 'Find Tutor', icon: Search },
-            { id: 'activity', label: 'Activity Log', icon: Activity },
-            { id: 'class-verification', label: 'Class Cal', icon: Calendar },
-            { id: 'homework', label: 'Homework', icon: BookOpen },
-            { id: 'transit', label: 'Transit Tracker', icon: MapPin },
-            { id: 'messages', label: 'Messages', icon: MessageSquare },
-            { id: 'account', label: 'My Account', icon: Award },
-            { id: 'referrals', label: 'Referrals', icon: Gift }
-          ].map((tab) => {
-            const IconComponent = tab.icon;
-            const isActive = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                onClick={() => handleTabChange(tab.id as any)}
-                className={`flex items-center gap-3 p-3.5 rounded-2xl border text-left transition-all duration-300 relative overflow-hidden active:scale-[0.97] cursor-pointer ${
-                  isActive
-                    ? "bg-[#0B132B] dark:bg-[#0D5BFF] text-white border-transparent shadow-lg shadow-slate-950/20"
-                    : "bg-white dark:bg-slate-900 border-slate-200/60 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/80"
-                }`}
-                id={`student-tab-btn-${tab.id}`}
-              >
-                {tab.id === 'class-verification' && isClassCalPinned && (
-                  <Pin className="absolute top-2.5 right-2.5 w-3 h-3 text-amber-500 fill-amber-500 rotate-[45deg]" />
-                )}
-                <div
-                  className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
-                    isActive
-                      ? "bg-white/10 text-white"
-                      : "bg-slate-100 dark:bg-slate-800 text-[#0D5BFF]"
-                  }`}
-                >
-                  <IconComponent className="w-4 h-4" />
-                </div>
-                <div className="min-w-0">
-                  <p className={`text-[10px] font-black uppercase tracking-wider leading-tight truncate`}>
-                    {tab.label}
-                  </p>
-                  <p className={`text-[8px] font-medium tracking-tight uppercase truncate ${isActive ? 'text-white/60' : 'text-slate-400'}`}>
-                    {isActive ? "Active View" : "Click to view"}
-                  </p>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Main Navigation */}
-      <div 
-        ref={desktopNavScrollRef}
-        className="lg:flex hidden space-x-8 border-b border-slate-100 pb-px overflow-x-auto custom-scrollbar-hide hide-scrollbar"
-      >
-        {[
-          { id: 'overview', label: 'Overview' },
-          { id: 'find', label: 'Find Tutor' },
-          { id: 'activity', label: 'Activity Log' },
-          { id: 'class-verification', label: 'Class Cal' },
-          { id: 'homework', label: 'Homework' },
-          { id: 'transit', label: 'Transit Tracker' },
-          { id: 'messages', label: 'Messages' },
-          { id: 'account', label: 'My Account' },
-          { id: 'referrals', label: 'Referrals' }
-        ].map((tab) => (
-          <button
-            key={tab.id}
-            data-tour-id={
-              tab.id === 'find'
-                ? 'student-find-tutor-tab'
-                : tab.id === 'overview'
-                ? 'student-overview-tab'
-                : undefined
-            }
-            onClick={() => handleTabChange(tab.id as any)}
-            className={`text-xs font-black font-heading uppercase tracking-[0.2em] italic pb-4 transition-all relative cursor-pointer z-30 pointer-events-auto ${
-              activeTab === tab.id ? 'text-[#0B132B] dark:text-white' : 'text-slate-600 dark:text-slate-400 hover:text-[#0B132B] dark:hover:text-white'
-            }`}
-          >
-            <span className="flex items-center gap-1.5">
-              {tab.label}
-              {tab.id === 'class-verification' && isClassCalPinned && (
-                <Pin className="w-3.5 h-3.5 text-amber-500 fill-amber-500 rotate-[45deg]" />
-              )}
-            </span>
-            {activeTab === tab.id && (
-              <motion.div layoutId="tabUnderline" className="absolute bottom-0 left-0 right-0 h-1 bg-[#0D5BFF]" />
-            )}
-          </button>
-        ))}
-      </div>
+      {/* Main Liquid Glass Dashboard Navigation */}
+      <DashboardTabBar
+        containerId="student-dashboard-tab-bar"
+        layoutId="studentDashboardTabPill"
+        ariaLabel="Student Dashboard Navigation"
+        activeTab={activeTab}
+        onSelectTab={(tabId) => handleTabChange(tabId as any)}
+        tabs={[
+          { id: 'overview', label: 'Overview', icon: LayoutGrid, tourId: 'student-overview-tab', buttonId: 'student-tab-btn-overview' },
+          { id: 'find', label: 'Find Tutor', icon: UserSearch, tourId: 'student-find-tutor-tab', buttonId: 'student-tab-btn-find' },
+          { id: 'activity', label: 'Activity Log', icon: BarChart2, buttonId: 'student-tab-btn-activity' },
+          { id: 'class-verification', label: 'Class Cal', icon: Calendar, pinned: isClassCalPinned, buttonId: 'student-tab-btn-class-verification' },
+          { id: 'homework', label: 'Homework', icon: Layers, buttonId: 'student-tab-btn-homework' },
+          { id: 'transit', label: 'Transit Tracker', icon: BusFront, buttonId: 'student-tab-btn-transit' },
+          {
+            id: 'messages',
+            label: 'Messages',
+            icon: Mail,
+            badgeCount: isAdminPreview ? 0 : messages.filter((m) => m.receiverId === currentUser.id && !m.isRead).length,
+            buttonId: 'student-tab-btn-messages',
+          },
+          { id: 'account', label: 'My Account', icon: UserIcon, buttonId: 'student-tab-btn-account' },
+          { id: 'referrals', label: 'Referrals', icon: Gift, buttonId: 'student-tab-btn-referrals' },
+        ]}
+      />
 
       {/* Legacy Account Type Prompt (Student vs Parent/Guardian) */}
       {profileCompletion.needsAccountTypeSelection && (

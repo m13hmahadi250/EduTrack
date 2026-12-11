@@ -20,6 +20,7 @@ import {
   WeeklyScheduleOverview,
 } from '../../components/WeeklyAvailabilityCalendar';
 import ApplicationStatusTracker from '../../components/ApplicationStatusTracker';
+import DashboardTabBar from '../../components/DashboardTabBar';
 import ModalPortal from '../../components/ModalPortal';
 import {
   formatDhakaDateTime,
@@ -78,6 +79,8 @@ import {
   EyeOff,
   Lock,
   AlertCircle,
+  UserSearch,
+  Layers,
 } from "lucide-react";
 import { useBackHandler, scrollFieldIntoView } from "../../utils/mobileWebView";
 import { sanitizeTutorProfileForViewer } from "../../../shared/tutorPrivacy";
@@ -227,32 +230,6 @@ export default function TutorDashboard() {
   );
 
   const [isRefreshingLocation, setIsRefreshingLocation] = useState(false);
-  const tabsRef = React.useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const el = tabsRef.current;
-    if (!el) return;
-    const handleWheel = (e: WheelEvent) => {
-      if (e.deltaY !== 0) {
-        e.preventDefault();
-        el.scrollLeft += e.deltaY;
-      }
-    };
-    el.addEventListener('wheel', handleWheel, { passive: false });
-    return () => {
-      el.removeEventListener('wheel', handleWheel);
-    };
-  }, []);
-
-  const scrollTabs = (direction: "left" | "right") => {
-    if (tabsRef.current) {
-      const scrollAmount = 150;
-      tabsRef.current.scrollBy({
-        left: direction === "left" ? -scrollAmount : scrollAmount,
-        behavior: "smooth",
-      });
-    }
-  };
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -1177,123 +1154,31 @@ export default function TutorDashboard() {
         </div>
       </div>
 
-      {/* Mobile/Tablet Adaptive Grid Selector (All Panels Fully Visible) */}
-      <div className="lg:hidden block mb-6" id="tutor-mobile-tablet-tab-matrix">
-        <p className="text-[9px] font-black uppercase tracking-widest text-[#0B132B]/60 dark:text-slate-400 mb-3 italic">
-          Quick Navigation Dashboard Matrix
-        </p>
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-          {[
-            { id: "my_session", label: "My Session", icon: Clock },
-            { id: "find_students", label: "Find Students", icon: Search },
-            { id: "class_logs", label: "Class Cal", icon: Calendar },
-            { id: "homework", label: "Homework", icon: BookOpen },
-            { id: "balance", label: "Pay", icon: CreditCard },
-            { id: "transit_mode", label: "Location Track", icon: MapPin },
-            { id: "messages", label: "Messages", icon: MessageSquare },
-            { id: "pro_profile", label: "Pro Profile", icon: Award },
-            { id: "referrals", label: "Referrals", icon: Gift },
-          ].map((tab) => {
-            const IconComponent = tab.icon;
-            const isActive = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                onClick={() => handleTabChange(tab.id as any)}
-                className={`flex items-center gap-3 p-3.5 rounded-2xl border text-left transition-all duration-300 relative overflow-hidden active:scale-[0.97] cursor-pointer ${
-                  isActive
-                    ? "bg-[#0B132B] dark:bg-[#0D5BFF] text-white border-transparent shadow-lg shadow-slate-950/20"
-                    : "bg-white dark:bg-slate-900 border-slate-200/60 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/80"
-                }`}
-                id={`tutor-tab-btn-${tab.id}`}
-              >
-                {tab.id === 'class_logs' && isClassCalPinned && (
-                  <Pin className="absolute top-2.5 right-2.5 w-3 h-3 text-amber-500 fill-amber-500 rotate-[45deg]" />
-                )}
-                <div
-                  className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
-                    isActive
-                      ? "bg-white/10 text-white"
-                      : "bg-slate-100 dark:bg-slate-800 text-[#0D5BFF]"
-                  }`}
-                >
-                  <IconComponent className="w-4 h-4" />
-                </div>
-                <div className="min-w-0">
-                  <p className={`text-[10px] font-black uppercase tracking-wider leading-tight truncate`}>
-                    {tab.label}
-                  </p>
-                  <p className={`text-[8px] font-medium tracking-tight uppercase truncate ${isActive ? 'text-white/60' : 'text-slate-400'}`}>
-                    {isActive ? "Active View" : "Click to view"}
-                  </p>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Tabs */}
-      <div className="lg:block hidden relative border-b border-slate-100 pb-px">
-        {/* Mobile Left Scroll Button */}
-        <button
-          onClick={() => scrollTabs("left")}
-          className="lg:hidden absolute left-0 top-1/2 -translate-y-1/2 z-10 w-8 h-8 rounded-full bg-white/95 dark:bg-[#111A2E]/95 border border-slate-100 dark:border-slate-800/80 shadow-md flex items-center justify-center text-slate-500 hover:text-[#0B132B] dark:hover:text-white transition-all focus:outline-none"
-          aria-label="Scroll Tabs Left"
-        >
-          <ChevronLeft className="w-4 h-4" />
-        </button>
-
-        {/* Scrollable Tabs Wrapper */}
-        <div 
-          ref={tabsRef}
-          className="overflow-x-auto whitespace-nowrap scroll-smooth flex space-x-8 px-9 lg:px-0 [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]"
-        >
-          {[
-            { id: "my_session", label: "My Session" },
-            { id: "find_students", label: "Find Students" },
-            { id: "class_logs", label: "Class Cal" },
-            { id: "homework", label: "Homework" },
-            { id: "balance", label: "Pay" },
-            { id: "transit_mode", label: "Location Track" },
-            { id: "messages", label: "Messages" },
-            { id: "pro_profile", label: "Pro Profile" },
-            { id: "referrals", label: "Referrals" },
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              onClick={() => handleTabChange(tab.id as any)}
-              className={`text-xs font-black font-heading uppercase tracking-[0.18em] pb-4 transition-all relative inline-block cursor-pointer z-30 pointer-events-auto ${
-                activeTab === tab.id
-                  ? "text-[#0D5BFF] dark:text-blue-400"
-                  : "text-slate-600 dark:text-slate-300 hover:text-[#0B132B] dark:hover:text-white"
-              }`}
-            >
-              <span className="flex items-center gap-1.5">
-                {tab.label}
-                {tab.id === 'class_logs' && isClassCalPinned && (
-                  <Pin className="w-3.5 h-3.5 text-amber-500 fill-amber-500 rotate-[45deg]" />
-                )}
-              </span>
-              {activeTab === tab.id && (
-                <motion.div
-                  layoutId="tabUnderline"
-                  className="absolute bottom-0 left-0 right-0 h-1 bg-[#0D5BFF]"
-                />
-              )}
-            </button>
-          ))}
-        </div>
-
-        {/* Mobile Right Scroll Button */}
-        <button
-          onClick={() => scrollTabs("right")}
-          className="lg:hidden absolute right-0 top-1/2 -translate-y-1/2 z-10 w-8 h-8 rounded-full bg-white/95 dark:bg-[#111A2E]/95 border border-slate-100 dark:border-slate-800/80 shadow-md flex items-center justify-center text-slate-500 hover:text-[#0B132B] dark:hover:text-white transition-all focus:outline-none"
-          aria-label="Scroll Tabs Right"
-        >
-          <ChevronRight className="w-4 h-4" />
-        </button>
-      </div>
+      {/* Main Liquid Glass Dashboard Navigation */}
+      <DashboardTabBar
+        containerId="tutor-dashboard-tab-bar"
+        layoutId="tutorDashboardTabPill"
+        ariaLabel="Tutor Dashboard Navigation"
+        activeTab={activeTab}
+        onSelectTab={(tabId) => handleTabChange(tabId as any)}
+        tabs={[
+          { id: 'my_session', label: 'My Session', icon: Clock, buttonId: 'tutor-tab-btn-my_session' },
+          { id: 'find_students', label: 'Find Students', icon: UserSearch, buttonId: 'tutor-tab-btn-find_students' },
+          { id: 'class_logs', label: 'Class Cal', icon: Calendar, pinned: isClassCalPinned, buttonId: 'tutor-tab-btn-class_logs' },
+          { id: 'homework', label: 'Homework', icon: Layers, buttonId: 'tutor-tab-btn-homework' },
+          { id: 'balance', label: 'Pay', icon: CreditCard, buttonId: 'tutor-tab-btn-balance' },
+          { id: 'transit_mode', label: 'Location Track', icon: MapPin, buttonId: 'tutor-tab-btn-transit_mode' },
+          {
+            id: 'messages',
+            label: 'Messages',
+            icon: Mail,
+            badgeCount: isAdminPreview ? 0 : messages.filter((m) => m.receiverId === currentUser.id && !m.isRead).length,
+            buttonId: 'tutor-tab-btn-messages',
+          },
+          { id: 'pro_profile', label: 'Pro Profile', icon: Award, buttonId: 'tutor-tab-btn-pro_profile' },
+          { id: 'referrals', label: 'Referrals', icon: Gift, buttonId: 'tutor-tab-btn-referrals' },
+        ]}
+      />
 
       <AnimatePresence mode="wait">
         {isProfileIncomplete && showProfileNotice && (

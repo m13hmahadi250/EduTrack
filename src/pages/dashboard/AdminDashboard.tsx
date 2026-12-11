@@ -46,6 +46,7 @@ import { formatJoinDate } from "../../components/admin/AdminUserDirectory";
 import AdminManualVerificationModal from "../../components/admin/AdminManualVerificationModal";
 import { AdminRolePreviewSwitcher } from "../../components/admin/AdminRolePreviewControls";
 import UserAvatar from "../../components/UserAvatar";
+import DashboardTabBar from "../../components/DashboardTabBar";
 import ModalPortal from "../../components/ModalPortal";
 import { lazyWithRetry } from "../../utils/lazyWithRetry";
 import { useBackHandler } from "../../utils/mobileWebView";
@@ -639,103 +640,31 @@ export default function AdminDashboard() {
         </div>
       </div>
 
-      {/* Mobile/Tablet Adaptive Grid Selector (All Panels Fully Visible) */}
-      <div className="lg:hidden block mb-6" id="admin-mobile-tablet-tab-matrix">
-        <p className="text-[9px] font-black uppercase tracking-widest text-slate-400 mb-3 italic">
-          Quick Navigation Command Board
-        </p>
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-          {[
-            { id: "analytics", label: "Command Center", icon: LayoutDashboard },
-            { id: "users", label: "User directory", icon: Users },
-            { id: "map", label: "User Geo Map", icon: MapPin },
-            { id: "verifications", label: "Identity protocol", icon: Shield },
-            { id: "payments", label: "Inbound revenue", icon: CreditCard },
-            { id: "withdrawals", label: "Tutor payouts", icon: Wallet },
-            { id: "sessions", label: "Session audits", icon: History },
-            { id: "broadcasts", label: "Broadcasts & Push", icon: Megaphone },
-            { id: "bulk-email", label: "Brevo Bulk Mailer", icon: Mail },
-            { id: "referrals", label: "Referrals & Growth", icon: Gift },
-            { id: "system", label: "System & Export", icon: Activity },
-            { id: "messages", label: "Secure messages", icon: MessageSquare },
-            { id: "banner", label: "Promo Banner", icon: Megaphone },
-            { id: "downloads", label: "App Downloads", icon: Smartphone },
-            { id: "account", label: "Admin profile", icon: UserIcon },
-          ].map((tab) => {
-            const IconComponent = tab.icon;
-            const isActive = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                onClick={() => handleTabChange(tab.id as any)}
-                className={`flex items-center gap-3 p-3.5 rounded-2xl border text-left transition-all duration-300 relative overflow-hidden active:scale-[0.97] cursor-pointer ${
-                  isActive
-                    ? "bg-[#0B132B] dark:bg-[#0D5BFF] text-white border-transparent shadow-lg shadow-slate-950/20"
-                    : "bg-white dark:bg-slate-900 border-slate-200/60 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800/80"
-                }`}
-                id={`admin-tab-btn-${tab.id}`}
-              >
-                <div
-                  className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 transition-colors ${
-                    isActive
-                      ? "bg-white/10 text-white"
-                      : "bg-slate-100 dark:bg-slate-800 text-[#0D5BFF]"
-                  }`}
-                >
-                  <IconComponent className="w-4 h-4" />
-                </div>
-                <div className="min-w-0">
-                  <p className={`text-[10px] font-black uppercase tracking-wider leading-tight truncate`}>
-                    {tab.label}
-                  </p>
-                  <p className={`text-[8px] font-semibold tracking-tight uppercase truncate ${isActive ? 'text-white/80' : 'text-slate-600 dark:text-slate-400'}`}>
-                    {isActive ? "Active View" : "Click to view"}
-                  </p>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Navigation Matrix */}
-      <div className="lg:flex hidden space-x-6 sm:space-x-12 border-b-2 border-slate-100 dark:border-slate-800 px-4 overflow-x-auto hide-scrollbar">
-        {[
-          { id: "users", label: "User directory" },
-          { id: "map", label: "Geo Map Matrix" },
-          { id: "verifications", label: "Identity protocol" },
-          { id: "analytics", label: "Command Center" },
-          { id: "broadcasts", label: "Broadcasts & Push" },
-          { id: "bulk-email", label: "Brevo Bulk Mailer" },
-          { id: "referrals", label: "Referrals & Growth" },
-          { id: "system", label: "System & Export" },
-          { id: "payments", label: "Inbound revenue" },
-          { id: "withdrawals", label: "Tutor payouts" },
-          { id: "sessions", label: "Session audits" },
-          { id: "messages", label: "Secure messages" },
-          { id: "banner", label: "Promo Banner" },
-          { id: "downloads", label: "App Downloads" },
-          { id: "account", label: "Admin profile" },
-        ].map((tab) => (
-          <button
-            key={tab.id}
-            onClick={() => handleTabChange(tab.id as any)}
-            className={`text-[10px] font-black font-heading uppercase tracking-[0.3em] italic pb-6 transition-all relative ${
-              activeTab === tab.id
-                ? "text-[#0B132B] dark:text-white"
-                : "text-slate-600 dark:text-slate-400 hover:text-[#0B132B] dark:hover:text-white"
-            }`}
-          >
-            {tab.label}
-            {activeTab === tab.id && (
-              <motion.div
-                layoutId="tabUnderlineAdmin"
-                className="absolute bottom-0 left-0 right-0 h-1.5 bg-[#0D5BFF]"
-              />
-            )}
-          </button>
-        ))}
-      </div>
+      {/* Main Liquid Glass Dashboard Navigation */}
+      <DashboardTabBar
+        containerId="admin-dashboard-tab-bar"
+        layoutId="adminDashboardTabPill"
+        ariaLabel="Admin Dashboard Navigation"
+        activeTab={activeTab}
+        onSelectTab={(tabId) => handleTabChange(tabId as any)}
+        tabs={[
+          { id: "users", label: "User directory", icon: Users, buttonId: "admin-tab-btn-users" },
+          { id: "map", label: "Geo Map Matrix", icon: MapPin, buttonId: "admin-tab-btn-map" },
+          { id: "verifications", label: "Identity protocol", icon: Shield, buttonId: "admin-tab-btn-verifications" },
+          { id: "analytics", label: "Command Center", icon: LayoutDashboard, buttonId: "admin-tab-btn-analytics" },
+          { id: "broadcasts", label: "Broadcasts & Push", icon: Megaphone, buttonId: "admin-tab-btn-broadcasts" },
+          { id: "bulk-email", label: "Brevo Bulk Mailer", icon: Mail, buttonId: "admin-tab-btn-bulk-email" },
+          { id: "referrals", label: "Referrals & Growth", icon: Gift, buttonId: "admin-tab-btn-referrals" },
+          { id: "system", label: "System & Export", icon: Activity, buttonId: "admin-tab-btn-system" },
+          { id: "payments", label: "Inbound revenue", icon: CreditCard, buttonId: "admin-tab-btn-payments" },
+          { id: "withdrawals", label: "Tutor payouts", icon: Wallet, buttonId: "admin-tab-btn-withdrawals" },
+          { id: "sessions", label: "Session audits", icon: History, buttonId: "admin-tab-btn-sessions" },
+          { id: "messages", label: "Secure messages", icon: MessageSquare, buttonId: "admin-tab-btn-messages" },
+          { id: "banner", label: "Promo Banner", icon: Megaphone, buttonId: "admin-tab-btn-banner" },
+          { id: "downloads", label: "App Downloads", icon: Smartphone, buttonId: "admin-tab-btn-downloads" },
+          { id: "account", label: "Admin profile", icon: UserIcon, buttonId: "admin-tab-btn-account" },
+        ]}
+      />
 
       <AnimatePresence>
         {activeTab === "analytics" && (
