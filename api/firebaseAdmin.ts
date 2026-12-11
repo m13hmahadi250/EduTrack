@@ -844,4 +844,163 @@ export async function firestoreQueryPublicTutorReviews(
   return results;
 }
 
+export async function firestoreGetPublicSystemDoc(
+  docId: string
+): Promise<Record<string, any> | null> {
+  try {
+    const cleanId = String(docId || "").trim();
+    if (!cleanId) return null;
+    const { headers, projectId, databaseId } = await loadPublicFirestoreHeaders();
+    const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(databaseId)}/documents/system/${encodeURIComponent(cleanId)}`;
+    const res = await fetch(url, {
+      headers,
+      signal: AbortSignal.timeout(EXTERNAL_FETCH_TIMEOUT_MS),
+    });
+    if (res.status === 404 || res.status === 403) return null;
+    if (!res.ok) return null;
+    const json: any = await res.json();
+    if (!json?.fields) return null;
+    return decodeFirestoreFields(json.fields);
+  } catch {
+    return null;
+  }
+}
+
+export async function firestoreDeleteDocWithToken(
+  collection: string,
+  docId: string,
+  callerIdToken?: string
+): Promise<boolean> {
+  try {
+    const { headers, projectId, databaseId } = await loadFirestoreAuthHeaders(callerIdToken);
+    const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(databaseId)}/documents/${encodeURIComponent(collection)}/${encodeURIComponent(docId)}`;
+    const res = await fetch(url, {
+      method: "DELETE",
+      headers,
+      signal: AbortSignal.timeout(EXTERNAL_FETCH_TIMEOUT_MS),
+    });
+    return res.ok || res.status === 404;
+  } catch {
+    return false;
+  }
+}
+
+export async function firestoreQueryUsersByPhoneVariants(
+  phoneVariants: string[],
+  callerIdToken?: string
+): Promise<{ checked: boolean; records: Array<{ id: string; data: Record<string, any> }> }> {
+  const cleanVariants = Array.from(new Set(phoneVariants.map((v) => String(v || "").trim()).filter(Boolean))).slice(0, 10);
+  if (cleanVariants.length === 0) {
+    return { checked: true, records: [] };
+  }
+
+  let authHeaders: { headers: Record<string, string>; projectId: string; databaseId: string };
+  try {
+    authHeaders = await loadFirestoreAuthHeaders(callerIdToken);
+  } catch {
+    return { checked: false, records: [] };
+  }
+
+  const { headers, projectId, databaseId } = authHeaders;
+  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(databaseId)}/documents:runQuery`;
+
+  try {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...headers,
+      },
+      body: JSON.stringify({
+        structuredQuery: {
+          from: [{ collectionId: "users" }],
+          where: {
+            fieldFilter: {
+              field: { fieldPath: "phone" },
+              op: "IN",
+              value: {
+                arrayValue: {
+                  values: cleanVariants.map((v) => toFirestoreValue(v)),
+                },
+              },
+            },
+          },
+          limit: 20,
+        },
+      }),
+      signal: AbortSignal.timeout(EXTERNAL_FETCH_TIMEOUT_MS),
+    });
+
+    if (!res.ok) {
+      return { checked: false, records: [] };
+    }
+
+    const rows: any[] = await res.json();
+    const records: Array<{ id: string; data: Record<string, any> }> = [];
+    for (const row of rows) {
+      if (row?.document?.fields) {
+        const nameParts = String(row.document.name || "").split("/");
+        const id = nameParts[nameParts.length - 1] || "";
+        if (id) {
+          records.push({
+            id,
+            data: decodeFirestoreFields(row.document.fields),
+          });
+        }
+      }
+    }
+    return { checked: true, records };
+  } catch {
+    return { checked: false, records: [] };
+  }
+}
+
+export async function firestoreListCollectionWithToken(
+  collection: string,
+  callerIdToken?: string,
+  maxDocs = 3000
+): Promise<Array<{ id: string; data: Record<string, any> }>> {
+  const { headers, projectId, databaseId } = await loadFirestoreAuthHeaders(callerIdToken);
+  const results: Array<{ id: string; data: Record<string, any> }> = [];
+  let pageToken = "";
+
+  while (results.length < maxDocs) {
+    const pageSize = Math.min(300, maxDocs - results.length);
+    const params = new URLSearchParams({ pageSize: String(pageSize) });
+    if (pageToken) params.set("pageToken", pageToken);
+
+    const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(databaseId)}/documents/${encodeURIComponent(collection)}?${params.toString()}`;
+    const res = await fetch(url, {
+      headers,
+      signal: AbortSignal.timeout(EXTERNAL_FETCH_TIMEOUT_MS),
+    });
+
+    if (!res.ok) {
+      const errText = await res.text().catch(() => "");
+      throw new Error(`Firestore list ${collection} failed (${res.status}): ${errText.slice(0, 200)}`);
+    }
+
+    const json: any = await res.json();
+    const docs = Array.isArray(json?.documents) ? json.documents : [];
+    for (const docItem of docs) {
+      if (docItem?.fields) {
+        const nameParts = String(docItem.name || "").split("/");
+        const id = nameParts[nameParts.length - 1] || "";
+        if (id) {
+          results.push({
+            id,
+            data: decodeFirestoreFields(docItem.fields),
+          });
+        }
+      }
+    }
+
+    if (!json?.nextPageToken || docs.length === 0) break;
+    pageToken = String(json.nextPageToken);
+  }
+
+  return results;
+}
+
+
 

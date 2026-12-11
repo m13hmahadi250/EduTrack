@@ -41,7 +41,18 @@ import {
   TutorPrivacySettings,
 } from '../shared/tutorPrivacy';
 import { clearAuthorizedPhotoCache } from './lib/authorizedMedia';
-import { AuthApiError, formatUserFriendlyError } from './lib/errorMonitoring';
+import {
+  AuthApiError,
+  createApiError,
+  formatUserFriendlyError,
+  parseApiResponse,
+} from './lib/errorMonitoring';
+import { evaluatePasswordStrength } from '../shared/passwordPolicy';
+import {
+  normalizeBdPhoneDetails,
+  PHONE_CONFLICT_ERROR_MESSAGE,
+} from '../shared/phoneValidation';
+import { validateEmailAddress } from '../shared/emailValidation';
 import { normalizeAvailabilitySlots } from '../shared/availabilityUtils';
 import {
   AccountType,
@@ -176,6 +187,159 @@ async function retryOnTransientFirestoreError<T>(operation: () => Promise<T>, ma
     }
   }
   throw lastErr;
+}
+
+async function claimUniquePhoneServerFirst(
+  rawPhone: string,
+  previousPhone?: string
+): Promise<{ local11: string; e164: string; registryKey: string }> {
+  const norm = normalizeBdPhoneDetails(rawPhone);
+  if (!norm.valid) {
+    throw new AuthApiError(norm.error || 'Please enter a valid 11-digit Bangladeshi mobile number.', {
+      code: 'INVALID_PHONE',
+      isFormattedUserMessage: true,
+    });
+  }
+
+  const fbUser = auth.currentUser;
+  if (!fbUser) {
+    throw new AuthApiError('Please sign in again to verify and save your phone number.', {
+      code: 'AUTH_REQUIRED',
+      isFormattedUserMessage: true,
+    });
+  }
+
+  try {
+    const idToken = await fbUser.getIdToken();
+    const res = await fetch('/api/profile/phone', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
+      body: JSON.stringify({
+        phone: norm.local11,
+        ...(previousPhone ? { previousPhone } : {}),
+      }),
+    });
+    const { data, status } = await parseApiResponse(res);
+
+    if (status === 409 || data?.code === 'PHONE_ALREADY_IN_USE') {
+      throw new AuthApiError(data?.error || PHONE_CONFLICT_ERROR_MESSAGE, {
+        code: 'PHONE_ALREADY_IN_USE',
+        status: 409,
+        isFormattedUserMessage: true,
+      });
+    }
+
+    if (status === 400 || data?.code === 'INVALID_PHONE') {
+      throw new AuthApiError(data?.error || norm.error || 'Invalid phone number.', {
+        code: 'INVALID_PHONE',
+        status: 400,
+        isFormattedUserMessage: true,
+      });
+    }
+
+    if (res.ok && data?.success) {
+      return {
+        local11: norm.local11,
+        e164: norm.e164,
+        registryKey: norm.registryKey,
+      };
+    }
+
+    if (status !== 503 && status !== 502 && status !== 404) {
+      throw createApiError(data, status, 'Could not verify phone number uniqueness.');
+    }
+  } catch (err: any) {
+    if (err instanceof AuthApiError && (err.code === 'PHONE_ALREADY_IN_USE' || err.code === 'INVALID_PHONE')) {
+      throw err;
+    }
+    // Fall through to Firestore phone_registry fallback only if backend storage/network is unavailable
+  }
+
+  // Fallback atomic client-side Firestore verification & claim via /phone_registry/{registryKey}
+  try {
+    const existingUsersSnap = await getDocs(
+      query(collection(db, 'users'), where('phone', 'in', norm.queryVariants), limit(5))
+    );
+    const foreignMatch = existingUsersSnap.docs.find((d) => d.id !== fbUser.uid);
+    if (foreignMatch) {
+      throw new AuthApiError(PHONE_CONFLICT_ERROR_MESSAGE, {
+        code: 'PHONE_ALREADY_IN_USE',
+        status: 409,
+        isFormattedUserMessage: true,
+      });
+    }
+  } catch (qErr: any) {
+    if (qErr instanceof AuthApiError && qErr.code === 'PHONE_ALREADY_IN_USE') {
+      throw qErr;
+    }
+  }
+
+  try {
+    await setDoc(doc(db, 'phone_registry', norm.registryKey), {
+      phone: norm.local11,
+      e164: norm.e164,
+      uid: fbUser.uid,
+      updatedAt: new Date().toISOString(),
+    });
+  } catch (claimErr: any) {
+    const code = String(claimErr?.code || '').toLowerCase();
+    if (code === 'permission-denied' || code === 'already-exists') {
+      throw new AuthApiError(PHONE_CONFLICT_ERROR_MESSAGE, {
+        code: 'PHONE_ALREADY_IN_USE',
+        status: 409,
+        isFormattedUserMessage: true,
+      });
+    }
+    throw claimErr;
+  }
+
+  if (previousPhone) {
+    const prevNorm = normalizeBdPhoneDetails(previousPhone);
+    if (prevNorm.valid && prevNorm.registryKey !== norm.registryKey) {
+      await deleteDoc(doc(db, 'phone_registry', prevNorm.registryKey)).catch(() => {});
+    }
+  }
+
+  return {
+    local11: norm.local11,
+    e164: norm.e164,
+    registryKey: norm.registryKey,
+  };
+}
+
+async function assertAllowedEmailViaPolicy(email: string): Promise<void> {
+  const localCheck = validateEmailAddress(email);
+  if (localCheck.valid) return;
+
+  try {
+    const res = await fetch('/api/auth/check-email', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email }),
+    });
+    const { data, status } = await parseApiResponse(res);
+    if (res.ok && data?.valid) {
+      return;
+    }
+    if (status === 400 && data?.error) {
+      throw new AuthApiError(data.error, {
+        code: data.code || 'DISPOSABLE_EMAIL_BLOCKED',
+        status: 400,
+        isFormattedUserMessage: true,
+      });
+    }
+  } catch (err: any) {
+    if (err instanceof AuthApiError) throw err;
+  }
+
+  throw new AuthApiError(localCheck.error || 'Please use a valid permanent email address.', {
+    code: localCheck.code || 'DISPOSABLE_EMAIL_BLOCKED',
+    status: 400,
+    isFormattedUserMessage: true,
+  });
 }
 
 export function consumePostLoginDestination(defaultPath = '/dashboard'): string {
@@ -1204,12 +1368,19 @@ export const useAppStore = create<AppState>((set, get) => {
           delete sanitizedAdditionalData.isBlocked;
           delete sanitizedAdditionalData.balance;
 
+          const redirectPhoneRaw = firebaseUser.phoneNumber || (sanitizedAdditionalData?.phone || '');
+          let redirectPhoneValue = redirectPhoneRaw;
+          if (redirectPhoneRaw && !isMainAdmin) {
+            const claimed = await claimUniquePhoneServerFirst(redirectPhoneRaw);
+            redirectPhoneValue = claimed.local11;
+          }
+
           const rawGoogleRedirectUser: User = {
             ...sanitizedAdditionalData,
             id: firebaseUser.uid,
             email: firebaseUser.email || '',
             name: firebaseUser.displayName || (isMainAdmin ? 'Main Provider Admin' : (firebaseUser.email ? firebaseUser.email.split('@')[0] : 'EduTrack User')),
-            phone: firebaseUser.phoneNumber || (sanitizedAdditionalData?.phone || ''),
+            phone: redirectPhoneValue,
             role: finalRole,
             balance: 0,
             isVerified: isMainAdmin || finalRole === 'student',
@@ -1853,12 +2024,23 @@ export const useAppStore = create<AppState>((set, get) => {
             delete sanitizedAdditionalData.isBlocked;
             delete sanitizedAdditionalData.balance;
 
+            if (!isMainAdmin && firebaseUser.email) {
+              await assertAllowedEmailViaPolicy(firebaseUser.email);
+            }
+
+            const googleRawPhone = firebaseUser.phoneNumber || (sanitizedAdditionalData?.phone || '');
+            let canonicalGooglePhone = googleRawPhone;
+            if (googleRawPhone && !isMainAdmin) {
+              const claimedPhone = await claimUniquePhoneServerFirst(googleRawPhone);
+              canonicalGooglePhone = claimedPhone.local11;
+            }
+
             const rawGoogleUser: User = {
               ...sanitizedAdditionalData,
               id: firebaseUser.uid,
               email: firebaseUser.email!,
               name: firebaseUser.displayName || (isMainAdmin ? 'Main Provider Admin' : 'Google User'),
-              phone: firebaseUser.phoneNumber || (sanitizedAdditionalData?.phone || ''),
+              phone: canonicalGooglePhone,
               role: finalRole,
               balance: 0,
               isVerified: isMainAdmin || finalRole === 'student',
@@ -1966,8 +2148,14 @@ export const useAppStore = create<AppState>((set, get) => {
                 : 'student'
               : undefined;
 
+          const accountEmail = firebaseUser.email || pending.email;
+          if (accountEmail) {
+            await assertAllowedEmailViaPolicy(accountEmail);
+          }
+
           const cleanName = cleanMeaningfulString(payload.name) || pending.name || 'EduTrack User';
-          const cleanPhone = cleanMeaningfulString(payload.phone);
+          const claimedPhone = await claimUniquePhoneServerFirst(payload.phone);
+          const cleanPhone = claimedPhone.local11;
           const cleanDistrict = cleanMeaningfulString(payload.district);
           const cleanArea = cleanMeaningfulString(payload.area);
           const cleanThana = cleanMeaningfulString(payload.thana) || cleanArea;
@@ -1982,7 +2170,7 @@ export const useAppStore = create<AppState>((set, get) => {
 
           const rawUser: User = {
             id: firebaseUser.uid,
-            email: firebaseUser.email || pending.email,
+            email: accountEmail,
             name: cleanName,
             phone: cleanPhone,
             role: finalRole,
@@ -2172,6 +2360,29 @@ export const useAppStore = create<AppState>((set, get) => {
         set({ isLoading: true });
         try {
           const cleanEmail = String(userData.email || '').trim().toLowerCase().slice(0, 128);
+          await assertAllowedEmailViaPolicy(cleanEmail);
+
+          // Enforce strong password policy (8-15 chars, preserves whitespace, rejects weak/common patterns)
+          const pwEval = evaluatePasswordStrength(password, {
+            email: cleanEmail,
+            name: userData.name,
+            phone: userData.phone,
+          });
+          if (!pwEval.valid) {
+            throw new AuthApiError(pwEval.error || 'Please choose a stronger password (8–15 characters).', {
+              code: pwEval.code || 'PASSWORD_COMMON_OR_WEAK',
+              isFormattedUserMessage: true,
+            });
+          }
+
+          const rawPhoneInput = String(userData.phone || '').trim();
+          const phoneNorm = rawPhoneInput ? normalizeBdPhoneDetails(rawPhoneInput) : null;
+          if (rawPhoneInput && phoneNorm && !phoneNorm.valid) {
+            throw new AuthApiError(phoneNorm.error || 'Please enter a valid 11-digit Bangladeshi mobile number.', {
+              code: 'INVALID_PHONE',
+              isFormattedUserMessage: true,
+            });
+          }
 
           // Determine authorized role before Auth/Firestore operations
           let finalRole: Role = userData.role === 'tutor' ? 'tutor' : 'student';
@@ -2296,6 +2507,21 @@ export const useAppStore = create<AppState>((set, get) => {
             delete sanitizedInput.guardianRelationship;
             delete sanitizedInput.studentName;
             delete sanitizedInput.studentClass;
+          }
+
+          // Atomically claim unique BD phone number in global registry BEFORE writing user profile
+          if (phoneNorm && phoneNorm.valid) {
+            const claimed = await claimUniquePhoneServerFirst(
+              phoneNorm.local11,
+              existingUserDocData?.phone ? String(existingUserDocData.phone) : undefined
+            );
+            sanitizedInput.phone = claimed.local11;
+          }
+          if (typeof sanitizedInput.whatsappNumber === 'string' && sanitizedInput.whatsappNumber.trim()) {
+            const waNorm = normalizeBdPhoneDetails(sanitizedInput.whatsappNumber);
+            if (waNorm.valid) {
+              sanitizedInput.whatsappNumber = waNorm.local11;
+            }
           }
 
           const cleanName = (cleanMeaningfulString(sanitizedInput.name) || String(sanitizedInput.name || '').trim() || cleanEmail.split('@')[0]).slice(0, 128);
@@ -2494,6 +2720,32 @@ export const useAppStore = create<AppState>((set, get) => {
           }
           if (payloadToWrite.academicStatus && payloadToWrite.academicStatus !== 'pending') {
             delete payloadToWrite.academicStatus;
+          }
+        }
+
+        // Enforce One Phone Number, One Account & normalize BD formats on profile updates
+        if (typeof payloadToWrite.phone === 'string') {
+          const cleanPhoneStr = cleanMeaningfulString(payloadToWrite.phone);
+          if (cleanPhoneStr) {
+            const phoneNorm = normalizeBdPhoneDetails(cleanPhoneStr);
+            if (!phoneNorm.valid) {
+              throw new AuthApiError(
+                phoneNorm.error || 'Please enter a valid 11-digit Bangladeshi mobile number.',
+                { code: 'INVALID_PHONE', isFormattedUserMessage: true }
+              );
+            }
+            payloadToWrite.phone = phoneNorm.local11;
+            const prevNorm = normalizeBdPhoneDetails(baseUser?.phone);
+            const isSelfUpdate = current?.id === id;
+            if (isSelfUpdate && (!prevNorm.valid || prevNorm.registryKey !== phoneNorm.registryKey)) {
+              await claimUniquePhoneServerFirst(phoneNorm.local11, baseUser?.phone);
+            }
+          }
+        }
+        if (typeof payloadToWrite.whatsappNumber === 'string' && cleanMeaningfulString(payloadToWrite.whatsappNumber)) {
+          const waNorm = normalizeBdPhoneDetails(payloadToWrite.whatsappNumber);
+          if (waNorm.valid) {
+            payloadToWrite.whatsappNumber = waNorm.local11;
           }
         }
 

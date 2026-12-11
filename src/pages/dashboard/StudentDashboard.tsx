@@ -21,7 +21,9 @@ import {
 import ApplicationStatusTracker from '../../components/ApplicationStatusTracker';
 import DashboardTabBar from '../../components/DashboardTabBar';
 import ModalPortal from '../../components/ModalPortal';
+import ChangePasswordCard from '../../components/ChangePasswordCard';
 import { formatUserFriendlyError } from '../../lib/errorMonitoring';
+import { normalizeBdPhoneDetails } from '../../../shared/phoneValidation';
 import { 
   Search, 
   MapPin, 
@@ -1352,8 +1354,9 @@ export default function StudentDashboard() {
       setAccountUpdateError('Full name is required.');
       return;
     }
-    if (!cleanPhone) {
-      setAccountUpdateError('Contact phone number is required.');
+    const phoneNorm = normalizeBdPhoneDetails(cleanPhone);
+    if (!phoneNorm.valid) {
+      setAccountUpdateError(phoneNorm.error || 'Please enter a valid 11-digit Bangladeshi mobile number.');
       return;
     }
     if (!cleanDistrict || (!cleanAddress && !cleanArea)) {
@@ -1375,7 +1378,7 @@ export default function StudentDashboard() {
       const existingLocation = currentUser.location ? currentUser.location : undefined;
       await updateUser(currentUser.id, {
         name: cleanName,
-        phone: cleanPhone,
+        phone: phoneNorm.local11,
         accountType: effectiveAccountType,
         ...(effectiveAccountType === 'guardian'
           ? { guardianRelationship: cleanRel }
@@ -4818,7 +4821,7 @@ export default function StudentDashboard() {
                   </div>
                 )}
 
-                <div className="pt-8 border-t border-slate-100 dark:border-slate-800">
+                <div className="pt-8 border-t border-slate-100 dark:border-slate-800 space-y-6">
                   <div className="p-5 sm:p-6 bg-slate-50 dark:bg-slate-900/60 rounded-2xl border border-slate-200/80 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4 overflow-hidden">
                     <div className="min-w-0 flex-1">
                       <h4 className="text-sm font-bold text-[#0B132B] dark:text-white">
@@ -4850,6 +4853,12 @@ export default function StudentDashboard() {
                       </span>
                     </label>
                   </div>
+
+                  <ChangePasswordCard
+                    userEmail={currentUser.email}
+                    userName={currentUser.name}
+                    userPhone={currentUser.phone}
+                  />
                 </div>
 
                 <div className="pt-10 border-t border-slate-100 dark:border-slate-800">

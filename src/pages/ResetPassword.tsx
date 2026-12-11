@@ -16,6 +16,8 @@ import {
   AuthWhatsAppSupportCard,
   AuthTrustFooter,
 } from '../components/AuthWhatsAppSupportCard';
+import PasswordStrengthMeter from '../components/PasswordStrengthMeter';
+import { evaluatePasswordStrength } from '../../shared/passwordPolicy';
 
 export default function ResetPassword() {
   const [searchParams] = useSearchParams();
@@ -126,49 +128,14 @@ export default function ResetPassword() {
     verifyToken();
   }, [token, oobCode, emailParam]);
 
-  // Real-time password criteria evaluation
-  const checkPasswordCriteria = (pass: string) => {
-    return {
-      minLength: pass.length >= 8,
-      upperAndLower: /[A-Z]/.test(pass) && /[a-z]/.test(pass),
-      hasNumber: /[0-9]/.test(pass),
-      hasSpecial: /[^A-Za-z0-9]/.test(pass),
-    };
-  };
-
-  const criteria = checkPasswordCriteria(newPassword);
-  
-  const calculateStrengthScore = (pass: string) => {
-    if (!pass) return 0;
-    let score = 0;
-    if (pass.length >= 6) score += 1;
-    if (pass.length >= 8) score += 1;
-    if (/[A-Z]/.test(pass) && /[a-z]/.test(pass)) score += 1;
-    if (/[0-9]/.test(pass)) score += 1;
-    if (/[^A-Za-z0-9]/.test(pass)) score += 1;
-    return score; // 0 to 5
-  };
-
-  const strengthScore = calculateStrengthScore(newPassword);
-
-  const getStrengthMeta = (score: number) => {
-    if (!newPassword) return { label: 'Enter Password', percentage: 0, color: 'bg-slate-200 dark:bg-slate-700', textColor: 'text-slate-400' };
-    if (score <= 1) return { label: 'Very Weak', percentage: 20, color: 'bg-rose-500', textColor: 'text-rose-500' };
-    if (score === 2) return { label: 'Weak', percentage: 40, color: 'bg-orange-500', textColor: 'text-orange-500' };
-    if (score === 3) return { label: 'Fair', percentage: 60, color: 'bg-amber-500', textColor: 'text-amber-500' };
-    if (score === 4) return { label: 'Good', percentage: 80, color: 'bg-blue-500', textColor: 'text-blue-500' };
-    return { label: 'Strong & Secure', percentage: 100, color: 'bg-emerald-500', textColor: 'text-emerald-500' };
-  };
-
-  const strengthMeta = getStrengthMeta(strengthScore);
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError('');
 
     // Preserve exact password characters (never .trim() passwords)
-    if (newPassword.length < 8) {
-      setFormError('Password must be at least 8 characters long.');
+    const pwEval = evaluatePasswordStrength(newPassword, { email: verifiedEmail });
+    if (!pwEval.valid) {
+      setFormError(pwEval.error || 'Please choose a stronger password (8–15 characters).');
       return;
     }
 
@@ -182,8 +149,18 @@ export default function ResetPassword() {
     setSubmitting(true);
 
     try {
-      // 1. Firebase hosted oobCode path: confirmPasswordReset directly updates & consumes the oobCode
+      // 1. Firebase hosted oobCode path: validate policy on server, then confirmPasswordReset consumes the oobCode
       if (oobCode) {
+        const valRes = await fetch('/api/auth/validate-password', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ password: newPassword, email: verifiedEmail }),
+        });
+        const { data: valData, status: valStatus } = await parseApiResponse(valRes);
+        if (!valRes.ok || valData?.valid === false) {
+          throw createApiError(valData, valStatus, 'Password does not meet security requirements.');
+        }
+
         try {
           await confirmPasswordReset(auth, oobCode, newPassword);
         } catch (fbResetErr: any) {
@@ -194,7 +171,7 @@ export default function ResetPassword() {
           } else if (fbCode === 'auth/invalid-action-code') {
             throw new Error('This password reset link is invalid or has already been used.');
           } else if (fbCode === 'auth/weak-password') {
-            throw new Error('Password is too weak. Please use at least 8 characters with numbers and letters.');
+            throw new Error('Password is too weak. Please use 8–15 characters with uppercase, lowercase, numbers, symbols, or a passphrase.');
           } else if (fbCode === 'auth/user-disabled') {
             throw new Error('This account has been deactivated. Please contact support for assistance.');
           } else {
@@ -460,6 +437,7 @@ export default function ResetPassword() {
                   <input
                     type={showPassword ? 'text' : 'password'}
                     required
+                    maxLength={15}
                     autoComplete="new-password"
                     value={newPassword}
                     onChange={(e) => {
@@ -467,7 +445,7 @@ export default function ResetPassword() {
                       setFormError('');
                     }}
                     onFocus={(e) => scrollFieldIntoView(e.currentTarget)}
-                    placeholder="Enter new password (min. 8 chars)"
+                    placeholder="Enter new password (8–15 chars)"
                     className="w-full pl-11 pr-12 py-3.5 bg-white dark:bg-slate-900 border-2 border-slate-300 dark:border-slate-600 focus:border-[#0D5BFF] dark:focus:border-[#0D5BFF] rounded-xl text-sm font-semibold text-slate-900 dark:text-white placeholder-slate-500 dark:placeholder-slate-400 focus:outline-none focus:ring-4 focus:ring-blue-500/15 transition-all"
                   />
                   <Lock className="w-4 h-4 text-slate-400 absolute left-4 top-1/2 -translate-y-1/2" />
@@ -481,70 +459,10 @@ export default function ResetPassword() {
                   </button>
                 </div>
 
-                {/* Real-time Password Strength Meter & Visual Criteria Feedback */}
-                <div className="pt-2 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400">
-                      Password Security Level
-                    </span>
-                    <span className={`text-[10px] font-black uppercase tracking-wider transition-colors duration-300 ${strengthMeta.textColor}`}>
-                      {strengthMeta.label}
-                    </span>
-                  </div>
-
-                  {/* Dynamic Progress Bar */}
-                  <div className="h-2 w-full bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden p-0.5 border border-slate-200/50 dark:border-slate-800 flex gap-1">
-                    {[20, 40, 60, 80, 100].map((levelThreshold) => (
-                      <div
-                        key={levelThreshold}
-                        className={`h-full flex-1 rounded-full transition-all duration-300 ${
-                          strengthMeta.percentage >= levelThreshold
-                            ? strengthMeta.color
-                            : 'bg-slate-200/70 dark:bg-slate-800'
-                        }`}
-                      />
-                    ))}
-                  </div>
-
-                  {/* Real-time Criteria Checklist */}
-                  <div className="pt-2 grid grid-cols-1 min-[360px]:grid-cols-2 gap-1.5">
-                    <div className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[10px] font-bold transition-all ${
-                      criteria.minLength
-                        ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900/40 text-emerald-700 dark:text-emerald-400'
-                        : 'bg-slate-50 dark:bg-slate-900/40 border-slate-200/60 dark:border-slate-800 text-slate-500 dark:text-slate-400'
-                    }`}>
-                      {criteria.minLength ? <Check className="w-3 h-3 text-emerald-500 flex-shrink-0" /> : <X className="w-3 h-3 text-slate-400 dark:text-slate-500 flex-shrink-0" />}
-                      <span>8+ characters</span>
-                    </div>
-
-                    <div className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[10px] font-bold transition-all ${
-                      criteria.upperAndLower
-                        ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900/40 text-emerald-700 dark:text-emerald-400'
-                        : 'bg-slate-50 dark:bg-slate-900/40 border-slate-200/60 dark:border-slate-800 text-slate-500 dark:text-slate-400'
-                    }`}>
-                      {criteria.upperAndLower ? <Check className="w-3 h-3 text-emerald-500 flex-shrink-0" /> : <X className="w-3 h-3 text-slate-400 dark:text-slate-500 flex-shrink-0" />}
-                      <span>Upper & Lower</span>
-                    </div>
-
-                    <div className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[10px] font-bold transition-all ${
-                      criteria.hasNumber
-                        ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900/40 text-emerald-700 dark:text-emerald-400'
-                        : 'bg-slate-50 dark:bg-slate-900/40 border-slate-200/60 dark:border-slate-800 text-slate-500 dark:text-slate-400'
-                    }`}>
-                      {criteria.hasNumber ? <Check className="w-3 h-3 text-emerald-500 flex-shrink-0" /> : <X className="w-3 h-3 text-slate-400 dark:text-slate-500 flex-shrink-0" />}
-                      <span>At least 1 number</span>
-                    </div>
-
-                    <div className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-[10px] font-bold transition-all ${
-                      criteria.hasSpecial
-                        ? 'bg-emerald-50 dark:bg-emerald-950/30 border-emerald-200 dark:border-emerald-900/40 text-emerald-700 dark:text-emerald-400'
-                        : 'bg-slate-50 dark:bg-slate-900/40 border-slate-200/60 dark:border-slate-800 text-slate-500 dark:text-slate-400'
-                    }`}>
-                      {criteria.hasSpecial ? <Check className="w-3 h-3 text-emerald-500 flex-shrink-0" /> : <X className="w-3 h-3 text-slate-400 dark:text-slate-500 flex-shrink-0" />}
-                      <span>Special symbol (!@#$)</span>
-                    </div>
-                  </div>
-                </div>
+                <PasswordStrengthMeter
+                  password={newPassword}
+                  userContext={{ email: verifiedEmail }}
+                />
               </div>
 
               {/* Confirm Password Input */}
@@ -573,6 +491,7 @@ export default function ResetPassword() {
                   <input
                     type={showConfirmPassword ? 'text' : 'password'}
                     required
+                    maxLength={15}
                     autoComplete="new-password"
                     value={confirmPassword}
                     onChange={(e) => {

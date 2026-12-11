@@ -540,6 +540,18 @@ export function formatUserFriendlyError(error: unknown, context: ErrorUiContext 
   }
 
   // 4. Authentication & Account Errors
+  if (code === 'disposable_email_blocked') {
+    return (
+      message ||
+      'Temporary or disposable email addresses are not allowed. Please use a permanent personal, academic, or institutional email address. (অস্থায়ী বা ডিসপোজেবল ইমেইল ঠিকানা ব্যবহার করা যাবে না। অনুগ্রহ করে আপনার স্থায়ী ব্যক্তিগত বা প্রাতিষ্ঠানিক ইমেইল ব্যবহার করুন।)'
+    );
+  }
+  if (code === 'phone_already_in_use') {
+    return (
+      message ||
+      'This phone number is already registered with another EduTrack account. Please use a different mobile number or contact support for account recovery.'
+    );
+  }
   if (code === 'auth/invalid-email' || code === 'email_invalid' || code === 'email_required' || combined.includes('auth/invalid-email')) {
     return 'Please enter a valid email address.';
   }
@@ -552,8 +564,14 @@ export function formatUserFriendlyError(error: unknown, context: ErrorUiContext 
   ) {
     return 'An account with this email already exists. Please sign in instead.';
   }
-  if (code === 'auth/weak-password' || code === 'password_too_short' || combined.includes('auth/weak-password')) {
-    return 'Please choose a stronger password with at least 8 characters.';
+  if (code === 'password_too_long' || code === 'password_common_or_weak' || code === 'password_required') {
+    return message || 'Please choose a stronger password (8–15 characters) and avoid common patterns.';
+  }
+  if (code === 'password_too_short') {
+    return message || 'Password must be at least 8 characters long (8–15 characters allowed).';
+  }
+  if (code === 'auth/weak-password' || combined.includes('auth/weak-password')) {
+    return 'Please choose a stronger password with at least 8 characters (8–15 characters allowed).';
   }
   if (code === 'auth/operation-not-allowed' || combined.includes('operation-not-allowed')) {
     return 'Account registration with email and password is temporarily unavailable. Please try again later.';

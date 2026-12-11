@@ -191,6 +191,32 @@ service cloud.firestore {
       allow read: if isAdmin();
     }
 
+    // --- Global Phone Uniqueness Registry ---
+    match /phone_registry/{phoneKey} {
+      function isValidPhoneRegistry(data) {
+        return data.keys().hasAll(['phone', 'e164', 'uid', 'updatedAt']) &&
+               data.keys().hasOnly(['phone', 'e164', 'uid', 'updatedAt']) &&
+               isValidId(data.uid) &&
+               data.phone is string && data.phone.size() == 11 && data.phone.matches('^01[3-9][0-9]{8}$') &&
+               data.e164 is string && data.e164.size() == 14 && data.e164 == '+' + phoneKey &&
+               data.updatedAt is string && data.updatedAt.size() <= 64;
+      }
+
+      allow get: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
+      allow list: if isAdmin();
+      allow create: if isValidId(phoneKey) &&
+                    phoneKey.matches('^8801[3-9][0-9]{8}$') &&
+                    isValidPhoneRegistry(incoming()) && (
+                      isAdmin() || (
+                        isSignedIn() && isNotBlocked() &&
+                        incoming().uid == request.auth.uid &&
+                        !exists(/databases/$(database)/documents/phone_registry/$(phoneKey))
+                      )
+                    );
+      allow update: if isAdmin() && isValidId(phoneKey) && isValidPhoneRegistry(incoming());
+      allow delete: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
+    }
+
     // --- Payments Collection ---
     match /payments/{paymentId} {
       function isValidPayment(data) {
@@ -511,7 +537,8 @@ service cloud.firestore {
 
     // --- System Config ---
     match /system/{documentId} {
-      allow read: if true;
+      allow get: if documentId in ['config', 'email_domain_exceptions'] || isAdmin();
+      allow list: if isAdmin();
       allow write: if isAdmin();
     }
 

@@ -22,6 +22,7 @@ import {
 import ApplicationStatusTracker from '../../components/ApplicationStatusTracker';
 import DashboardTabBar from '../../components/DashboardTabBar';
 import ModalPortal from '../../components/ModalPortal';
+import ChangePasswordCard from '../../components/ChangePasswordCard';
 import {
   formatDhakaDateTime,
   isFutureDhakaSchedule,
@@ -30,6 +31,7 @@ import {
 } from '../../../shared/tuitionLifecycle';
 import { getDhakaDateString } from '../../../shared/availabilityUtils';
 import { formatUserFriendlyError } from '../../lib/errorMonitoring';
+import { normalizeBdPhoneDetails } from '../../../shared/phoneValidation';
 import {
   Bell,
   MapPin,
@@ -892,6 +894,11 @@ export default function TutorDashboard() {
       setProfileUpdateError("Tutor full name and contact phone number are required.");
       return;
     }
+    const phoneNorm = normalizeBdPhoneDetails(cleanPhone);
+    if (!phoneNorm.valid) {
+      setProfileUpdateError(phoneNorm.error || "Please enter a valid 11-digit Bangladeshi mobile number.");
+      return;
+    }
     if (!cleanUniv || !cleanCourse || !cleanYear) {
       setProfileUpdateError("University/College, Department/Degree, and Year/Batch are required.");
       return;
@@ -905,8 +912,8 @@ export default function TutorDashboard() {
     try {
       const existingLocation = currentUser.location ? currentUser.location : undefined;
       const syncedWhatsapp = sameWhatsappAsPhone
-        ? cleanPhone
-        : cleanMeaningfulString(profileForm.whatsappNumber) || cleanPhone;
+        ? phoneNorm.local11
+        : cleanMeaningfulString(profileForm.whatsappNumber) || phoneNorm.local11;
       const existingNidChanged =
         Boolean(cleanMeaningfulString(profileForm.nidFrontImg)) &&
         profileForm.nidFrontImg !== currentUser.nidFrontImg;
@@ -918,7 +925,7 @@ export default function TutorDashboard() {
       await updateUser(currentUser.id, {
         ...profileForm,
         name: cleanName,
-        phone: cleanPhone,
+        phone: phoneNorm.local11,
         whatsappNumber: syncedWhatsapp,
         university: cleanUniv,
         course: cleanCourse,
@@ -3769,6 +3776,12 @@ export default function TutorDashboard() {
                     </div>
                   </div>
                 )}
+
+                <ChangePasswordCard
+                  userEmail={currentUser.email}
+                  userName={currentUser.name}
+                  userPhone={currentUser.phone}
+                />
               </div>
             </motion.div>
           )}

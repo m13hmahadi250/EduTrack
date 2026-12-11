@@ -47,26 +47,28 @@ import {
 } from '../data/bangladeshData';
 import OtpVerificationModal from '../components/OtpVerificationModal';
 import SEOHead from '../components/SEOHead';
+import PasswordStrengthMeter from '../components/PasswordStrengthMeter';
 import { scrollFieldIntoView } from '../utils/mobileWebView';
+import { evaluatePasswordStrength } from '../../shared/passwordPolicy';
+import {
+  normalizeBdPhone as sharedNormalizeBdPhone,
+  isValidBdPhone as sharedIsValidBdPhone,
+} from '../../shared/phoneValidation';
+import {
+  validateEmailAddress,
+  EmailValidationOptions,
+} from '../../shared/emailValidation';
 
 /**
  * Normalizes Bangladeshi mobile numbers:
  * e.g. "+880 1712-345678" -> "01712345678"
  */
 export function normalizeBdPhone(raw: string): string {
-  if (!raw) return '';
-  let digits = raw.replace(/[^\d+]/g, '');
-  if (digits.startsWith('+880')) {
-    digits = '0' + digits.slice(4);
-  } else if (digits.startsWith('880') && digits.length === 13) {
-    digits = '0' + digits.slice(3);
-  }
-  return digits.replace(/\D/g, '');
+  return sharedNormalizeBdPhone(raw);
 }
 
 export function isValidBdPhone(raw: string): boolean {
-  const normalized = normalizeBdPhone(raw);
-  return /^01[3-9]\d{8}$/.test(normalized);
+  return sharedIsValidBdPhone(raw);
 }
 
 export function inferDivisionFromDistrict(district: string): string {
@@ -284,6 +286,24 @@ export default function Signup() {
   const [referralCodeInput, setReferralCodeInput] = useState(() =>
     searchParams.get('ref') || savedDraft?.referralCodeInput || ''
   );
+  const [emailExceptions, setEmailExceptions] = useState<EmailValidationOptions>({});
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/auth/email-exceptions')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active || !data) return;
+        setEmailExceptions({
+          allowedDomains: Array.isArray(data.allowedDomains) ? data.allowedDomains : [],
+          extraBlockedDomains: Array.isArray(data.extraBlockedDomains) ? data.extraBlockedDomains : [],
+        });
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     const paramRole = searchParams.get('role');
@@ -410,8 +430,11 @@ export default function Signup() {
       }
       if (!formData.email || !formData.email.trim()) {
         errs.email = 'Email address is required';
-      } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(formData.email.trim())) {
-        errs.email = 'Please enter a valid email address';
+      } else {
+        const emailEval = validateEmailAddress(formData.email, emailExceptions);
+        if (!emailEval.valid) {
+          errs.email = emailEval.error || 'Please enter a valid email address';
+        }
       }
       if (!formData.phone || !formData.phone.trim()) {
         errs.phone = 'Mobile number is required';
@@ -430,8 +453,15 @@ export default function Signup() {
       }
       if (!formData.password) {
         errs.password = 'Password is required';
-      } else if (formData.password.length < 8) {
-        errs.password = 'Password must be at least 8 characters';
+      } else {
+        const pwEval = evaluatePasswordStrength(formData.password, {
+          email: formData.email,
+          name: formData.name,
+          phone: formData.phone,
+        });
+        if (!pwEval.valid) {
+          errs.password = pwEval.error || 'Please choose a stronger password (8–15 characters)';
+        }
       }
     }
 
@@ -538,10 +568,20 @@ export default function Signup() {
       } else {
         errorMsg = 'Enter a valid 11-digit WhatsApp number (01XXXXXXXXX)';
       }
-    } else if (name === 'email' && value && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim())) {
-      errorMsg = 'Please enter a valid email address';
-    } else if (name === 'password' && value && value.length < 8) {
-      errorMsg = 'Password must be at least 8 characters';
+    } else if (name === 'email' && value) {
+      const emailEval = validateEmailAddress(value, emailExceptions);
+      if (!emailEval.valid) {
+        errorMsg = emailEval.error || 'Please enter a valid email address';
+      }
+    } else if (name === 'password' && value) {
+      const pwEval = evaluatePasswordStrength(value, {
+        email: formData.email,
+        name: formData.name,
+        phone: formData.phone,
+      });
+      if (!pwEval.valid) {
+        errorMsg = pwEval.error || 'Please choose a stronger password (8–15 characters)';
+      }
     }
 
     if (errorMsg) {
@@ -600,35 +640,84 @@ export default function Signup() {
     const trimmedEmail = formData.email.trim();
     const normalizedEmail = trimmedEmail.toLowerCase();
 
-    // If an active, unexpired challenge already exists for this exact email in this browser session,
-    // reopen the modal seamlessly instead of invalidating the code already delivered to their inbox.
-    const existingChallenge = readPersistedOtpChallenge();
-    if (
-      existingChallenge &&
-      existingChallenge.email === normalizedEmail &&
-      (!verifiedChallengeRef.current || verifiedChallengeRef.current.challengeId !== existingChallenge.challengeId)
-    ) {
-      const serverNow = Date.now() + existingChallenge.serverOffsetMs;
-      if (existingChallenge.expiresAtMs > serverNow) {
-        setOtpChallengeId(existingChallenge.challengeId);
-        setOtpChallengeToken(existingChallenge.challengeToken || '');
-        setOtpLength(existingChallenge.otpLength);
-        setOtpExpiresAtMs(existingChallenge.expiresAtMs);
-        setResendAvailableAtMs(existingChallenge.resendAvailableAtMs);
-        setServerOffsetMs(existingChallenge.serverOffsetMs);
-        setOtpError('');
-        setResendSuccessMsg(
-          `A ${existingChallenge.otpLength}-digit verification code is already active for ${trimmedEmail}. Please enter it below or resend once the timer completes.`
-        );
-        writePersistedOtpChallenge({ ...existingChallenge, isOpen: true });
-        setShowOtpModal(true);
-        return;
-      }
-    }
-
+    // Backend authoritative pre-flight validation:
+    // enforces disposable email + MX check, 8-15 strong password policy, and global phone uniqueness BEFORE sending OTP
     signupSubmitInFlightRef.current = true;
     setLoading(true);
     try {
+      const preflightRes = await fetch('/api/auth/validate-registration', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: trimmedEmail,
+          phone: normalizeBdPhone(formData.phone),
+          password: formData.password,
+          name: formData.name,
+          checkEmail: true,
+          checkPassword: true,
+          checkPhone: true,
+        }),
+      });
+      const { data: preflightData, status: preflightStatus } = await parseApiResponse(preflightRes);
+      if (!preflightRes.ok || preflightData?.valid === false) {
+        const errCode = String(preflightData?.code || '');
+        const msg =
+          preflightData?.error ||
+          formatUserFriendlyError(createApiError(preflightData, preflightStatus), 'signup');
+
+        if (errCode === 'PHONE_ALREADY_IN_USE' || errCode === 'INVALID_PHONE') {
+          setErrors((prev) => ({ ...prev, phone: msg }));
+          setTouched((prev) => ({ ...prev, phone: true }));
+          setStep(1);
+        } else if (
+          errCode === 'DISPOSABLE_EMAIL_BLOCKED' ||
+          errCode === 'EMAIL_INVALID' ||
+          errCode === 'EMAIL_REQUIRED'
+        ) {
+          setErrors((prev) => ({ ...prev, email: msg }));
+          setTouched((prev) => ({ ...prev, email: true }));
+          setStep(1);
+        } else if (errCode.startsWith('PASSWORD_')) {
+          setErrors((prev) => ({ ...prev, password: msg }));
+          setTouched((prev) => ({ ...prev, password: true }));
+          setStep(1);
+        }
+
+        setError(msg);
+        setLoading(false);
+        signupSubmitInFlightRef.current = false;
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+
+      // If an active, unexpired challenge already exists for this exact email in this browser session,
+      // reopen the modal seamlessly instead of invalidating the code already delivered to their inbox.
+      const existingChallenge = readPersistedOtpChallenge();
+      if (
+        existingChallenge &&
+        existingChallenge.email === normalizedEmail &&
+        (!verifiedChallengeRef.current || verifiedChallengeRef.current.challengeId !== existingChallenge.challengeId)
+      ) {
+        const serverNow = Date.now() + existingChallenge.serverOffsetMs;
+        if (existingChallenge.expiresAtMs > serverNow) {
+          setOtpChallengeId(existingChallenge.challengeId);
+          setOtpChallengeToken(existingChallenge.challengeToken || '');
+          setOtpLength(existingChallenge.otpLength);
+          setOtpExpiresAtMs(existingChallenge.expiresAtMs);
+          setResendAvailableAtMs(existingChallenge.resendAvailableAtMs);
+          setServerOffsetMs(existingChallenge.serverOffsetMs);
+          setOtpError('');
+          setResendSuccessMsg(
+            `A ${existingChallenge.otpLength}-digit verification code is already active for ${trimmedEmail}. Please enter it below or resend once the timer completes.`
+          );
+          writePersistedOtpChallenge({ ...existingChallenge, isOpen: true });
+          setShowOtpModal(true);
+          setLoading(false);
+          signupSubmitInFlightRef.current = false;
+          return;
+        }
+      }
+
       const res = await fetch('/api/auth/send-otp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -1455,18 +1544,26 @@ export default function Signup() {
 
                     <div className="sm:col-span-2">
                       <Input
-                        label="Create Password"
+                        label="Create Password (8–15 chars)"
                         type="password"
                         name="password"
                         required
+                        maxLength={15}
                         autoComplete="new-password"
                         onChange={handleInputChange}
                         onBlur={handleBlur}
                         error={touched.password ? errors.password : undefined}
-                        helperText="Minimum 8 characters. Use a mix of letters and numbers."
-                        placeholder="At least 8 characters"
+                        placeholder="8–15 chars or multi-word passphrase"
                         value={formData.password || ''}
                         accentColor={accentColor}
+                      />
+                      <PasswordStrengthMeter
+                        password={formData.password || ''}
+                        userContext={{
+                          email: formData.email,
+                          name: formData.name,
+                          phone: formData.phone,
+                        }}
                       />
                     </div>
                   </div>
@@ -2094,6 +2191,7 @@ function Input({
   helperText,
   autoComplete,
   inputMode,
+  maxLength,
 }: {
   label: string;
   type?: string;
@@ -2108,6 +2206,7 @@ function Input({
   accentColor?: string;
   autoComplete?: string;
   inputMode?: React.HTMLAttributes<HTMLInputElement>['inputMode'];
+  maxLength?: number;
 }) {
   const [showPassword, setShowPassword] = useState(false);
   const isPasswordType = type === 'password';
@@ -2138,6 +2237,7 @@ function Input({
           onBlur={onBlur}
           autoComplete={autoComplete}
           inputMode={inputMode}
+          maxLength={maxLength}
           placeholder={placeholder}
           className={`w-full min-h-[44px] bg-white dark:bg-slate-900 border-2 text-sm font-medium text-slate-900 dark:text-white placeholder-slate-500 dark:placeholder-slate-400 focus:outline-none transition-all duration-200 ${
             hasError

@@ -22,7 +22,12 @@ import {
   AuthWhatsAppSupportCard,
   AuthTrustFooter,
 } from '../components/AuthWhatsAppSupportCard';
-import { formatUserFriendlyError } from '../lib/errorMonitoring';
+import {
+  createApiError,
+  formatUserFriendlyError,
+  parseApiResponse,
+} from '../lib/errorMonitoring';
+import { normalizeBdPhoneDetails } from '../../shared/phoneValidation';
 import { BANGLADESH_DISTRICTS } from '../data/bangladeshData';
 import { AVAILABLE_SUBJECTS, AVAILABLE_CLASSES } from '../constants';
 
@@ -93,7 +98,7 @@ export default function CompleteGoogleAccount() {
     setError('');
 
     const cleanName = name.trim();
-    const cleanPhone = phone.trim().replace(/\s+/g, '');
+    const phoneNorm = normalizeBdPhoneDetails(phone);
     const cleanDistrict = district.trim();
     const cleanArea = area.trim();
 
@@ -101,8 +106,8 @@ export default function CompleteGoogleAccount() {
       setError('Please enter your full name.');
       return;
     }
-    if (!/^(\+?88)?01[3-9]\d{8}$/.test(cleanPhone)) {
-      setError('Please enter a valid Bangladeshi mobile number (e.g. 017XXXXXXXX).');
+    if (!phoneNorm.valid) {
+      setError(phoneNorm.error || 'Please enter a valid Bangladeshi mobile number (e.g. 017XXXXXXXX).');
       return;
     }
     if (!cleanDistrict) {
@@ -142,10 +147,31 @@ export default function CompleteGoogleAccount() {
 
     setSubmitting(true);
     try {
+      const checkRes = await fetch('/api/auth/validate-registration', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: pendingGoogleOnboarding.email,
+          phone: phoneNorm.local11,
+          checkEmail: true,
+          checkPhone: true,
+          checkPassword: false,
+        }),
+      });
+      const { data: checkData, status: checkStatus } = await parseApiResponse(checkRes);
+      if (!checkRes.ok || checkData?.valid === false) {
+        setError(
+          checkData?.error ||
+            formatUserFriendlyError(createApiError(checkData, checkStatus), 'signup')
+        );
+        setSubmitting(false);
+        return;
+      }
+
       const createdUser = await completeGoogleOnboarding({
         selectedRole,
         name: cleanName,
-        phone: cleanPhone,
+        phone: phoneNorm.local11,
         district: cleanDistrict,
         area: cleanArea,
         thana: cleanArea,
@@ -322,7 +348,11 @@ export default function CompleteGoogleAccount() {
                 inputMode="tel"
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
-                placeholder="01XXXXXXXXX"
+                onBlur={() => {
+                  const norm = normalizeBdPhoneDetails(phone);
+                  if (norm.valid) setPhone(norm.local11);
+                }}
+                placeholder="01XXXXXXXXX or +8801XXXXXXXXX"
                 className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-[#0B132B] dark:text-white focus:border-[#0D5BFF] focus:outline-none"
               />
             </div>

@@ -1113,7 +1113,7 @@ async function runTests() {
           const failResetRes = await fetch(`${srvB.baseUrl}/api/auth/reset-password`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ token: resetToken, newPassword: "NewStrongPassword!9" }),
+            body: JSON.stringify({ token: resetToken, newPassword: "NewStr0ng!26" }),
           });
           assert.equal(failResetRes.status, 500);
           const failBody = await failResetRes.json();
@@ -1138,8 +1138,8 @@ async function runTests() {
           assert.equal(forgotRes.status, 200);
           const resetToken = extractResetTokenFromHtml(sentEmails[sentEmails.length - 1].htmlContent);
 
-          // Password with intentional leading/trailing whitespace & special symbols must be preserved verbatim
-          const newSecretPassword = "  MyNewPass!2026  ";
+          // Password with intentional leading/trailing whitespace & special symbols must be preserved verbatim (8-15 chars)
+          const newSecretPassword = "  MyNew!2026 ";
           const resetRes = await fetch(`${srvB.baseUrl}/api/auth/reset-password`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -1158,7 +1158,7 @@ async function runTests() {
           const replayRes = await fetch(`${srvA.baseUrl}/api/auth/reset-password`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ token: resetToken, newPassword: "AnotherPassword#1" }),
+            body: JSON.stringify({ token: resetToken, newPassword: "AltPass#2026" }),
           });
           assert.equal(replayRes.status, 400);
           assert.equal((await replayRes.json()).code, "RESET_TOKEN_USED");
@@ -1191,7 +1191,7 @@ async function runTests() {
           const expiredRes = await fetch(`${srvB.baseUrl}/api/auth/reset-password`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ token: secondToken, newPassword: "ValidPassword123!" }),
+            body: JSON.stringify({ token: secondToken, newPassword: "ValidP@ss!26" }),
           });
           assert.equal(expiredRes.status, 400);
           assert.equal((await expiredRes.json()).code, "RESET_TOKEN_EXPIRED");
@@ -1220,7 +1220,7 @@ async function runTests() {
             const res = await fetch(`${srvA.baseUrl}/api/auth/reset-password`, {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ token: "raw_unconfigured_tok", newPassword: "ValidPassword123!" }),
+              body: JSON.stringify({ token: "raw_unconfigured_tok", newPassword: "ValidP@ss!26" }),
             });
             assert.equal(res.status, 503);
             assert.equal((await res.json()).code, "RESET_PROVIDER_UNCONFIGURED");
@@ -1234,10 +1234,10 @@ async function runTests() {
           const okRes = await fetch(`${srvA.baseUrl}/api/auth/reset-password`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ oobCode: "valid_oob_123", newPassword: "OobUpdatedPass!88" }),
+            body: JSON.stringify({ oobCode: "valid_oob_123", newPassword: "OobPass!2026" }),
           });
           assert.equal(okRes.status, 200);
-          assert.equal(mockFirebaseUsers.get("user@edutrack.bd")?.password, "OobUpdatedPass!88");
+          assert.equal(mockFirebaseUsers.get("user@edutrack.bd")?.password, "OobPass!2026");
 
           const replayOob = await fetch(`${srvA.baseUrl}/api/auth/reset-password`, {
             method: "POST",
@@ -6503,6 +6503,322 @@ async function runTests() {
           assert.equal(vercelJsonSrc.includes("Strict-Transport-Security"), true);
           assert.equal(vercelJsonSrc.includes("X-Content-Type-Options"), true);
           assert.equal(vercelJsonSrc.includes("Permissions-Policy"), true);
+        });
+
+        // ============================================================
+        console.log("\n--- SECTION 34: Strong Password Policy (8-15 Chars), Global Phone Uniqueness & Disposable Email Prevention ---");
+
+        await test("Strong Password Policy enforces 8-15 chars, rejects abcd1234/common/personal patterns, and supports passphrases", async () => {
+          const { evaluatePasswordStrength, MIN_PASSWORD_LENGTH, MAX_PASSWORD_LENGTH } = await import("../shared/passwordPolicy");
+          assert.equal(MIN_PASSWORD_LENGTH, 8);
+          assert.equal(MAX_PASSWORD_LENGTH, 15);
+
+          // Reject weak/common/sequential/out-of-bounds passwords
+          const rejectedCases = [
+            { pw: "short7", expectedCode: "PASSWORD_TOO_SHORT" },
+            { pw: "TooLongPassword16", expectedCode: "PASSWORD_TOO_LONG" },
+            { pw: "abcd1234", expectedCode: "PASSWORD_COMMON_OR_WEAK" },
+            { pw: "qwerty12", expectedCode: "PASSWORD_COMMON_OR_WEAK" },
+            { pw: "12345678", expectedCode: "PASSWORD_COMMON_OR_WEAK" },
+            { pw: "aaaaaaaa", expectedCode: "PASSWORD_COMMON_OR_WEAK" },
+            { pw: "password", expectedCode: "PASSWORD_COMMON_OR_WEAK" },
+            { pw: "mahadi2026", expectedCode: "PASSWORD_COMMON_OR_WEAK", ctx: { name: "Mahadi Hasan", email: "mahadi@gmail.com" } },
+          ];
+
+          for (const tc of rejectedCases) {
+            const res = evaluatePasswordStrength(tc.pw, tc.ctx);
+            assert.equal(res.valid, false, `Expected "${tc.pw}" to fail`);
+            assert.equal(res.code, tc.expectedCode, `Wrong code for "${tc.pw}": ${res.code}`);
+          }
+
+          // Accept strong passwords & multi-word passphrases within 8-15 chars (preserving whitespace verbatim)
+          const acceptedCases = [
+            "Dhaka#2026",
+            "Sky Blue 92!",
+            "  MyNew!2026 ",
+            "Tr@ck9_Bd!26",
+            "tea cup 42",
+          ];
+          for (const pw of acceptedCases) {
+            const res = evaluatePasswordStrength(pw);
+            assert.equal(res.valid, true, `Expected "${pw}" to pass: ${res.error}`);
+            assert.equal(pw.length >= 8 && pw.length <= 15, true);
+          }
+
+          // Backend API rejects abcd1234 and >15 char passwords on /api/auth/validate-password and /api/auth/reset-password
+          const valWeakRes = await fetch(`${srvA.baseUrl}/api/auth/validate-password`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ password: "abcd1234", email: "user@edutrack.bd" }),
+          });
+          assert.equal(valWeakRes.status, 400);
+          assert.equal((await valWeakRes.json()).code, "PASSWORD_COMMON_OR_WEAK");
+
+          const valLongRes = await fetch(`${srvA.baseUrl}/api/auth/validate-password`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ password: "ThisPasswordIsSixteen16" }),
+          });
+          assert.equal(valLongRes.status, 400);
+          assert.equal((await valLongRes.json()).code, "PASSWORD_TOO_LONG");
+
+          await fetch(`${srvA.baseUrl}/api/auth/forgot-password`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ email: "user@edutrack.bd" }),
+          });
+          const tok = extractResetTokenFromHtml(sentEmails[sentEmails.length - 1].htmlContent);
+          const weakResetRes = await fetch(`${srvA.baseUrl}/api/auth/reset-password`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ token: tok, newPassword: "abcd1234" }),
+          });
+          assert.equal(weakResetRes.status, 400);
+          assert.equal((await weakResetRes.json()).code, "PASSWORD_COMMON_OR_WEAK");
+        });
+
+        await test("Global Phone Uniqueness normalizes BD formats, prevents cross-role duplicates, and supports Admin manual resolution", async () => {
+          const { normalizeBdPhoneDetails, PHONE_CONFLICT_ERROR_MESSAGE } = await import("../shared/phoneValidation");
+
+          // All BD formats (01, +8801, 8801, 008801, spaces/dashes, Bangla digits) normalize identically
+          const variants = [
+            "01712345678",
+            "+880 1712-345678",
+            "8801712345678",
+            "008801712345678",
+            "০১৭১২৩৪৫৬৭৮",
+          ];
+          for (const raw of variants) {
+            const norm = normalizeBdPhoneDetails(raw);
+            assert.equal(norm.valid, true, `Expected ${raw} valid`);
+            assert.equal(norm.local11, "01712345678");
+            assert.equal(norm.e164, "+8801712345678");
+            assert.equal(norm.registryKey, "8801712345678");
+          }
+          assert.equal(normalizeBdPhoneDetails("01212345678").valid, false);
+          assert.equal(normalizeBdPhoneDetails("0171234567").valid, false);
+
+          // In-memory SecurityComplianceStore + MediaAuthorizationStore simulation
+          const usersDb = new Map<string, Record<string, any>>([
+            ["stu_existing", { id: "stu_existing", name: "Existing Student", email: "stu@gmail.com", role: "student", phone: "01712345678" }],
+            ["tut_dup_1", { id: "tut_dup_1", name: "Legacy Tutor", email: "tut1@gmail.com", role: "tutor", phone: "+8801811223344", isBlocked: false }],
+            ["stu_dup_2", { id: "stu_dup_2", name: "Legacy Student", email: "stu2@gmail.com", role: "student", phone: "01811223344", isBlocked: false }],
+            ["tut_change", { id: "tut_change", name: "Changing Tutor", email: "chg@gmail.com", role: "tutor", phone: "01911223344", isBlocked: false }],
+            ["admin_1", { id: "admin_1", name: "Admin User", email: "edutrackbangladesh@gmail.com", role: "admin", isBlocked: false }],
+          ]);
+          const phoneReg = new Map<string, { phone: string; e164: string; uid: string; updatedAt: string }>([
+            ["8801712345678", { phone: "01712345678", e164: "+8801712345678", uid: "stu_existing", updatedAt: new Date().toISOString() }],
+            ["8801911223344", { phone: "01911223344", e164: "+8801911223344", uid: "tut_change", updatedAt: new Date().toISOString() }],
+          ]);
+          let emailExceptions = { allowedDomains: [] as string[], extraBlockedDomains: [] as string[] };
+          let resolutionNotes: Record<string, any> = {};
+
+          const testApp = createApp({
+            verifyIdToken: async (tok) => {
+              if (tok === "tok_admin") return { uid: "admin_1", email: "edutrackbangladesh@gmail.com", emailVerified: true };
+              if (tok === "tok_tut_change") return { uid: "tut_change", email: "chg@gmail.com", emailVerified: true };
+              if (tok === "tok_new_user") return { uid: "new_u1", email: "newuser@gmail.com", emailVerified: true };
+              throw new Error("Invalid token");
+            },
+            mediaStore: {
+              getUserRoleAndStatus: async (uid) => {
+                const u = usersDb.get(uid);
+                return u ? { role: u.role, isBlocked: Boolean(u.isBlocked) } : null;
+              },
+              getTutorPhotoSource: async () => null,
+              getVerificationDocSource: async () => null,
+              hasConfirmedSession: async () => false,
+            },
+            checkEmailDomainMx: async (domain) => domain !== "nomx-invalid.org",
+            securityStore: {
+              getEmailDomainExceptions: async () => emailExceptions,
+              saveEmailDomainExceptions: async (cfg) => {
+                emailExceptions = { allowedDomains: cfg.allowedDomains, extraBlockedDomains: cfg.extraBlockedDomains };
+              },
+              findPhoneOwners: async (registryKey) => {
+                const owners = new Set<string>();
+                const reg = phoneReg.get(registryKey);
+                if (reg?.uid) owners.add(reg.uid);
+                for (const [uid, u] of usersDb.entries()) {
+                  const n = normalizeBdPhoneDetails(String(u.phone || ""));
+                  if (n.valid && n.registryKey === registryKey) owners.add(uid);
+                }
+                return { checked: true, ownerIds: Array.from(owners) };
+              },
+              claimPhoneRegistry: async (registryKey, ownerUid, canonicalPhone) => {
+                const existing = phoneReg.get(registryKey);
+                if (existing && existing.uid !== ownerUid) return "conflict";
+                phoneReg.set(registryKey, { phone: canonicalPhone, e164: `+${registryKey}`, uid: ownerUid, updatedAt: new Date().toISOString() });
+                return "claimed";
+              },
+              releasePhoneRegistryIfOwner: async (registryKey, ownerUid) => {
+                const existing = phoneReg.get(registryKey);
+                if (existing && existing.uid === ownerUid) phoneReg.delete(registryKey);
+              },
+              adminSetPhoneRegistryOwner: async (registryKey, ownerUid, canonicalPhone) => {
+                phoneReg.set(registryKey, { phone: canonicalPhone, e164: `+${registryKey}`, uid: ownerUid, updatedAt: new Date().toISOString() });
+              },
+              listAllUsersForAdmin: async () => Array.from(usersDb.entries()).map(([id, data]) => ({ id, data })),
+              getPhoneResolutionNotes: async () => resolutionNotes,
+              savePhoneResolutionNotes: async (notes) => { resolutionNotes = notes; },
+              updateUserPhoneAdmin: async (uid, phone) => {
+                const u = usersDb.get(uid);
+                if (u) usersDb.set(uid, { ...u, phone });
+              },
+            },
+          });
+
+          const tSrv = await startTestServer(testApp);
+          try {
+            // 1. Cross-role duplicate registration check rejects +8801712345678 without leaking existing owner details
+            const dupReg = await fetch(`${tSrv.baseUrl}/api/auth/validate-registration`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                checkEmail: false,
+                checkPhone: true,
+                checkPassword: false,
+                phone: "+8801712345678",
+              }),
+            });
+            assert.equal(dupReg.status, 409);
+            const dupBody = await dupReg.json();
+            assert.equal(dupBody.code, "PHONE_ALREADY_IN_USE");
+            assert.equal(dupBody.error, PHONE_CONFLICT_ERROR_MESSAGE);
+            assert.equal(dupBody.error.includes("stu@gmail.com"), false);
+            assert.equal(dupBody.error.includes("Existing Student"), false);
+
+            // 2. Profile phone update rejects duplicate with 409, allows owner updating to new free number & releases old one
+            const conflictPhone = await fetch(`${tSrv.baseUrl}/api/profile/phone`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json", Authorization: "Bearer tok_tut_change" },
+              body: JSON.stringify({ phone: "8801712345678" }),
+            });
+            assert.equal(conflictPhone.status, 409);
+            assert.equal((await conflictPhone.json()).code, "PHONE_ALREADY_IN_USE");
+
+            const changeOk = await fetch(`${tSrv.baseUrl}/api/profile/phone`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json", Authorization: "Bearer tok_tut_change" },
+              body: JSON.stringify({ phone: "+8801611223344", previousPhone: "01911223344" }),
+            });
+            assert.equal(changeOk.status, 200);
+            assert.equal((await changeOk.json()).phone, "01611223344");
+            assert.equal(phoneReg.has("8801911223344"), false);
+            assert.equal(phoneReg.get("8801611223344")?.uid, "tut_change");
+
+            // 3. Admin duplicate phone detection & manual resolution (preserves all accounts, never auto-deletes/blocks)
+            const listDup = await fetch(`${tSrv.baseUrl}/api/admin/duplicate-phones`, {
+              headers: { Authorization: "Bearer tok_admin" },
+            });
+            assert.equal(listDup.status, 200);
+            const listDupData = await listDup.json();
+            assert.equal(listDupData.clusters.length, 1);
+            assert.equal(listDupData.clusters[0].canonicalPhone, "01811223344");
+            assert.equal(listDupData.clusters[0].accounts.length, 2);
+
+            const resolveRes = await fetch(`${tSrv.baseUrl}/api/admin/duplicate-phones/resolve`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json", Authorization: "Bearer tok_admin" },
+              body: JSON.stringify({
+                action: "update_phone",
+                registryKey: "8801811223344",
+                targetUid: "stu_dup_2",
+                newPhone: "01511223344",
+                note: "Verified separate student SIM via support call",
+              }),
+            });
+            assert.equal(resolveRes.status, 200);
+            assert.equal(usersDb.get("stu_dup_2")?.phone, "01511223344");
+            assert.equal(usersDb.get("tut_dup_1")?.isBlocked, false);
+            assert.equal(usersDb.get("stu_dup_2")?.isBlocked, false);
+            assert.equal(phoneReg.get("8801511223344")?.uid, "stu_dup_2");
+
+            // 4. Disposable Email Blocking & Legitimate / Unusual / Exception Domains
+            const { validateEmailAddress, DISPOSABLE_EMAIL_ERROR_BN } = await import("../shared/emailValidation");
+            for (const badEmail of ["test@mailinator.com", "anon@tempmail.com", "temp@yopmail.com", "sub@sharklasers.com"]) {
+              assert.equal(validateEmailAddress(badEmail).valid, false, `Expected ${badEmail} blocked`);
+              const apiRes = await fetch(`${tSrv.baseUrl}/api/auth/check-email`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ email: badEmail }),
+              });
+              assert.equal(apiRes.status, 400);
+              const body = await apiRes.json();
+              assert.equal(body.code, "DISPOSABLE_EMAIL_BLOCKED");
+              assert.equal(body.errorBn, DISPOSABLE_EMAIL_ERROR_BN);
+              assert.equal(body.error.includes(DISPOSABLE_EMAIL_ERROR_BN), true, "Must include Bengali notice");
+            }
+
+            // Null-MX domain rejected cleanly
+            const noMxRes = await fetch(`${tSrv.baseUrl}/api/auth/check-email`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ email: "student@nomx-invalid.org" }),
+            });
+            assert.equal(noMxRes.status, 400);
+            assert.equal((await noMxRes.json()).code, "DISPOSABLE_EMAIL_BLOCKED");
+
+            // Legitimate educational, major, custom domains & numeric usernames allowed
+            for (const okEmail of [
+              "9948271x@gmail.com",
+              "student123@buet.ac.bd",
+              "faculty@du.ac.bd",
+              "alumni@northsouth.edu",
+              "info@edutrack.bd",
+              "teacher_88@outlook.com",
+            ]) {
+              const okRes = await fetch(`${tSrv.baseUrl}/api/auth/check-email`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ email: okEmail }),
+              });
+              assert.equal(okRes.status, 200, `Expected ${okEmail} allowed`);
+            }
+
+            // Admin allowlist exception unblocks a previously blocked domain
+            const addExRes = await fetch(`${tSrv.baseUrl}/api/admin/email-exceptions`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json", Authorization: "Bearer tok_admin" },
+              body: JSON.stringify({ type: "allow", domain: "nomx-invalid.org" }),
+            });
+            assert.equal(addExRes.status, 200);
+            const allowlistedCheck = await fetch(`${tSrv.baseUrl}/api/auth/check-email`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ email: "student@nomx-invalid.org" }),
+            });
+            assert.equal(allowlistedCheck.status, 200);
+          } finally {
+            await new Promise<void>((resolve) => tSrv.server.close(() => resolve()));
+          }
+        });
+
+        await test("Frontend components, store, dashboards, and Firestore rules wire password policy, phone uniqueness & email protection", () => {
+          const rulesSrc = fs.readFileSync(path.resolve("firestore.rules"), "utf-8");
+          const blueprintSrc = fs.readFileSync(path.resolve("firebase-blueprint.json"), "utf-8");
+          const signupSrc = fs.readFileSync(path.resolve("src/pages/Signup.tsx"), "utf-8");
+          const resetSrc = fs.readFileSync(path.resolve("src/pages/ResetPassword.tsx"), "utf-8");
+          const completeGoogleSrc = fs.readFileSync(path.resolve("src/pages/CompleteGoogleAccount.tsx"), "utf-8");
+          const storeSrc = fs.readFileSync(path.resolve("src/store.ts"), "utf-8");
+          const sysHubSrc = fs.readFileSync(path.resolve("src/components/admin/AdminSystemHub.tsx"), "utf-8");
+          const changePwSrc = fs.readFileSync(path.resolve("src/components/ChangePasswordCard.tsx"), "utf-8");
+
+          assert.equal(rulesSrc.includes("match /phone_registry/{phoneKey}"), true);
+          assert.equal(rulesSrc.includes("allow list: if isAdmin();"), true);
+          assert.equal(blueprintSrc.includes('"/phone_registry/{phoneKey}"'), true);
+          assert.equal(signupSrc.includes("PasswordStrengthMeter"), true);
+          assert.equal(signupSrc.includes("maxLength={15}"), true);
+          assert.equal(signupSrc.includes("/api/auth/validate-registration"), true);
+          assert.equal(resetSrc.includes("PasswordStrengthMeter"), true);
+          assert.equal(resetSrc.includes("maxLength={15}"), true);
+          assert.equal(completeGoogleSrc.includes("/api/auth/validate-registration"), true);
+          assert.equal(storeSrc.includes("claimUniquePhoneServerFirst"), true);
+          assert.equal(storeSrc.includes("assertAllowedEmailViaPolicy"), true);
+          assert.equal(sysHubSrc.includes("/api/admin/duplicate-phones"), true);
+          assert.equal(sysHubSrc.includes("/api/admin/email-exceptions"), true);
+          assert.equal(changePwSrc.includes("reauthenticateWithCredential"), true);
+          assert.equal(changePwSrc.includes("updatePassword"), true);
         });
       } finally {
         await new Promise<void>((resolve) => srvA.server.close(() => resolve()));

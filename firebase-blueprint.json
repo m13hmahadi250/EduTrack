@@ -349,6 +349,32 @@
         "timestamp": { "type": "string" }
       },
       "required": ["id", "tutorId", "action", "verificationMethod", "adminId", "timestamp"]
+    },
+    "PhoneRegistry": {
+      "title": "PhoneRegistry",
+      "description": "Global unique phone number registry mapping normalized Bangladeshi phone keys (8801XXXXXXXXX) to owner UIDs.",
+      "type": "object",
+      "properties": {
+        "phone": { "type": "string", "minLength": 11, "maxLength": 11 },
+        "e164": { "type": "string", "minLength": 14, "maxLength": 14 },
+        "uid": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["phone", "e164", "uid", "updatedAt"]
+    },
+    "SystemConfig": {
+      "title": "SystemConfig",
+      "description": "Platform system documents including public config, email domain allowlist/blocklist exceptions, and admin duplicate phone resolution records.",
+      "type": "object",
+      "properties": {
+        "promotionalBannerText": { "type": "string" },
+        "androidAppLink": { "type": "string" },
+        "allowedDomains": { "type": "array", "items": { "type": "string" } },
+        "extraBlockedDomains": { "type": "array", "items": { "type": "string" } },
+        "notes": { "type": "object" },
+        "updatedAt": { "type": "string" },
+        "updatedBy": { "type": "string" }
+      }
     }
   },
   "firestore": {
@@ -419,6 +445,14 @@
     "/verification_audits/{auditId}": {
       "schema": "VerificationAudit",
       "description": "Admin-only immutable audit log for tutor verification approvals, manual verifications, rejections, and revocations"
+    },
+    "/phone_registry/{phoneKey}": {
+      "schema": "PhoneRegistry",
+      "description": "Global One Phone Number, One Account uniqueness registry"
+    },
+    "/system/{documentId}": {
+      "schema": "SystemConfig",
+      "description": "System configuration, email domain exceptions, and admin duplicate phone resolution records"
     }
   }
 }

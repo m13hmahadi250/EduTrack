@@ -9,6 +9,7 @@ import sharp from "sharp";
 import { S3Client, PutObjectCommand, GetObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import crypto from "crypto";
+import dns from "dns";
 import { generateSitemap } from "./sitemap.js";
 import {
   buildEduTrackSystemInstruction,
@@ -42,6 +43,8 @@ import {
   isFirebaseAdminConfigured,
   lookupFirebaseUserByEmail,
   updateFirebaseUserPassword,
+  firestoreGetDoc,
+  firestoreSetDoc,
   firestoreQueryByField,
   verifyFirebaseIdToken,
   firestoreGetDocWithToken,
@@ -49,6 +52,10 @@ import {
   firestoreHasConfirmedSession,
   firestoreCreateDocIfAbsentWithToken,
   firestorePatchDocWithToken,
+  firestoreDeleteDocWithToken,
+  firestoreQueryUsersByPhoneVariants,
+  firestoreListCollectionWithToken,
+  firestoreGetPublicSystemDoc,
   firestoreQueryVerifiedPublicTutors,
   firestoreGetPublicTutorById,
   firestoreQueryPublicTutorReviews,
@@ -56,6 +63,19 @@ import {
 } from "./firebaseAdmin.js";
 import { pickPublicTutorFields, sanitizePublicReview } from "../shared/tutorPrivacy.js";
 import { isTutorEligibleForHome, isTutorVerified } from "../shared/tutorListing.js";
+import { evaluatePasswordStrength } from "../shared/passwordPolicy.js";
+import {
+  normalizeBdPhoneDetails,
+  PHONE_CONFLICT_ERROR_MESSAGE,
+} from "../shared/phoneValidation.js";
+import {
+  DISPOSABLE_EMAIL_ERROR_BILINGUAL,
+  DISPOSABLE_EMAIL_ERROR_BN,
+  DISPOSABLE_EMAIL_ERROR_EN,
+  isTrustedInstitutionalOrMajorDomain,
+  normalizeEmailDomain,
+  validateEmailAddress,
+} from "../shared/emailValidation.js";
 import {
   generateRequestId,
   getFirebasePublicConfig,
@@ -138,6 +158,58 @@ export interface WorkflowNotificationStore {
   ) => Promise<void>;
 }
 
+export interface EmailDomainExceptionsConfig {
+  allowedDomains: string[];
+  extraBlockedDomains: string[];
+  updatedAt?: string;
+  updatedBy?: string;
+}
+
+export interface SecurityComplianceStore {
+  getEmailDomainExceptions: () => Promise<EmailDomainExceptionsConfig>;
+  saveEmailDomainExceptions: (
+    config: EmailDomainExceptionsConfig,
+    callerIdToken?: string
+  ) => Promise<void>;
+  findPhoneOwners: (
+    registryKey: string,
+    variants: string[],
+    callerIdToken?: string
+  ) => Promise<{ checked: boolean; ownerIds: string[] }>;
+  claimPhoneRegistry: (
+    registryKey: string,
+    ownerUid: string,
+    canonicalPhone: string,
+    callerIdToken?: string
+  ) => Promise<"claimed" | "conflict" | "unavailable">;
+  releasePhoneRegistryIfOwner: (
+    registryKey: string,
+    ownerUid: string,
+    callerIdToken?: string
+  ) => Promise<void>;
+  adminSetPhoneRegistryOwner?: (
+    registryKey: string,
+    ownerUid: string,
+    canonicalPhone: string,
+    callerIdToken?: string
+  ) => Promise<void>;
+  listAllUsersForAdmin: (
+    callerIdToken?: string
+  ) => Promise<Array<{ id: string; data: Record<string, any> }>>;
+  getPhoneResolutionNotes: (
+    callerIdToken?: string
+  ) => Promise<Record<string, { note?: string; resolvedAt?: string; resolvedBy?: string; primaryUid?: string }>>;
+  savePhoneResolutionNotes: (
+    notes: Record<string, { note?: string; resolvedAt?: string; resolvedBy?: string; primaryUid?: string }>,
+    callerIdToken?: string
+  ) => Promise<void>;
+  updateUserPhoneAdmin: (
+    uid: string,
+    phone: string,
+    callerIdToken?: string
+  ) => Promise<void>;
+}
+
 export interface AppDeps {
   now?: () => number;
   authStore?: AuthChallengeStore;
@@ -146,6 +218,8 @@ export interface AppDeps {
   verifyIdToken?: (idToken: string) => Promise<VerifiedFirebaseToken>;
   mediaStore?: MediaAuthorizationStore;
   notificationStore?: WorkflowNotificationStore;
+  securityStore?: SecurityComplianceStore;
+  checkEmailDomainMx?: (domain: string) => Promise<boolean>;
   r2ObjectFetcher?: (keyOrUrl: string) => Promise<{ buffer: Buffer; contentType: string } | null>;
   storageUploader?: (params: {
     folder: string;
@@ -529,12 +603,248 @@ const defaultMediaStore: MediaAuthorizationStore = {
   },
 };
 
+const RESERVED_TEST_EMAIL_SUFFIXES = [".test", ".example", ".invalid", ".localhost", "edutrack.bd"];
+
+async function defaultCheckEmailDomainMx(domain: string): Promise<boolean> {
+  const clean = normalizeEmailDomain(domain);
+  if (!clean) return false;
+  if (isTrustedInstitutionalOrMajorDomain(clean)) return true;
+  if (RESERVED_TEST_EMAIL_SUFFIXES.some((s) => clean === s || clean.endsWith(s))) {
+    return true;
+  }
+
+  const withTimeout = async <T>(promise: Promise<T>, timeoutMs = 1800): Promise<T> => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        promise,
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(Object.assign(new Error("DNS timeout"), { code: "ETIMEOUT" })), timeoutMs);
+        }),
+      ]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  };
+
+  try {
+    const mxRecords = await withTimeout(dns.promises.resolveMx(clean));
+    if (Array.isArray(mxRecords) && mxRecords.length > 0) {
+      // Null-MX check per RFC 7505 (single empty "." MX exchange explicitly rejects mail)
+      if (mxRecords.length === 1 && (!mxRecords[0].exchange || mxRecords[0].exchange === ".")) {
+        return false;
+      }
+      return true;
+    }
+    return false;
+  } catch (err: any) {
+    const code = String(err?.code || "").toUpperCase();
+    if (code === "ENODATA") {
+      // Domain may have implicit MX via A/AAAA record
+      try {
+        const aRecords = await withTimeout(dns.promises.resolve4(clean), 1200);
+        return Array.isArray(aRecords) && aRecords.length > 0;
+      } catch (aErr: any) {
+        const aCode = String(aErr?.code || "").toUpperCase();
+        if (aCode === "ENOTFOUND" || aCode === "NXDOMAIN" || aCode === "ENODATA") {
+          return false;
+        }
+        return true;
+      }
+    }
+    if (code === "ENOTFOUND" || code === "NXDOMAIN") {
+      return false;
+    }
+    // Fail-open on transient network/timeout issues so legitimate institutional/corporate domains are never falsely blocked
+    return true;
+  }
+}
+
+function createDefaultSecurityStore(): SecurityComplianceStore {
+  let cachedExceptions: { value: EmailDomainExceptionsConfig; expiresAtMs: number } | null = null;
+
+  return {
+    getEmailDomainExceptions: async () => {
+      const nowMs = Date.now();
+      if (cachedExceptions && cachedExceptions.expiresAtMs > nowMs) {
+        return cachedExceptions.value;
+      }
+      const docData = await firestoreGetPublicSystemDoc("email_domain_exceptions");
+      const value: EmailDomainExceptionsConfig = {
+        allowedDomains: Array.isArray(docData?.allowedDomains)
+          ? docData!.allowedDomains.map((d: unknown) => normalizeEmailDomain(String(d || ""))).filter(Boolean)
+          : [],
+        extraBlockedDomains: Array.isArray(docData?.extraBlockedDomains)
+          ? docData!.extraBlockedDomains.map((d: unknown) => normalizeEmailDomain(String(d || ""))).filter(Boolean)
+          : [],
+        updatedAt: typeof docData?.updatedAt === "string" ? docData.updatedAt : undefined,
+        updatedBy: typeof docData?.updatedBy === "string" ? docData.updatedBy : undefined,
+      };
+      cachedExceptions = { value, expiresAtMs: nowMs + 30_000 };
+      return value;
+    },
+    saveEmailDomainExceptions: async (config, callerIdToken) => {
+      const payload = {
+        allowedDomains: Array.from(new Set(config.allowedDomains.map(normalizeEmailDomain).filter(Boolean))).sort(),
+        extraBlockedDomains: Array.from(new Set(config.extraBlockedDomains.map(normalizeEmailDomain).filter(Boolean))).sort(),
+        updatedAt: config.updatedAt || new Date().toISOString(),
+        updatedBy: config.updatedBy || "admin",
+      };
+      if (isFirebaseAdminConfigured()) {
+        await firestoreSetDoc("system", "email_domain_exceptions", payload);
+      } else {
+        const ok = await firestorePatchDocWithToken("system", "email_domain_exceptions", payload, callerIdToken);
+        if (!ok) {
+          throw new Error("Failed to save email domain exceptions.");
+        }
+      }
+      cachedExceptions = { value: payload, expiresAtMs: Date.now() + 30_000 };
+    },
+    findPhoneOwners: async (registryKey, variants, callerIdToken) => {
+      const ownerIds = new Set<string>();
+      let checked = false;
+
+      if (isFirebaseAdminConfigured()) {
+        const regSnap = await firestoreGetDoc("phone_registry", registryKey).catch(() => null);
+        checked = true;
+        if (regSnap?.data?.uid) {
+          ownerIds.add(String(regSnap.data.uid));
+        }
+      } else if (callerIdToken) {
+        const selfReg = await firestoreGetDocWithToken("phone_registry", registryKey, callerIdToken).catch(() => null);
+        if (selfReg?.data?.uid) {
+          checked = true;
+          ownerIds.add(String(selfReg.data.uid));
+        }
+      }
+
+      const userQuery = await firestoreQueryUsersByPhoneVariants(variants, callerIdToken);
+      if (userQuery.checked) {
+        checked = true;
+        for (const rec of userQuery.records) {
+          const recNorm = normalizeBdPhoneDetails(String(rec.data?.phone || ""));
+          if (recNorm.valid && recNorm.registryKey === registryKey) {
+            ownerIds.add(rec.id);
+          }
+        }
+      }
+
+      return { checked, ownerIds: Array.from(ownerIds) };
+    },
+    claimPhoneRegistry: async (registryKey, ownerUid, canonicalPhone, callerIdToken) => {
+      const nowIso = new Date().toISOString();
+      const docPayload = {
+        phone: canonicalPhone,
+        e164: `+${registryKey}`,
+        uid: ownerUid,
+        updatedAt: nowIso,
+      };
+      const createRes = await firestoreCreateDocIfAbsentWithToken(
+        "phone_registry",
+        registryKey,
+        docPayload,
+        callerIdToken
+      );
+      if (createRes.created) {
+        return "claimed";
+      }
+      if (createRes.alreadyExists) {
+        if (isFirebaseAdminConfigured()) {
+          const existing = await firestoreGetDoc("phone_registry", registryKey).catch(() => null);
+          if (existing?.data?.uid === ownerUid) {
+            return "claimed";
+          }
+          return "conflict";
+        }
+        if (callerIdToken) {
+          const existing = await firestoreGetDocWithToken("phone_registry", registryKey, callerIdToken).catch(() => null);
+          if (existing?.data?.uid === ownerUid) {
+            return "claimed";
+          }
+        }
+        return "conflict";
+      }
+      return "unavailable";
+    },
+    releasePhoneRegistryIfOwner: async (registryKey, ownerUid, callerIdToken) => {
+      if (!registryKey) return;
+      if (isFirebaseAdminConfigured()) {
+        const existing = await firestoreGetDoc("phone_registry", registryKey).catch(() => null);
+        if (existing?.data?.uid === ownerUid) {
+          await firestoreDeleteDocWithToken("phone_registry", registryKey);
+        }
+        return;
+      }
+      if (callerIdToken) {
+        const existing = await firestoreGetDocWithToken("phone_registry", registryKey, callerIdToken).catch(() => null);
+        if (existing?.data?.uid === ownerUid) {
+          await firestoreDeleteDocWithToken("phone_registry", registryKey, callerIdToken);
+        }
+      }
+    },
+    adminSetPhoneRegistryOwner: async (registryKey, ownerUid, canonicalPhone, callerIdToken) => {
+      const payload = {
+        phone: canonicalPhone,
+        e164: `+${registryKey}`,
+        uid: ownerUid,
+        updatedAt: new Date().toISOString(),
+      };
+      if (isFirebaseAdminConfigured()) {
+        await firestoreSetDoc("phone_registry", registryKey, payload);
+      } else {
+        await firestorePatchDocWithToken("phone_registry", registryKey, payload, callerIdToken);
+      }
+    },
+    listAllUsersForAdmin: async (callerIdToken) => {
+      return firestoreListCollectionWithToken("users", callerIdToken, 3000);
+    },
+    getPhoneResolutionNotes: async (callerIdToken) => {
+      const snap = isFirebaseAdminConfigured()
+        ? await firestoreGetDoc("system", "phone_resolutions").catch(() => null)
+        : await firestoreGetDocWithToken("system", "phone_resolutions", callerIdToken).catch(() => null);
+      const notes = snap?.data?.notes;
+      return notes && typeof notes === "object" ? notes : {};
+    },
+    savePhoneResolutionNotes: async (notes, callerIdToken) => {
+      const payload = {
+        notes,
+        updatedAt: new Date().toISOString(),
+      };
+      if (isFirebaseAdminConfigured()) {
+        await firestoreSetDoc("system", "phone_resolutions", payload);
+      } else {
+        await firestorePatchDocWithToken("system", "phone_resolutions", payload, callerIdToken);
+      }
+    },
+    updateUserPhoneAdmin: async (uid, phone, callerIdToken) => {
+      if (isFirebaseAdminConfigured()) {
+        const current = await firestoreGetDoc("users", uid).catch(() => null);
+        if (!current?.data) {
+          throw new Error("Target user record not found.");
+        }
+        await firestoreSetDoc("users", uid, {
+          ...current.data,
+          phone,
+          ...(current.data.whatsappNumber === current.data.phone ? { whatsappNumber: phone } : {}),
+        });
+      } else {
+        const ok = await firestorePatchDocWithToken("users", uid, { phone }, callerIdToken);
+        if (!ok) {
+          throw new Error("Failed to update user phone number.");
+        }
+      }
+    },
+  };
+}
+
 export function createApp(deps?: AppDeps) {
   const app = express();
   const getNow = deps?.now || (() => Date.now());
   const emailSender = deps?.emailSender || sendBrevoEmail;
   const verifyIdTokenFn = deps?.verifyIdToken || verifyFirebaseIdToken;
   const mediaStore = deps?.mediaStore || defaultMediaStore;
+  const securityStore = deps?.securityStore || createDefaultSecurityStore();
+  const checkDomainMxFn = deps?.checkEmailDomainMx || defaultCheckEmailDomainMx;
   const chatRateLimiter = new ChatRateLimiter({
     windowMs: 60_000,
     maxRequestsPerWindow: 20,
@@ -546,6 +856,68 @@ export function createApp(deps?: AppDeps) {
     lookupUserByEmail: lookupFirebaseUserByEmail,
     updatePassword: updateFirebaseUserPassword,
   };
+
+  interface EmailPolicyCheckResult {
+    valid: boolean;
+    normalizedEmail: string;
+    domain: string;
+    code?: "EMAIL_REQUIRED" | "EMAIL_INVALID" | "DISPOSABLE_EMAIL_BLOCKED";
+    error?: string;
+    isDisposable?: boolean;
+    errorEn?: string;
+    errorBn?: string;
+  }
+
+  async function validateEmailWithPolicies(rawEmail: string): Promise<EmailPolicyCheckResult> {
+    const exceptions = await securityStore.getEmailDomainExceptions().catch(() => ({
+      allowedDomains: [] as string[],
+      extraBlockedDomains: [] as string[],
+    }));
+    const baseCheck = validateEmailAddress(rawEmail, {
+      allowedDomains: exceptions.allowedDomains,
+      extraBlockedDomains: exceptions.extraBlockedDomains,
+    });
+    if (!baseCheck.valid) {
+      return {
+        valid: false,
+        normalizedEmail: baseCheck.normalizedEmail,
+        domain: baseCheck.domain,
+        code: baseCheck.code || "EMAIL_INVALID",
+        error: baseCheck.error || DISPOSABLE_EMAIL_ERROR_BILINGUAL,
+        isDisposable: baseCheck.isDisposable,
+        errorEn: baseCheck.isDisposable ? DISPOSABLE_EMAIL_ERROR_EN : baseCheck.error,
+        errorBn: baseCheck.isDisposable ? DISPOSABLE_EMAIL_ERROR_BN : undefined,
+      };
+    }
+
+    const isExplicitlyAllowlisted = exceptions.allowedDomains.some(
+      (d) => baseCheck.domain === d || baseCheck.domain.endsWith(`.${d}`)
+    );
+    if (!isExplicitlyAllowlisted) {
+      const hasMx = await checkDomainMxFn(baseCheck.domain).catch(() => true);
+      if (!hasMx) {
+        return {
+          valid: false,
+          normalizedEmail: baseCheck.normalizedEmail,
+          domain: baseCheck.domain,
+          code: "DISPOSABLE_EMAIL_BLOCKED",
+          isDisposable: true,
+          error:
+            "This email domain cannot receive verification emails (no valid mail server found). Please use a valid personal or institutional email. (এই ইমেইল ডোমেইনটি গ্রহণযোগ্য নয়। অনুগ্রহ করে একটি বৈধ ব্যক্তিগত বা প্রাতিষ্ঠানিক ইমেইল ব্যবহার করুন।)",
+          errorEn:
+            "This email domain cannot receive verification emails (no valid mail server found). Please use a valid personal or institutional email.",
+          errorBn:
+            "এই ইমেইল ডোমেইনটি গ্রহণযোগ্য নয়। অনুগ্রহ করে একটি বৈধ ব্যক্তিগত বা প্রাতিষ্ঠানিক ইমেইল ব্যবহার করুন।",
+        };
+      }
+    }
+
+    return {
+      valid: true,
+      normalizedEmail: baseCheck.normalizedEmail,
+      domain: baseCheck.domain,
+    };
+  }
 
   async function requireAuthenticatedUser(req: express.Request): Promise<{
     uid: string;
@@ -1541,11 +1913,18 @@ app.post("/api/auth/send-otp", async (req, res) => {
       return res.status(400).json({ success: false, code: "EMAIL_REQUIRED", error: "Valid email address is required" });
     }
 
-    const normalizedEmail = email.trim().toLowerCase();
-
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
-      return res.status(400).json({ success: false, code: "EMAIL_INVALID", error: "Invalid email format" });
+    const emailPolicyResult = await validateEmailWithPolicies(email);
+    if (!emailPolicyResult.valid) {
+      return res.status(400).json({
+        success: false,
+        code: emailPolicyResult.code || "EMAIL_INVALID",
+        error: emailPolicyResult.error || DISPOSABLE_EMAIL_ERROR_BILINGUAL,
+        ...(emailPolicyResult.errorEn ? { errorEn: emailPolicyResult.errorEn } : {}),
+        ...(emailPolicyResult.errorBn ? { errorBn: emailPolicyResult.errorBn } : {}),
+      });
     }
+
+    const normalizedEmail = emailPolicyResult.normalizedEmail;
 
     const store = await getAuthChallengeStore(deps?.authStore);
     const reqCookies = parseRequestCookies(req);
@@ -2085,11 +2464,12 @@ app.post("/api/auth/reset-password", async (req, res) => {
     }
 
     // Never trim passwords: preserve exact user-entered characters
-    if (newPassword.length < 8) {
+    const pwEval = evaluatePasswordStrength(newPassword);
+    if (!pwEval.valid) {
       return res.status(400).json({
         success: false,
-        code: "PASSWORD_TOO_SHORT",
-        error: "New password must be at least 8 characters long.",
+        code: pwEval.code || "PASSWORD_COMMON_OR_WEAK",
+        error: pwEval.error || "Please choose a stronger password (8–15 characters).",
       });
     }
 
@@ -2251,6 +2631,577 @@ app.post("/api/auth/reset-password", async (req, res) => {
     return res.status(500).json({
       success: false,
       error: error.message || "Failed to update password. Please try again.",
+    });
+  }
+});
+
+/**
+ * Auth Validation, Disposable Email Exception, Global Phone Uniqueness & Admin Resolution Routes
+ */
+
+// Public read of current non-PII domain exception lists so UI validation stays synchronized with Admin config
+app.get("/api/auth/email-exceptions", async (_req, res) => {
+  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+  try {
+    const cfg = await securityStore.getEmailDomainExceptions();
+    return res.json({
+      success: true,
+      allowedDomains: cfg.allowedDomains,
+      extraBlockedDomains: cfg.extraBlockedDomains,
+    });
+  } catch {
+    return res.json({
+      success: true,
+      allowedDomains: [],
+      extraBlockedDomains: [],
+    });
+  }
+});
+
+// Check a single email address against disposable + MX + Admin exception rules (used by Google onboarding & email forms)
+app.post("/api/auth/check-email", async (req, res) => {
+  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+  try {
+    const { email } = req.body || {};
+    if (!email || typeof email !== "string" || !email.trim()) {
+      return res.status(400).json({
+        success: false,
+        code: "EMAIL_REQUIRED",
+        error: "Valid email address is required.",
+      });
+    }
+    const result = await validateEmailWithPolicies(email);
+    if (!result.valid) {
+      return res.status(400).json({
+        success: false,
+        code: result.code || "EMAIL_INVALID",
+        error: result.error,
+        ...(result.errorEn ? { errorEn: result.errorEn } : {}),
+        ...(result.errorBn ? { errorBn: result.errorBn } : {}),
+      });
+    }
+    return res.json({
+      success: true,
+      valid: true,
+      normalizedEmail: result.normalizedEmail,
+      domain: result.domain,
+    });
+  } catch (error: any) {
+    console.error("[Check Email Error]:", error?.message || error);
+    return res.status(500).json({
+      success: false,
+      code: "EMAIL_CHECK_ERROR",
+      error: "Unable to validate email address right now.",
+    });
+  }
+});
+
+// Validate password strength on server (never trims password)
+app.post("/api/auth/validate-password", async (req, res) => {
+  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+  try {
+    const { password, email, name, phone } = req.body || {};
+    if (typeof password !== "string" || !password) {
+      return res.status(400).json({
+        success: false,
+        code: "PASSWORD_REQUIRED",
+        error: "Password is required.",
+      });
+    }
+    const evaluation = evaluatePasswordStrength(password, {
+      email: typeof email === "string" ? email : undefined,
+      name: typeof name === "string" ? name : undefined,
+      phone: typeof phone === "string" ? phone : undefined,
+    });
+    if (!evaluation.valid) {
+      return res.status(400).json({
+        success: false,
+        code: evaluation.code || "PASSWORD_COMMON_OR_WEAK",
+        error: evaluation.error,
+        evaluation,
+      });
+    }
+    return res.json({
+      success: true,
+      valid: true,
+      evaluation,
+    });
+  } catch (error: any) {
+    return res.status(500).json({
+      success: false,
+      code: "PASSWORD_CHECK_ERROR",
+      error: "Unable to validate password right now.",
+    });
+  }
+});
+
+// Unified preflight registration validator (email policy + password policy + non-enumerating global phone uniqueness)
+app.post("/api/auth/validate-registration", async (req, res) => {
+  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+  try {
+    const authCtx = await requireAuthenticatedUser(req).catch(() => null);
+    const {
+      email,
+      phone,
+      password,
+      name,
+      checkEmail = true,
+      checkPassword = false,
+      checkPhone = true,
+    } = req.body || {};
+
+    if (checkEmail && typeof email === "string" && email.trim()) {
+      const emailCheck = await validateEmailWithPolicies(email);
+      if (!emailCheck.valid) {
+        return res.status(400).json({
+          success: false,
+          field: "email",
+          code: emailCheck.code || "EMAIL_INVALID",
+          error: emailCheck.error,
+          ...(emailCheck.errorEn ? { errorEn: emailCheck.errorEn } : {}),
+          ...(emailCheck.errorBn ? { errorBn: emailCheck.errorBn } : {}),
+        });
+      }
+    }
+
+    if (checkPassword) {
+      if (typeof password !== "string" || !password) {
+        return res.status(400).json({
+          success: false,
+          field: "password",
+          code: "PASSWORD_REQUIRED",
+          error: "Password is required.",
+        });
+      }
+      const pwEval = evaluatePasswordStrength(password, {
+        email: typeof email === "string" ? email : undefined,
+        name: typeof name === "string" ? name : undefined,
+        phone: typeof phone === "string" ? phone : undefined,
+      });
+      if (!pwEval.valid) {
+        return res.status(400).json({
+          success: false,
+          field: "password",
+          code: pwEval.code || "PASSWORD_COMMON_OR_WEAK",
+          error: pwEval.error,
+        });
+      }
+    }
+
+    let normalizedPhone: string | undefined;
+    if (checkPhone && typeof phone === "string" && phone.trim()) {
+      const phoneNorm = normalizeBdPhoneDetails(phone);
+      if (!phoneNorm.valid) {
+        return res.status(400).json({
+          success: false,
+          field: "phone",
+          code: "INVALID_PHONE",
+          error: phoneNorm.error || "Please enter a valid 11-digit Bangladeshi mobile number.",
+        });
+      }
+      normalizedPhone = phoneNorm.local11;
+
+      const owners = await securityStore.findPhoneOwners(
+        phoneNorm.registryKey,
+        phoneNorm.queryVariants,
+        authCtx?.token
+      );
+      const conflictOwners = owners.ownerIds.filter((uid) => !authCtx || uid !== authCtx.uid);
+      if (conflictOwners.length > 0) {
+        return res.status(409).json({
+          success: false,
+          field: "phone",
+          code: "PHONE_ALREADY_IN_USE",
+          error: PHONE_CONFLICT_ERROR_MESSAGE,
+        });
+      }
+    }
+
+    return res.json({
+      success: true,
+      valid: true,
+      ...(normalizedPhone ? { normalizedPhone } : {}),
+    });
+  } catch (error: any) {
+    console.error("[Validate Registration Error]:", error?.message || error);
+    return res.status(500).json({
+      success: false,
+      code: "VALIDATION_ERROR",
+      error: "Unable to validate registration details right now. Please try again.",
+    });
+  }
+});
+
+// Authenticated atomic phone claim & swap endpoint (used on signup completion, Google onboarding, and profile updates)
+app.post("/api/profile/phone", async (req, res) => {
+  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+  try {
+    const authCtx = await requireAuthenticatedUser(req);
+    if (!authCtx) {
+      return res.status(401).json({
+        success: false,
+        code: "UNAUTHORIZED",
+        error: "Authentication required.",
+      });
+    }
+
+    const { phone, previousPhone } = req.body || {};
+    const phoneNorm = normalizeBdPhoneDetails(typeof phone === "string" ? phone : "");
+    if (!phoneNorm.valid) {
+      return res.status(400).json({
+        success: false,
+        code: "INVALID_PHONE",
+        error: phoneNorm.error || "Please enter a valid 11-digit Bangladeshi mobile number.",
+      });
+    }
+
+    const owners = await securityStore.findPhoneOwners(
+      phoneNorm.registryKey,
+      phoneNorm.queryVariants,
+      authCtx.token
+    );
+    const conflictOwners = owners.ownerIds.filter((uid) => uid !== authCtx.uid);
+    if (conflictOwners.length > 0) {
+      return res.status(409).json({
+        success: false,
+        code: "PHONE_ALREADY_IN_USE",
+        error: PHONE_CONFLICT_ERROR_MESSAGE,
+      });
+    }
+
+    const claimOutcome = await securityStore.claimPhoneRegistry(
+      phoneNorm.registryKey,
+      authCtx.uid,
+      phoneNorm.local11,
+      authCtx.token
+    );
+
+    if (claimOutcome === "conflict") {
+      return res.status(409).json({
+        success: false,
+        code: "PHONE_ALREADY_IN_USE",
+        error: PHONE_CONFLICT_ERROR_MESSAGE,
+      });
+    }
+
+    // Release previous phone claim if user successfully switched to a different number
+    if (typeof previousPhone === "string" && previousPhone.trim()) {
+      const prevNorm = normalizeBdPhoneDetails(previousPhone);
+      if (prevNorm.valid && prevNorm.registryKey !== phoneNorm.registryKey) {
+        await securityStore
+          .releasePhoneRegistryIfOwner(prevNorm.registryKey, authCtx.uid, authCtx.token)
+          .catch(() => {});
+      }
+    }
+
+    return res.json({
+      success: true,
+      phone: phoneNorm.local11,
+      e164: phoneNorm.e164,
+      registryKey: phoneNorm.registryKey,
+    });
+  } catch (error: any) {
+    console.error("[Claim Phone Error]:", error?.message || error);
+    return res.status(500).json({
+      success: false,
+      code: "PHONE_CLAIM_ERROR",
+      error: "Unable to verify phone number uniqueness right now. Please try again.",
+    });
+  }
+});
+
+// Admin: Get & Manage Disposable Email Domain Exceptions (Allowlist / Extra Blocklist)
+app.get("/api/admin/email-exceptions", async (req, res) => {
+  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+  try {
+    const adminCtx = await requireAdminUser(req);
+    if (!adminCtx) {
+      return res.status(403).json({ success: false, code: "FORBIDDEN", error: "Admin access required." });
+    }
+    const cfg = await securityStore.getEmailDomainExceptions();
+    return res.json({
+      success: true,
+      allowedDomains: cfg.allowedDomains,
+      extraBlockedDomains: cfg.extraBlockedDomains,
+      updatedAt: cfg.updatedAt,
+      updatedBy: cfg.updatedBy,
+    });
+  } catch (error: any) {
+    return res.status(500).json({
+      success: false,
+      error: error?.message || "Failed to load email domain exceptions.",
+    });
+  }
+});
+
+app.post("/api/admin/email-exceptions", async (req, res) => {
+  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+  try {
+    const adminCtx = await requireAdminUser(req);
+    if (!adminCtx) {
+      return res.status(403).json({ success: false, code: "FORBIDDEN", error: "Admin access required." });
+    }
+    const { domain, listType = "allowed" } = req.body || {};
+    const cleanDomain = normalizeEmailDomain(typeof domain === "string" ? domain : "");
+    if (!cleanDomain || !/^[a-z0-9.-]+\.[a-z]{2,}$/.test(cleanDomain) || cleanDomain.includes("..")) {
+      return res.status(400).json({
+        success: false,
+        code: "INVALID_DOMAIN",
+        error: "Please enter a valid domain name (e.g., college.edu.bd or mycompany.com).",
+      });
+    }
+
+    const currentCfg = await securityStore.getEmailDomainExceptions();
+    const allowedSet = new Set(currentCfg.allowedDomains.map(normalizeEmailDomain));
+    const blockedSet = new Set(currentCfg.extraBlockedDomains.map(normalizeEmailDomain));
+
+    if (listType === "blocked") {
+      allowedSet.delete(cleanDomain);
+      blockedSet.add(cleanDomain);
+    } else {
+      blockedSet.delete(cleanDomain);
+      allowedSet.add(cleanDomain);
+    }
+
+    const nextCfg: EmailDomainExceptionsConfig = {
+      allowedDomains: Array.from(allowedSet).sort(),
+      extraBlockedDomains: Array.from(blockedSet).sort(),
+      updatedAt: new Date(getNow()).toISOString(),
+      updatedBy: adminCtx.email || adminCtx.uid,
+    };
+
+    await securityStore.saveEmailDomainExceptions(nextCfg, adminCtx.token);
+    return res.json({ success: true, ...nextCfg });
+  } catch (error: any) {
+    return res.status(500).json({
+      success: false,
+      error: error?.message || "Failed to update email domain exceptions.",
+    });
+  }
+});
+
+app.delete("/api/admin/email-exceptions/:type/:domain", async (req, res) => {
+  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+  try {
+    const adminCtx = await requireAdminUser(req);
+    if (!adminCtx) {
+      return res.status(403).json({ success: false, code: "FORBIDDEN", error: "Admin access required." });
+    }
+    const listType = req.params.type === "blocked" ? "blocked" : "allowed";
+    const cleanDomain = normalizeEmailDomain(req.params.domain || "");
+    const currentCfg = await securityStore.getEmailDomainExceptions();
+
+    const nextCfg: EmailDomainExceptionsConfig = {
+      allowedDomains:
+        listType === "allowed"
+          ? currentCfg.allowedDomains.filter((d) => normalizeEmailDomain(d) !== cleanDomain)
+          : currentCfg.allowedDomains,
+      extraBlockedDomains:
+        listType === "blocked"
+          ? currentCfg.extraBlockedDomains.filter((d) => normalizeEmailDomain(d) !== cleanDomain)
+          : currentCfg.extraBlockedDomains,
+      updatedAt: new Date(getNow()).toISOString(),
+      updatedBy: adminCtx.email || adminCtx.uid,
+    };
+
+    await securityStore.saveEmailDomainExceptions(nextCfg, adminCtx.token);
+    return res.json({ success: true, ...nextCfg });
+  } catch (error: any) {
+    return res.status(500).json({
+      success: false,
+      error: error?.message || "Failed to remove email domain exception.",
+    });
+  }
+});
+
+// Admin: Scan and Manually Resolve Pre-Existing Duplicate Phone Numbers (never auto-deletes or auto-blocks)
+app.get("/api/admin/duplicate-phones", async (req, res) => {
+  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+  try {
+    const adminCtx = await requireAdminUser(req);
+    if (!adminCtx) {
+      return res.status(403).json({ success: false, code: "FORBIDDEN", error: "Admin access required." });
+    }
+
+    const [allUsers, notes] = await Promise.all([
+      securityStore.listAllUsersForAdmin(adminCtx.token),
+      securityStore.getPhoneResolutionNotes(adminCtx.token).catch(() => ({} as Record<string, any>)),
+    ]);
+
+    const grouped = new Map<
+      string,
+      {
+        registryKey: string;
+        canonicalPhone: string;
+        accounts: Array<{
+          id: string;
+          name: string;
+          email: string;
+          role: string;
+          accountType?: string;
+          phone: string;
+          createdAt?: string;
+          isVerified: boolean;
+          isBlocked: boolean;
+        }>;
+      }
+    >();
+
+    for (const userDoc of allUsers) {
+      const data = userDoc.data || {};
+      const norm = normalizeBdPhoneDetails(String(data.phone || ""));
+      if (!norm.valid) continue;
+      let bucket = grouped.get(norm.registryKey);
+      if (!bucket) {
+        bucket = {
+          registryKey: norm.registryKey,
+          canonicalPhone: norm.local11,
+          accounts: [],
+        };
+        grouped.set(norm.registryKey, bucket);
+      }
+      bucket.accounts.push({
+        id: userDoc.id,
+        name: String(data.name || "Unnamed User"),
+        email: String(data.email || ""),
+        role: String(data.role || "student"),
+        accountType: data.accountType ? String(data.accountType) : undefined,
+        phone: String(data.phone || ""),
+        createdAt: data.createdAt ? String(data.createdAt) : undefined,
+        isVerified: Boolean(data.isVerified),
+        isBlocked: Boolean(data.isBlocked),
+      });
+    }
+
+    const clusters = Array.from(grouped.values())
+      .filter((g) => g.accounts.length > 1)
+      .map((g) => {
+        const noteEntry = notes[g.registryKey];
+        return {
+          ...g,
+          count: g.accounts.length,
+          resolved: Boolean(noteEntry?.resolvedAt),
+          resolutionNote: noteEntry?.note || undefined,
+          resolvedAt: noteEntry?.resolvedAt || undefined,
+          resolvedBy: noteEntry?.resolvedBy || undefined,
+          primaryUid: noteEntry?.primaryUid || undefined,
+        };
+      })
+      .sort((a, b) => b.count - a.count);
+
+    return res.json({
+      success: true,
+      totalScannedUsers: allUsers.length,
+      duplicateClusterCount: clusters.length,
+      clusters,
+    });
+  } catch (error: any) {
+    console.error("[Admin Duplicate Phones Scan Error]:", error?.message || error);
+    return res.status(500).json({
+      success: false,
+      error: error?.message || "Failed to scan duplicate phone numbers.",
+    });
+  }
+});
+
+app.post("/api/admin/duplicate-phones/resolve", async (req, res) => {
+  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+  try {
+    const adminCtx = await requireAdminUser(req);
+    if (!adminCtx) {
+      return res.status(403).json({ success: false, code: "FORBIDDEN", error: "Admin access required." });
+    }
+
+    const { action, targetUid, newPhone, registryKey, primaryUid, note } = req.body || {};
+
+    if (action === "update_phone") {
+      if (!targetUid || typeof targetUid !== "string") {
+        return res.status(400).json({ success: false, error: "targetUid is required." });
+      }
+      const norm = normalizeBdPhoneDetails(typeof newPhone === "string" ? newPhone : "");
+      if (!norm.valid) {
+        return res.status(400).json({
+          success: false,
+          code: "INVALID_PHONE",
+          error: norm.error || "Please provide a valid 11-digit BD mobile number.",
+        });
+      }
+
+      const owners = await securityStore.findPhoneOwners(norm.registryKey, norm.queryVariants, adminCtx.token);
+      const otherOwners = owners.ownerIds.filter((uid) => uid !== targetUid);
+      if (otherOwners.length > 0) {
+        return res.status(409).json({
+          success: false,
+          code: "PHONE_ALREADY_IN_USE",
+          error: "Another account already uses that replacement phone number.",
+        });
+      }
+
+      if (registryKey && typeof registryKey === "string" && registryKey !== norm.registryKey) {
+        await securityStore.releasePhoneRegistryIfOwner(registryKey, targetUid, adminCtx.token).catch(() => {});
+      }
+      if (securityStore.adminSetPhoneRegistryOwner) {
+        await securityStore.adminSetPhoneRegistryOwner(norm.registryKey, targetUid, norm.local11, adminCtx.token);
+      }
+      await securityStore.updateUserPhoneAdmin(targetUid, norm.local11, adminCtx.token);
+
+      return res.json({
+        success: true,
+        action: "update_phone",
+        targetUid,
+        phone: norm.local11,
+      });
+    }
+
+    if (action === "clear_phone") {
+      if (!targetUid || typeof targetUid !== "string") {
+        return res.status(400).json({ success: false, error: "targetUid is required." });
+      }
+      if (registryKey && typeof registryKey === "string") {
+        await securityStore.releasePhoneRegistryIfOwner(registryKey, targetUid, adminCtx.token).catch(() => {});
+      }
+      await securityStore.updateUserPhoneAdmin(targetUid, "", adminCtx.token);
+      return res.json({
+        success: true,
+        action: "clear_phone",
+        targetUid,
+      });
+    }
+
+    if (action === "mark_reviewed" || action === "claim_primary") {
+      if (!registryKey || typeof registryKey !== "string") {
+        return res.status(400).json({ success: false, error: "registryKey is required." });
+      }
+      const canonical = registryKey.startsWith("8801") ? `0${registryKey.slice(3)}` : registryKey;
+      if (primaryUid && typeof primaryUid === "string" && securityStore.adminSetPhoneRegistryOwner) {
+        await securityStore.adminSetPhoneRegistryOwner(registryKey, primaryUid, canonical, adminCtx.token);
+      }
+      const existingNotes = await securityStore.getPhoneResolutionNotes(adminCtx.token).catch(() => ({} as Record<string, any>));
+      existingNotes[registryKey] = {
+        primaryUid: typeof primaryUid === "string" ? primaryUid : undefined,
+        note: typeof note === "string" ? note.trim().slice(0, 500) : "Reviewed manually by Admin",
+        resolvedAt: new Date(getNow()).toISOString(),
+        resolvedBy: adminCtx.email || adminCtx.uid,
+      };
+      await securityStore.savePhoneResolutionNotes(existingNotes, adminCtx.token);
+
+      return res.json({
+        success: true,
+        action,
+        registryKey,
+        resolution: existingNotes[registryKey],
+      });
+    }
+
+    return res.status(400).json({
+      success: false,
+      error: "Unsupported resolution action.",
+    });
+  } catch (error: any) {
+    console.error("[Admin Resolve Duplicate Phone Error]:", error?.message || error);
+    return res.status(500).json({
+      success: false,
+      error: error?.message || "Failed to resolve duplicate phone entry.",
     });
   }
 });

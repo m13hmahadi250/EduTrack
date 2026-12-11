@@ -48,6 +48,7 @@ import { AdminRolePreviewSwitcher } from "../../components/admin/AdminRolePrevie
 import UserAvatar from "../../components/UserAvatar";
 import DashboardTabBar from "../../components/DashboardTabBar";
 import ModalPortal from "../../components/ModalPortal";
+import ChangePasswordCard from "../../components/ChangePasswordCard";
 import { lazyWithRetry } from "../../utils/lazyWithRetry";
 import { useBackHandler } from "../../utils/mobileWebView";
 import {
@@ -1958,6 +1959,14 @@ export default function AdminDashboard() {
                     Confirm Changes
                  </button>
                </div>
+             </div>
+
+             <div className="pt-8 mt-8 border-t border-slate-100 dark:border-slate-800">
+               <ChangePasswordCard
+                 userEmail={currentUser.email}
+                 userName={currentUser.name}
+                 userPhone={currentUser.phone}
+               />
              </div>
           </motion.div>
         )}
