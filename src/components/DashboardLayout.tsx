@@ -216,7 +216,7 @@ const DashboardLayout = memo(function DashboardLayout({ children }: { children: 
       </AnimatePresence>
 
       {/* Main App Content View Container — intentionally omits z-index so fixed modals never trap behind sidebar */}
-      <main className={`relative flex-grow p-3.5 sm:p-5 lg:p-7 overflow-x-clip ${isKeyboardOpen ? 'pb-4' : 'pb-24'} lg:pb-8 max-w-[1400px] mx-auto w-full min-w-0`}>
+      <main className={`relative flex-grow p-3.5 sm:p-5 lg:py-6 lg:pr-7 lg:pl-3.5 overflow-x-clip ${isKeyboardOpen ? 'pb-4' : 'pb-24'} lg:pb-8 max-w-[1400px] mx-auto w-full min-w-0`}>
         <AdminPreviewBanner />
         <motion.div
           key={`${location.pathname}:${safePreviewRole}`}
@@ -270,10 +270,10 @@ const DashboardLayout = memo(function DashboardLayout({ children }: { children: 
                 )}
               </div>
               <span 
-                className={`text-[9px] font-black uppercase tracking-wider text-center transition-colors duration-200 ${
+                className={`font-sidebar text-[11px] font-bold uppercase tracking-wider text-center transition-colors duration-200 ${
                   active 
-                    ? 'text-[#0D5BFF] dark:text-blue-400 font-black' 
-                    : 'text-slate-600 dark:text-slate-400 font-bold'
+                    ? 'text-[#0D5BFF] dark:text-blue-400' 
+                    : 'text-slate-600 dark:text-slate-400'
                 }`}
               >
                 {item.label}

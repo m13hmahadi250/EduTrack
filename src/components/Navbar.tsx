@@ -105,25 +105,26 @@ const Navbar = memo(() => {
   };
 
   return (
-    <nav className="sticky top-0 z-50 liquid-glass-bar border-b text-[#0B132B] dark:text-slate-100 transition-colors duration-200">
-      <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
-        <div className="flex justify-between items-center h-16 sm:h-[72px] gap-1.5">
-          {/* Left: Original EduTrack Logo & Brand Title */}
-          <div className="flex items-center shrink-0">
-            <Link
-              to="/"
-              onClick={(e) => handleSectionNavigation(e, '#top')}
-              className="flex items-center space-x-2 sm:space-x-2.5 group rounded-xl py-1 pr-1 sm:pr-1.5 transition-colors duration-200"
-            >
-              <Logo className="w-8 h-8 sm:w-10 sm:h-10" />
-              <span className="text-lg sm:text-2xl font-black font-heading text-[#0B132B] dark:text-white tracking-tight select-none transition-colors duration-200 group-hover:text-[#0D5BFF] dark:group-hover:text-blue-400">
-                EduTrack
-              </span>
-            </Link>
-          </div>
+    <header className="sticky top-0 z-50 w-full px-2.5 sm:px-5 lg:px-7 pt-2 pb-1.5 pointer-events-none">
+      <nav className="pointer-events-auto max-w-[1360px] mx-auto rounded-2xl md:rounded-full liquid-glass-nav-pill text-[#0B132B] dark:text-slate-100 transition-all duration-200 relative">
+        <div className="px-3.5 sm:px-6 lg:px-7">
+          <div className="flex justify-between items-center h-14 sm:h-[62px] gap-2">
+            {/* Left: Original EduTrack Logo & Brand Title */}
+            <div className="flex items-center shrink-0">
+              <Link
+                to="/"
+                onClick={(e) => handleSectionNavigation(e, '#top')}
+                className="flex items-center space-x-2 sm:space-x-2.5 group rounded-xl py-1 pr-1 sm:pr-1.5 transition-colors duration-200"
+              >
+                <Logo className="w-8 h-8 sm:w-9 sm:h-9" />
+                <span className="text-lg sm:text-[22px] font-black font-heading text-[#0B132B] dark:text-white tracking-tight select-none transition-colors duration-200 group-hover:text-[#0D5BFF] dark:group-hover:text-blue-400">
+                  EduTrack
+                </span>
+              </Link>
+            </div>
 
-          {/* Center: Minimal, Professional Navigation Links with Smooth Sliding Indicator */}
-          <div className="hidden md:flex items-center space-x-6 lg:space-x-8 text-sm font-semibold text-slate-700 dark:text-slate-200">
+            {/* Center: Minimal, Professional Navigation Links with Smooth Sliding Indicator */}
+            <div className="hidden md:flex items-center space-x-5 lg:space-x-8 text-sm font-semibold text-slate-700 dark:text-slate-200">
             <Link
               to="/"
               onClick={(e) => handleSectionNavigation(e, '#top')}
@@ -220,76 +221,76 @@ const Navbar = memo(() => {
             </Link>
           </div>
 
-          {/* Right: Dashboard & User Profile Controls / Auth Actions */}
-          <div className="flex items-center space-x-1.5 sm:space-x-3 shrink-0">
-            <ThemeToggleButton
-              theme={theme}
-              onToggle={toggleTheme}
-              className="min-w-[44px] min-h-[44px]"
-            />
+            {/* Right: Dashboard & User Profile Controls / Auth Actions */}
+            <div className="flex items-center space-x-1.5 sm:space-x-2.5 shrink-0">
+              <ThemeToggleButton
+                theme={theme}
+                onToggle={toggleTheme}
+                className="min-w-[40px] min-h-[40px]"
+              />
 
-            {currentUser ? (
-              <div className="flex items-center space-x-1.5 sm:space-x-3">
-                <Link
-                  to="/messages"
-                  onMouseEnter={() => prefetchPage('Messages')}
-                  onFocus={() => prefetchPage('Messages')}
-                  className="liquid-glass-control relative p-2.5 rounded-xl text-slate-700 dark:text-slate-200 hover:text-[#0D5BFF] dark:hover:text-blue-300 transition-colors duration-150 border hidden sm:flex items-center justify-center"
-                  title="Messages"
-                >
-                  <MessageSquare className="h-4 w-4" />
-                  {unreadCount > 0 && (
-                    <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-[#E51275] text-white text-[9px] font-bold flex items-center justify-center">
-                      {unreadCount > 9 ? '9+' : unreadCount}
-                    </span>
-                  )}
-                </Link>
-
-                {/* Dashboard Button matching Reference Screenshot */}
-                <Link
-                  to="/dashboard"
-                  onMouseEnter={() => {
-                    prefetchPage('DashboardRouter');
-                    if (currentUser?.role === 'admin') prefetchPage('AdminDashboard');
-                    if (currentUser?.role === 'tutor') prefetchPage('TutorDashboard');
-                    if (currentUser?.role === 'student') prefetchPage('StudentDashboard');
-                  }}
-                  onFocus={() => {
-                    prefetchPage('DashboardRouter');
-                    if (currentUser?.role === 'admin') prefetchPage('AdminDashboard');
-                    if (currentUser?.role === 'tutor') prefetchPage('TutorDashboard');
-                    if (currentUser?.role === 'student') prefetchPage('StudentDashboard');
-                  }}
-                  className="liquid-glass-control inline-flex items-center justify-center gap-1.5 sm:gap-2 px-2.5 sm:px-4 min-h-[44px] rounded-xl border text-xs sm:text-sm font-bold text-[#0B132B] dark:text-white hover:border-[#0D5BFF] hover:text-[#0D5BFF] dark:hover:border-blue-400 transition-colors transition-transform duration-150 active:scale-[0.98]"
-                  aria-label="Dashboard"
-                >
-                  <LayoutGrid className="w-4 h-4 text-[#0B132B] dark:text-slate-200 shrink-0" />
-                  <span className="hidden min-[380px]:inline">Dashboard</span>
-                </Link>
-
-                <div className="hidden sm:block h-6 w-px bg-slate-200 dark:bg-slate-700" />
-
-                {/* Profile Avatar + Name Dropdown matching Reference Screenshot */}
-                <div className="relative" ref={profileDropdownRef}>
-                  <button
-                    type="button"
-                    onClick={() => setProfileMenuOpen((prev) => !prev)}
-                    className="flex items-center gap-1.5 sm:gap-2.5 min-h-[44px] py-1 px-1 sm:px-1.5 rounded-full hover:bg-slate-100/80 dark:hover:bg-slate-800/60 transition-colors duration-150 cursor-pointer"
-                    aria-expanded={profileMenuOpen}
-                    aria-haspopup="true"
+              {currentUser ? (
+                <div className="flex items-center space-x-1.5 sm:space-x-2.5">
+                  <Link
+                    to="/messages"
+                    onMouseEnter={() => prefetchPage('Messages')}
+                    onFocus={() => prefetchPage('Messages')}
+                    className="liquid-glass-control relative w-10 h-10 rounded-[14px] text-slate-700 dark:text-slate-200 hover:text-[#0D5BFF] dark:hover:text-blue-300 hover:border-blue-300/80 dark:hover:border-blue-400/45 transition-all duration-150 border hidden sm:flex items-center justify-center"
+                    title="Messages"
                   >
-                    <UserAvatar
-                      src={currentUser.profileImage}
-                      name={currentUser.name}
-                      className="h-8 w-8 sm:h-9 sm:w-9 rounded-full border border-slate-200 dark:border-slate-700"
-                      fallbackClassName="bg-blue-100 dark:bg-blue-950/80 text-[#0B132B] dark:text-blue-200"
-                      textClassName="font-bold text-xs"
-                    />
-                    <span className="font-semibold text-sm text-[#0B132B] dark:text-white hidden lg:block max-w-[110px] truncate">
-                      {getFormattedName(currentUser.name)}
-                    </span>
-                    <ChevronDown className={`w-4 h-4 text-slate-500 dark:text-slate-400 hidden sm:block transition-transform duration-150 ${profileMenuOpen ? 'rotate-180' : ''}`} />
-                  </button>
+                    <MessageSquare className="h-[17px] w-[17px]" />
+                    {unreadCount > 0 && (
+                      <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-[#E51275] text-white text-[9px] font-bold flex items-center justify-center">
+                        {unreadCount > 9 ? '9+' : unreadCount}
+                      </span>
+                    )}
+                  </Link>
+
+                  {/* Dashboard Glass Pill Button */}
+                  <Link
+                    to="/dashboard"
+                    onMouseEnter={() => {
+                      prefetchPage('DashboardRouter');
+                      if (currentUser?.role === 'admin') prefetchPage('AdminDashboard');
+                      if (currentUser?.role === 'tutor') prefetchPage('TutorDashboard');
+                      if (currentUser?.role === 'student') prefetchPage('StudentDashboard');
+                    }}
+                    onFocus={() => {
+                      prefetchPage('DashboardRouter');
+                      if (currentUser?.role === 'admin') prefetchPage('AdminDashboard');
+                      if (currentUser?.role === 'tutor') prefetchPage('TutorDashboard');
+                      if (currentUser?.role === 'student') prefetchPage('StudentDashboard');
+                    }}
+                    className="liquid-glass-control inline-flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-4 h-10 rounded-full border text-xs sm:text-sm font-bold text-[#0B132B] dark:text-white hover:border-[#0D5BFF]/60 hover:text-[#0D5BFF] dark:hover:border-blue-400/60 transition-all duration-150 active:scale-[0.98]"
+                    aria-label="Dashboard"
+                  >
+                    <LayoutGrid className="w-4 h-4 text-[#0B132B] dark:text-slate-200 shrink-0" />
+                    <span className="hidden min-[380px]:inline">Dashboard</span>
+                  </Link>
+
+                  <div className="hidden sm:block h-6 w-px bg-slate-900/10 dark:bg-white/15" />
+
+                  {/* Profile Avatar + Name Dropdown */}
+                  <div className="relative" ref={profileDropdownRef}>
+                    <button
+                      type="button"
+                      onClick={() => setProfileMenuOpen((prev) => !prev)}
+                      className="flex items-center gap-1.5 sm:gap-2.5 h-10 py-1 px-1 sm:px-2 rounded-full hover:bg-white/55 dark:hover:bg-slate-800/55 transition-colors duration-150 cursor-pointer"
+                      aria-expanded={profileMenuOpen}
+                      aria-haspopup="true"
+                    >
+                      <UserAvatar
+                        src={currentUser.profileImage}
+                        name={currentUser.name}
+                        className="h-8 w-8 sm:h-9 sm:w-9 rounded-full border border-white/85 dark:border-slate-700/80 shadow-xs"
+                        fallbackClassName="bg-blue-100 dark:bg-blue-950/80 text-[#0B132B] dark:text-blue-200"
+                        textClassName="font-bold text-xs"
+                      />
+                      <span className="font-bold text-[13px] uppercase tracking-[0.03em] text-[#0B132B] dark:text-white hidden lg:block max-w-[116px] truncate">
+                        {getFormattedName(currentUser.name)}
+                      </span>
+                      <ChevronDown className={`w-4 h-4 text-slate-500 dark:text-slate-400 hidden sm:block transition-transform duration-150 ${profileMenuOpen ? 'rotate-180' : ''}`} />
+                    </button>
 
                   <AnimatePresence>
                     {profileMenuOpen && (
@@ -300,14 +301,14 @@ const Navbar = memo(() => {
                         exit="exit"
                         className="liquid-glass-popover absolute right-0 mt-2.5 w-60 rounded-2xl border py-2 z-50"
                       >
-                        <div className="px-4 py-2.5 border-b border-slate-100 dark:border-slate-800">
+                        <div className="px-4 py-2.5 border-b border-slate-900/10 dark:border-white/10">
                           <p className="text-xs font-bold text-[#0B132B] dark:text-white truncate">
                             {currentUser.name}
                           </p>
-                          <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                          <p className="text-[11px] text-slate-600 dark:text-slate-300 truncate">
                             {currentUser.email}
                           </p>
-                          <span className="inline-flex items-center gap-1 mt-1.5 px-2 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950/60 text-[#0D5BFF] dark:text-blue-400 text-[10px] font-bold uppercase tracking-wider">
+                          <span className="inline-flex items-center gap-1 mt-1.5 px-2 py-0.5 rounded-md bg-blue-500/10 dark:bg-blue-400/15 text-[#0D5BFF] dark:text-blue-300 text-[10px] font-bold uppercase tracking-wider">
                             <ShieldCheck className="w-3 h-3" />
                             {currentUser.role === 'tutor' ? 'Tutor Account' : currentUser.role === 'admin' ? 'Administrator' : 'Student Account'}
                           </span>
@@ -317,26 +318,26 @@ const Navbar = memo(() => {
                           <Link
                             to="/dashboard"
                             onClick={() => setProfileMenuOpen(false)}
-                            className="flex items-center gap-2.5 px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/60"
+                            className="flex items-center gap-2.5 px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-500/10 dark:hover:bg-white/[0.07] transition-colors"
                           >
-                            <LayoutGrid className="w-4 h-4 text-[#0D5BFF]" />
+                            <LayoutGrid className="w-4 h-4 text-[#0D5BFF] dark:text-blue-400" />
                             <span>Open Dashboard</span>
                           </Link>
                           <Link
                             to={currentUser.role === 'admin' ? '/dashboard/account' : '/dashboard/profile'}
                             onClick={() => setProfileMenuOpen(false)}
-                            className="flex items-center gap-2.5 px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/60"
+                            className="flex items-center gap-2.5 px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-500/10 dark:hover:bg-white/[0.07] transition-colors"
                           >
-                            <UserIcon className="w-4 h-4 text-slate-500" />
+                            <UserIcon className="w-4 h-4 text-slate-500 dark:text-slate-400" />
                             <span>My Profile</span>
                           </Link>
                           <Link
                             to="/messages"
                             onClick={() => setProfileMenuOpen(false)}
-                            className="flex items-center justify-between px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/60"
+                            className="flex items-center justify-between px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-500/10 dark:hover:bg-white/[0.07] transition-colors"
                           >
                             <span className="flex items-center gap-2.5">
-                              <MessageSquare className="w-4 h-4 text-slate-500" />
+                              <MessageSquare className="w-4 h-4 text-slate-500 dark:text-slate-400" />
                               <span>Messages</span>
                             </span>
                             {unreadCount > 0 && (
@@ -361,19 +362,19 @@ const Navbar = memo(() => {
                                   triggerTour();
                                 }
                               }}
-                              className="w-full flex items-center gap-2.5 px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/60 cursor-pointer text-left"
+                              className="w-full flex items-center gap-2.5 px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-500/10 dark:hover:bg-white/[0.07] transition-colors cursor-pointer text-left"
                             >
-                              <Compass className="w-4 h-4 text-[#0D5BFF]" />
+                              <Compass className="w-4 h-4 text-[#0D5BFF] dark:text-blue-400" />
                               <span>Quick Start Tour</span>
                             </button>
                           )}
                         </div>
 
-                        <div className="border-t border-slate-100 dark:border-slate-800 pt-1">
+                        <div className="border-t border-slate-900/10 dark:border-white/10 pt-1">
                           <button
                             type="button"
                             onClick={handleLogout}
-                            className="w-full flex items-center gap-2.5 px-4 py-2 text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/30 cursor-pointer"
+                            className="w-full flex items-center gap-2.5 px-4 py-2 text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 dark:hover:bg-rose-500/15 transition-colors cursor-pointer"
                           >
                             <LogOut className="w-4 h-4" />
                             <span>Sign Out</span>
@@ -384,50 +385,50 @@ const Navbar = memo(() => {
                   </AnimatePresence>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-                  className="liquid-glass-control md:hidden min-w-[44px] min-h-[44px] p-2.5 rounded-xl text-slate-700 dark:text-slate-200 hover:text-[#0D5BFF] transition-colors cursor-pointer border flex items-center justify-center"
-                  aria-label="Toggle Mobile Menu"
-                >
-                  {mobileMenuOpen ? <X className="w-5 h-5 text-rose-500" /> : <Menu className="w-5 h-5 text-[#0D5BFF]" />}
-                </button>
-              </div>
-            ) : (
-              <div className="flex items-center space-x-1.5 sm:space-x-3">
-                <Link
-                  id="sign-in-button"
-                  to="/login"
-                  onMouseEnter={() => prefetchPage('Login')}
-                  onFocus={() => prefetchPage('Login')}
-                  className="bg-gradient-to-r from-[#0D5BFF] to-[#2563EB] hover:from-[#0B4FE0] hover:to-[#1D4ED8] text-white px-3.5 sm:px-5 min-h-[44px] inline-flex items-center justify-center rounded-xl font-bold text-xs sm:text-sm transition-all duration-200 shadow-[0_6px_18px_-6px_rgba(13,91,255,0.55)] hover:shadow-[0_10px_24px_-6px_rgba(13,91,255,0.65)] active:scale-[0.97] whitespace-nowrap"
-                >
-                  Sign In
-                </Link>
-                <button
-                  type="button"
-                  onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-                  className="liquid-glass-control md:hidden min-w-[44px] min-h-[44px] p-2.5 rounded-xl text-slate-700 dark:text-slate-200 hover:text-[#0D5BFF] transition-colors cursor-pointer border flex items-center justify-center"
-                  aria-label="Toggle Mobile Menu"
-                >
-                  {mobileMenuOpen ? <X className="w-5 h-5 text-rose-500" /> : <Menu className="w-5 h-5 text-[#0D5BFF] dark:text-blue-400" />}
-                </button>
-              </div>
-            )}
+                  <button
+                    type="button"
+                    onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+                    className="liquid-glass-control md:hidden min-w-[40px] min-h-[40px] p-2 rounded-[14px] text-slate-700 dark:text-slate-200 hover:text-[#0D5BFF] transition-colors cursor-pointer border flex items-center justify-center"
+                    aria-label="Toggle Mobile Menu"
+                  >
+                    {mobileMenuOpen ? <X className="w-5 h-5 text-rose-500" /> : <Menu className="w-5 h-5 text-[#0D5BFF]" />}
+                  </button>
+                </div>
+              ) : (
+                <div className="flex items-center space-x-1.5 sm:space-x-2.5">
+                  <Link
+                    id="sign-in-button"
+                    to="/login"
+                    onMouseEnter={() => prefetchPage('Login')}
+                    onFocus={() => prefetchPage('Login')}
+                    className="bg-gradient-to-r from-[#0D5BFF] to-[#2563EB] hover:from-[#0B4FE0] hover:to-[#1D4ED8] text-white px-4 sm:px-5 h-10 inline-flex items-center justify-center rounded-full font-bold text-xs sm:text-sm transition-all duration-200 shadow-[inset_0_1px_0_rgba(255,255,255,0.28),0_6px_18px_-6px_rgba(13,91,255,0.55)] hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.36),0_10px_24px_-6px_rgba(13,91,255,0.65)] active:scale-[0.97] whitespace-nowrap"
+                  >
+                    Sign In
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+                    className="liquid-glass-control md:hidden min-w-[40px] min-h-[40px] p-2 rounded-[14px] text-slate-700 dark:text-slate-200 hover:text-[#0D5BFF] transition-colors cursor-pointer border flex items-center justify-center"
+                    aria-label="Toggle Mobile Menu"
+                  >
+                    {mobileMenuOpen ? <X className="w-5 h-5 text-rose-500" /> : <Menu className="w-5 h-5 text-[#0D5BFF] dark:text-blue-400" />}
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </div>
-      </div>
 
-      {/* Mobile Menu Dropdown Overlay */}
-      <AnimatePresence>
-        {mobileMenuOpen && (
-          <motion.div
-            initial={{ opacity: 0, y: -8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -8 }}
-            transition={{ duration: 0.2, ease: ROYAL_EASE }}
-            className="liquid-glass-popover md:hidden max-h-[calc(100dvh-4.5rem)] overflow-y-auto border-b px-4 sm:px-5 py-4 sm:py-5"
-          >
+        {/* Mobile Menu Dropdown Overlay */}
+        <AnimatePresence>
+          {mobileMenuOpen && (
+            <motion.div
+              initial={{ opacity: 0, y: -8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.2, ease: ROYAL_EASE }}
+              className="liquid-glass-popover md:hidden absolute top-full left-0 right-0 mt-2 rounded-2xl max-h-[calc(100dvh-5.5rem)] overflow-y-auto border px-4 sm:px-5 py-4 sm:py-5"
+            >
             <div className="flex flex-col space-y-2.5 font-sans">
               <Link
                 to="/"
@@ -511,8 +512,9 @@ const Navbar = memo(() => {
             </div>
           </motion.div>
         )}
-      </AnimatePresence>
-    </nav>
+        </AnimatePresence>
+      </nav>
+    </header>
   );
 });
 

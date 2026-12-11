@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Montserrat:ital,wght@0,400;0,600;0,700;0,800;0,900;1,800;1,900&family=Inter:wght@400;500;600;700&family=Hind+Siliguri:wght@400;500;600;700&family=Noto+Sans+Bengali:wght@400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Montserrat:ital,wght@0,400;0,600;0,700;0,800;0,900;1,800;1,900&family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Hind+Siliguri:wght@400;500;600;700&family=Noto+Sans+Bengali:wght@400;500;600;700&display=swap');
 @import "tailwindcss";
 
 @variant dark (&:where(.dark, .dark *));
@@ -27,6 +27,7 @@
 @theme {
   --font-sans: "Inter", "Hind Siliguri", "Noto Sans Bengali", ui-sans-serif, system-ui, sans-serif;
   --font-heading: "Montserrat", "Hind Siliguri", "Noto Sans Bengali", ui-sans-serif, system-ui, sans-serif;
+  --font-sidebar: "Plus Jakarta Sans", "Hind Siliguri", "Noto Sans Bengali", ui-sans-serif, system-ui, sans-serif;
   --font-bn: "Hind Siliguri", "Noto Sans Bengali", "Inter", ui-sans-serif, system-ui, sans-serif;
 
   @keyframes marquee {
@@ -1021,6 +1022,43 @@ html.dark .edutrack-shimmer::after {
    environments.
    ============================================================================ */
 
+.font-sidebar {
+  font-family: "Plus Jakarta Sans", "Hind Siliguri", "Noto Sans Bengali", ui-sans-serif, system-ui, sans-serif;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+}
+
+.liquid-glass-nav-pill {
+  background: linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.72) 0%,
+    rgba(238, 245, 255, 0.58) 50%,
+    rgba(255, 255, 255, 0.74) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  -webkit-backdrop-filter: saturate(190%) blur(24px);
+  backdrop-filter: saturate(190%) blur(24px);
+  box-shadow:
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.94),
+    inset 0 -1px 1px rgba(147, 197, 253, 0.24),
+    0 12px 32px -12px rgba(15, 23, 42, 0.14),
+    0 2px 8px -2px rgba(37, 99, 235, 0.08);
+}
+
+.dark .liquid-glass-nav-pill {
+  background: linear-gradient(
+    135deg,
+    rgba(13, 22, 46, 0.76) 0%,
+    rgba(19, 34, 70, 0.66) 50%,
+    rgba(11, 19, 43, 0.78) 100%
+  );
+  border: 1px solid rgba(147, 197, 253, 0.18);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    inset 0 -1px 0 rgba(59, 130, 246, 0.14),
+    0 16px 38px -12px rgba(0, 0, 0, 0.58),
+    0 4px 12px -2px rgba(2, 6, 23, 0.38);
+}
+
 .liquid-glass-bar {
   background-color: rgba(255, 255, 255, 0.78);
   border-color: rgba(15, 23, 42, 0.08);
@@ -1042,21 +1080,72 @@ html.dark .edutrack-shimmer::after {
 }
 
 .liquid-glass-sidebar {
-  background-color: rgba(255, 255, 255, 0.80);
-  border-color: rgba(15, 23, 42, 0.08);
-  -webkit-backdrop-filter: saturate(170%) blur(20px);
-  backdrop-filter: saturate(170%) blur(20px);
+  background: linear-gradient(
+    158deg,
+    rgba(255, 255, 255, 0.78) 0%,
+    rgba(238, 245, 255, 0.65) 54%,
+    rgba(255, 255, 255, 0.76) 100%
+  );
+  border-color: rgba(255, 255, 255, 0.88);
+  -webkit-backdrop-filter: saturate(185%) blur(24px);
+  backdrop-filter: saturate(185%) blur(24px);
   box-shadow:
-    inset -1px 0 0 rgba(255, 255, 255, 0.65),
-    4px 0 24px -18px rgba(11, 19, 43, 0.14);
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.94),
+    inset 1px 0 1px rgba(255, 255, 255, 0.68),
+    inset 0 -1px 1px rgba(147, 197, 253, 0.22),
+    0 20px 46px -18px rgba(11, 19, 43, 0.15),
+    0 4px 12px -4px rgba(37, 99, 235, 0.06);
 }
 
 .dark .liquid-glass-sidebar {
-  background-color: rgba(14, 23, 48, 0.82);
-  border-color: rgba(148, 163, 184, 0.13);
+  background: linear-gradient(
+    158deg,
+    rgba(14, 23, 48, 0.82) 0%,
+    rgba(19, 32, 68, 0.72) 55%,
+    rgba(10, 18, 40, 0.84) 100%
+  );
+  border-color: rgba(147, 197, 253, 0.16);
   box-shadow:
-    inset -1px 0 0 rgba(255, 255, 255, 0.05),
-    6px 0 28px -16px rgba(0, 0, 0, 0.55);
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
+    inset 1px 0 0 rgba(255, 255, 255, 0.05),
+    0 24px 52px -18px rgba(0, 0, 0, 0.62),
+    0 6px 16px -4px rgba(2, 6, 23, 0.42);
+}
+
+.liquid-glass-subcard {
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.72) 0%,
+    rgba(239, 246, 255, 0.56) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.86);
+  -webkit-backdrop-filter: saturate(165%) blur(14px);
+  backdrop-filter: saturate(165%) blur(14px);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.88),
+    0 4px 14px -6px rgba(15, 23, 42, 0.09);
+}
+
+.dark .liquid-glass-subcard {
+  background: linear-gradient(
+    145deg,
+    rgba(22, 34, 66, 0.66) 0%,
+    rgba(14, 23, 48, 0.74) 100%
+  );
+  border: 1px solid rgba(147, 197, 253, 0.14);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    0 6px 18px -6px rgba(0, 0, 0, 0.45);
+}
+
+.liquid-glass-active-nav {
+  background:
+    radial-gradient(ellipse 68% 120% at 88% 58%, rgba(56, 189, 248, 0.34) 0%, transparent 62%),
+    linear-gradient(108deg, #06143c 0%, #09276b 54%, #0d5bff 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.32),
+    inset 0 -1px 0 rgba(59, 130, 246, 0.42),
+    0 10px 24px -8px rgba(13, 91, 255, 0.48);
 }
 
 .liquid-glass-popover {
@@ -1071,7 +1160,7 @@ html.dark .edutrack-shimmer::after {
 }
 
 .dark .liquid-glass-popover {
-  background-color: rgba(17, 26, 46, 0.88);
+  background-color: rgba(17, 26, 46, 0.90);
   border-color: rgba(148, 163, 184, 0.18);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.10),
@@ -1080,54 +1169,74 @@ html.dark .edutrack-shimmer::after {
 }
 
 .liquid-glass-control {
-  background-color: rgba(255, 255, 255, 0.86);
-  border-color: rgba(15, 23, 42, 0.12);
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.82) 0%,
+    rgba(241, 246, 255, 0.68) 100%
+  );
+  border-color: rgba(255, 255, 255, 0.88);
   -webkit-backdrop-filter: saturate(180%) blur(16px);
   backdrop-filter: saturate(180%) blur(16px);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.80),
-    0 6px 20px -6px rgba(11, 19, 43, 0.18),
-    0 2px 6px -2px rgba(11, 19, 43, 0.08);
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    0 4px 14px -6px rgba(11, 19, 43, 0.14),
+    0 1px 4px -1px rgba(11, 19, 43, 0.06);
 }
 
 .dark .liquid-glass-control {
-  background-color: rgba(15, 23, 42, 0.84);
+  background: linear-gradient(
+    145deg,
+    rgba(22, 34, 66, 0.78) 0%,
+    rgba(13, 21, 44, 0.84) 100%
+  );
   border-color: rgba(148, 163, 184, 0.20);
   box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.11),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12),
     0 8px 24px -6px rgba(0, 0, 0, 0.58),
     0 2px 8px -2px rgba(0, 0, 0, 0.36);
 }
 
 /* Crisp opaque fallback when backdrop-filter is unsupported or user prefers reduced transparency */
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .liquid-glass-nav-pill,
   .liquid-glass-bar,
   .liquid-glass-sidebar,
+  .liquid-glass-subcard,
   .liquid-glass-popover,
   .liquid-glass-control {
+    background: rgba(255, 255, 255, 0.98);
     background-color: rgba(255, 255, 255, 0.98);
   }
+  .dark .liquid-glass-nav-pill,
   .dark .liquid-glass-bar,
   .dark .liquid-glass-sidebar,
+  .dark .liquid-glass-subcard,
   .dark .liquid-glass-popover,
   .dark .liquid-glass-control {
+    background: rgba(14, 23, 48, 0.98);
     background-color: rgba(14, 23, 48, 0.98);
   }
 }
 
 @media (prefers-reduced-transparency: reduce) {
+  .liquid-glass-nav-pill,
   .liquid-glass-bar,
   .liquid-glass-sidebar,
+  .liquid-glass-subcard,
   .liquid-glass-popover,
   .liquid-glass-control {
     -webkit-backdrop-filter: none;
     backdrop-filter: none;
+    background: rgba(255, 255, 255, 0.98);
     background-color: rgba(255, 255, 255, 0.98);
   }
+  .dark .liquid-glass-nav-pill,
   .dark .liquid-glass-bar,
   .dark .liquid-glass-sidebar,
+  .dark .liquid-glass-subcard,
   .dark .liquid-glass-popover,
   .dark .liquid-glass-control {
+    background: rgba(14, 23, 48, 0.98);
     background-color: rgba(14, 23, 48, 0.98);
   }
 }

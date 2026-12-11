@@ -96,41 +96,45 @@ export const AdminRolePreviewSwitcher: React.FC<AdminRolePreviewSwitcherProps> =
   };
 
   return (
-    <div ref={menuRef} className="relative">
+    <div ref={menuRef} className="relative font-sidebar">
       <button
         type="button"
         onClick={() => setOpen((prev) => !prev)}
         data-testid="admin-role-preview-switcher"
         aria-expanded={open}
         aria-haspopup="listbox"
-        className={`inline-flex items-center justify-between gap-2 rounded-xl border transition-all font-bold cursor-pointer ${
-          compact ? 'w-full px-3 py-2 text-xs' : 'px-3.5 py-2 text-xs'
+        className={`inline-flex items-center justify-between gap-2 transition-all cursor-pointer ${
+          compact
+            ? 'w-full px-4 py-2.5 rounded-full text-[13px] font-semibold'
+            : 'px-3.5 py-2 rounded-full text-xs font-bold'
         } ${
           isPreview
-            ? 'bg-indigo-600 text-white border-indigo-500 shadow-sm hover:bg-indigo-700'
-            : 'bg-white dark:bg-slate-800/90 text-slate-700 dark:text-slate-200 border-slate-200 dark:border-slate-700 hover:border-indigo-300 dark:hover:border-indigo-600 shadow-xs'
+            ? 'liquid-glass-active-nav text-white border border-blue-400/35'
+            : 'liquid-glass-subcard text-[#0B132B] dark:text-slate-100 hover:border-blue-300/80 dark:hover:border-blue-400/45'
         }`}
       >
-        <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
-          <Eye className="w-3.5 h-3.5 shrink-0" />
+        <span className="inline-flex items-center gap-2.5 min-w-0 truncate">
+          <Eye className={`w-4 h-4 shrink-0 ${isPreview ? 'text-white' : 'text-[#0B132B]/75 dark:text-slate-300'}`} />
           <span className="truncate">
             {isPreview ? `Preview: ${activeOption.shortLabel}` : 'Role Preview'}
           </span>
         </span>
         <ChevronDown
-          className={`w-3.5 h-3.5 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`}
+          className={`w-4 h-4 shrink-0 transition-transform duration-150 ${
+            isPreview ? 'text-white/90' : 'text-slate-600 dark:text-slate-300'
+          } ${open ? 'rotate-180' : ''}`}
         />
       </button>
 
       {open && (
         <div
           role="listbox"
-          className={`absolute z-50 mt-1.5 w-64 rounded-2xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 shadow-xl p-1.5 ${
+          className={`liquid-glass-popover absolute z-50 mt-2 w-64 rounded-2xl border p-1.5 ${
             align === 'left' ? 'left-0' : 'right-0'
           }`}
         >
-          <div className="px-2.5 py-1.5 border-b border-slate-100 dark:border-slate-800 mb-1">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+          <div className="px-2.5 py-1.5 border-b border-slate-900/10 dark:border-white/10 mb-1">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               Admin Role Preview (Read-Only)
             </p>
           </div>
@@ -144,24 +148,24 @@ export const AdminRolePreviewSwitcher: React.FC<AdminRolePreviewSwitcherProps> =
                 role="option"
                 aria-selected={selected}
                 onClick={() => handleSelect(option.role)}
-                className={`w-full flex items-start gap-2.5 px-2.5 py-2 rounded-xl text-left transition-colors ${
+                className={`w-full flex items-start gap-2.5 px-2.5 py-2 rounded-xl text-left transition-colors cursor-pointer ${
                   selected
-                    ? 'bg-indigo-50 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300'
-                    : 'text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800/80'
+                    ? 'bg-blue-500/12 dark:bg-blue-500/20 text-[#0D5BFF] dark:text-blue-300'
+                    : 'text-slate-700 dark:text-slate-200 hover:bg-blue-500/8 dark:hover:bg-white/[0.06]'
                 }`}
               >
                 <span
                   className={`mt-0.5 p-1.5 rounded-lg shrink-0 ${
                     selected
-                      ? 'bg-indigo-600 text-white'
-                      : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+                      ? 'bg-[#0D5BFF] text-white'
+                      : 'bg-slate-900/5 dark:bg-white/10 text-slate-600 dark:text-slate-300'
                   }`}
                 >
                   <Icon className="w-3.5 h-3.5" />
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block text-xs font-bold leading-snug">{option.label}</span>
-                  <span className="block text-[11px] text-slate-500 dark:text-slate-400 leading-tight mt-0.5">
+                  <span className="block text-[11px] text-slate-600 dark:text-slate-400 leading-tight mt-0.5">
                     {option.description}
                   </span>
                 </span>

@@ -23,7 +23,7 @@ const ThemeToggleButton = memo(function ThemeToggleButton({
   id,
 }: ThemeToggleButtonProps) {
   const isDark = theme === 'dark';
-  const dimClass = size === 'sm' ? 'w-9 h-9 rounded-xl' : 'w-10 h-10 rounded-xl';
+  const dimClass = size === 'sm' ? 'w-9 h-9 rounded-xl' : 'w-10 h-10 rounded-[14px]';
   const iconClass = size === 'sm' ? 'w-[17px] h-[17px]' : 'w-[18px] h-[18px]';
 
   return (
@@ -35,7 +35,7 @@ const ThemeToggleButton = memo(function ThemeToggleButton({
       transition={{ duration: 0.14, ease: ROYAL_EASE }}
       className={`liquid-glass-control relative inline-flex items-center justify-center shrink-0 border transition-colors duration-200 cursor-pointer select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0D5BFF]/40 ${dimClass} ${
         isDark
-          ? 'text-amber-300 hover:border-blue-400/40'
+          ? 'text-amber-300 hover:border-blue-400/45'
           : 'text-slate-700 hover:text-[#0D5BFF] hover:border-blue-300/80'
       } ${className}`}
       title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
