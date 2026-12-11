@@ -1,29 +1,63 @@
 rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
+    // Global default-deny safety net
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    function isSuperAdmin() {
+      return request.auth != null && (
+        request.auth.token.email == 'edutrackbangladesh@gmail.com' ||
+        request.auth.token.email == 'm13hmahadi.personal@gmail.com'
+      );
+    }
+
+    function isOwnerOrAdmin(userId) {
+      return request.auth != null && (
+        request.auth.uid == userId ||
+        isSuperAdmin()
+      );
+    }
+
+    function isSafeImage() {
+      return request.resource != null &&
+        request.resource.contentType.matches('image/(jpeg|png|webp|gif)');
+    }
+
+    function isSafeDocOrImage() {
+      return request.resource != null && (
+        request.resource.contentType.matches('image/(jpeg|png|webp|gif)') ||
+        request.resource.contentType == 'application/pdf'
+      );
+    }
+
     match /profiles/{userId}/{allPaths=**} {
-      // Allow users to upload and delete their own profile images
-      // Max file size: 2MB, must be an image
-      allow read: if true;
-      allow write: if request.auth != null 
-                   && request.auth.uid == userId
-                   && request.resource.size < 2 * 1024 * 1024
-                   && request.resource.contentType.matches('image/.*');
+      // Private tutor/user photos: owner or super-admin only (public/authorized access goes through authenticated media proxy)
+      allow read: if isOwnerOrAdmin(userId);
+      allow create, update: if request.auth != null
+        && request.auth.uid == userId
+        && request.resource.size < 2 * 1024 * 1024
+        && isSafeImage();
+      allow delete: if isOwnerOrAdmin(userId);
     }
 
     match /documents/{userId}/{allPaths=**} {
-      // Private documents: Only owner and admins can read/write
-      allow read, write: if request.auth != null 
-                   && (request.auth.uid == userId || exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+      // Private academic/verification documents: owner and super-admin only
+      allow read: if isOwnerOrAdmin(userId);
+      allow create, update: if isOwnerOrAdmin(userId)
+        && request.resource.size < 5 * 1024 * 1024
+        && isSafeDocOrImage();
+      allow delete: if isSuperAdmin();
     }
 
     match /nids/{userId}/{allPaths=**} {
-      // Sensitive NID data: Only owner and admins can read/write
-      // Max size 5MB, images or PDFs
-      allow read, write: if request.auth != null 
-                   && (request.auth.uid == userId || exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
-      allow write: if request.resource.size < 5 * 1024 * 1024
-                   && (request.resource.contentType.matches('image/.*') || request.resource.contentType == 'application/pdf');
+      // Sensitive NID data: owner and super-admin only, strict size & MIME checks combined in one rule
+      allow read: if isOwnerOrAdmin(userId);
+      allow create, update: if isOwnerOrAdmin(userId)
+        && request.resource.size < 5 * 1024 * 1024
+        && isSafeDocOrImage();
+      allow delete: if isSuperAdmin();
     }
   }
 }

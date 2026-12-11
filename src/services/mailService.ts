@@ -73,9 +73,17 @@ export async function sendWelcomeMail(data: WelcomeEmailData) {
       profileUrl: data.profileUrl || (data.userId && data.role === 'tutor' ? `${data.baseUrl || origin}/teachers/${data.userId}` : undefined),
     };
 
+    const idToken = await auth.currentUser?.getIdToken().catch(() => null);
+    if (!idToken) {
+      return { success: false, error: 'Authentication required to send welcome email.' };
+    }
+
     const res = await fetch('/api/mail/send-welcome', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
       body: JSON.stringify(payload),
     });
     const result = await res.json();

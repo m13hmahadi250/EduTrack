@@ -1790,7 +1790,8 @@ async function runTests() {
           assert.equal(studentDashSrc.includes("isTutorEligibleForStudentSearch"), true);
           assert.equal(teacherProfileSrc.includes("sanitizeTutorProfileForViewer"), true);
           assert.equal(teacherProfileSrc.includes("photoUnlocked: canViewPhoto"), true);
-          assert.equal(rulesSrc.includes("allow read: if isSignedIn() || resource.data.role == 'tutor';"), true);
+          assert.equal(rulesSrc.includes("resource.data.role == 'tutor' &&"), true);
+          assert.equal(rulesSrc.includes("resource.data.isVerified == true"), true);
 
           // Live read-only Firestore check verifying real tutor records remain intact (if network reachable)
           const fbConfig = JSON.parse(fs.readFileSync(path.resolve("firebase-applet-config.json"), "utf-8"));
@@ -2642,66 +2643,132 @@ async function runTests() {
           assert.equal(bulkText.includes("Verification Approved"), true);
         });
 
-        await test("Welcome email endpoint enforces idempotency for automatic signup triggers while allowing admin forceSend", async () => {
-          const beforeCount = sentEmails.length;
-
-          // First automatic welcome email for a new user -> sent
-          const firstRes = await fetch(`${srvA.baseUrl}/api/mail/send-welcome`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              name: "Nadia Rahman",
-              email: "nadia.welcome@edutrack.bd",
-              role: "student",
-              accountType: "guardian",
-              userId: "usr_nadia_001",
-              district: "Dhaka",
-            }),
+        await test("Welcome email endpoint enforces auth, prevents relay abuse, keeps signup idempotency, and allows admin forceSend", async () => {
+          const welcomeEmails: Array<{ toEmail: string; subject: string; htmlContent: string; textContent: string }> = [];
+          const welcomeApp = createApp({
+            emailSender: async (params) => {
+              welcomeEmails.push({
+                toEmail: params.toEmail,
+                subject: params.subject,
+                htmlContent: params.htmlContent,
+                textContent: params.textContent,
+              });
+              return { success: true, messageId: `welcome-${welcomeEmails.length}` };
+            },
+            verifyIdToken: async (token) => {
+              if (token === "tok_nadia") {
+                return { uid: "usr_nadia_001", email: "nadia.welcome@edutrack.bd", emailVerified: true };
+              }
+              if (token === "tok_admin") {
+                return { uid: "usr_admin_001", email: "edutrackbangladesh@gmail.com", emailVerified: true };
+              }
+              throw new Error("Invalid token");
+            },
+            mediaStore: {
+              getUserRoleAndStatus: async (uid) => {
+                if (uid === "usr_admin_001") return { role: "admin", isBlocked: false };
+                return { role: "student", isBlocked: false };
+              },
+              getTutorPhotoSource: async () => null,
+              hasConfirmedSession: async () => false,
+            },
           });
-          assert.equal(firstRes.status, 200);
-          const firstData = await firstRes.json();
-          assert.equal(firstData.success, true);
-          assert.equal(Boolean(firstData.alreadySent), false);
-          assert.equal(sentEmails.length, beforeCount + 1);
-          assert.equal(sentEmails[sentEmails.length - 1].subject, "Welcome to EduTrack! | EduTrack Bangladesh");
-          assert.equal(sentEmails[sentEmails.length - 1].htmlContent.includes("GETTING STARTED AS A GUARDIAN"), true);
+          const welcomeSrv = await startTestServer(welcomeApp);
 
-          // Second automatic call for same user (e.g. page reload or listener re-fire) -> skipped idempotently
-          const dupRes = await fetch(`${srvA.baseUrl}/api/mail/send-welcome`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              name: "Nadia Rahman",
-              email: "nadia.welcome@edutrack.bd",
-              role: "student",
-              accountType: "guardian",
-              userId: "usr_nadia_001",
-            }),
-          });
-          assert.equal(dupRes.status, 200);
-          const dupData = await dupRes.json();
-          assert.equal(dupData.success, true);
-          assert.equal(dupData.alreadySent, true);
-          assert.equal(sentEmails.length, beforeCount + 1);
+          try {
+            // 1. Unauthenticated caller must be rejected (401)
+            const unauthRes = await fetch(`${welcomeSrv.baseUrl}/api/mail/send-welcome`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ email: "nadia.welcome@edutrack.bd", name: "Nadia Rahman" }),
+            });
+            assert.equal(unauthRes.status, 401);
+            assert.equal(welcomeEmails.length, 0);
 
-          // Explicit admin resend with forceSend: true -> dispatches
-          const adminRes = await fetch(`${srvA.baseUrl}/api/mail/send-welcome`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              name: "Nadia Rahman",
-              email: "nadia.welcome@edutrack.bd",
-              role: "student",
-              accountType: "guardian",
-              userId: "usr_nadia_001",
-              forceSend: true,
-            }),
-          });
-          assert.equal(adminRes.status, 200);
-          const adminData = await adminRes.json();
-          assert.equal(adminData.success, true);
-          assert.equal(Boolean(adminData.alreadySent), false);
-          assert.equal(sentEmails.length, beforeCount + 2);
+            // 2. Non-admin cannot spam someone else's email (403)
+            const spoofRes = await fetch(`${welcomeSrv.baseUrl}/api/mail/send-welcome`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json", Authorization: "Bearer tok_nadia" },
+              body: JSON.stringify({ email: "victim@example.com", name: "Victim" }),
+            });
+            assert.equal(spoofRes.status, 403);
+            assert.equal(welcomeEmails.length, 0);
+
+            // 3. First automatic welcome email for signed-in user -> sent, phishing baseUrl sanitized
+            const firstRes = await fetch(`${welcomeSrv.baseUrl}/api/mail/send-welcome`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json", Authorization: "Bearer tok_nadia" },
+              body: JSON.stringify({
+                name: "Nadia Rahman",
+                email: "nadia.welcome@edutrack.bd",
+                role: "student",
+                accountType: "guardian",
+                userId: "usr_nadia_001",
+                district: "Dhaka",
+                baseUrl: "https://evil-phishing.example",
+              }),
+            });
+            assert.equal(firstRes.status, 200);
+            const firstData = await firstRes.json();
+            assert.equal(firstData.success, true);
+            assert.equal(Boolean(firstData.alreadySent), false);
+            assert.equal(welcomeEmails.length, 1);
+            assert.equal(welcomeEmails[0].subject, "Welcome to EduTrack! | EduTrack Bangladesh");
+            assert.equal(welcomeEmails[0].htmlContent.includes("GETTING STARTED AS A GUARDIAN"), true);
+            assert.equal(welcomeEmails[0].htmlContent.includes("evil-phishing.example"), false);
+            assert.equal(welcomeEmails[0].htmlContent.includes("https://edutrackbd.vercel.app"), true);
+
+            // 4. Second automatic call for same user -> skipped idempotently
+            const dupRes = await fetch(`${welcomeSrv.baseUrl}/api/mail/send-welcome`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json", Authorization: "Bearer tok_nadia" },
+              body: JSON.stringify({
+                name: "Nadia Rahman",
+                email: "nadia.welcome@edutrack.bd",
+                role: "student",
+                accountType: "guardian",
+                userId: "usr_nadia_001",
+              }),
+            });
+            assert.equal(dupRes.status, 200);
+            const dupData = await dupRes.json();
+            assert.equal(dupData.success, true);
+            assert.equal(dupData.alreadySent, true);
+            assert.equal(welcomeEmails.length, 1);
+
+            // 5. Non-admin cannot use forceSend or customMessage (403)
+            const nonAdminForceRes = await fetch(`${welcomeSrv.baseUrl}/api/mail/send-welcome`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json", Authorization: "Bearer tok_nadia" },
+              body: JSON.stringify({
+                name: "Nadia Rahman",
+                email: "nadia.welcome@edutrack.bd",
+                forceSend: true,
+              }),
+            });
+            assert.equal(nonAdminForceRes.status, 403);
+
+            // 6. Explicit admin resend with forceSend: true -> dispatches
+            const adminRes = await fetch(`${welcomeSrv.baseUrl}/api/mail/send-welcome`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json", Authorization: "Bearer tok_admin" },
+              body: JSON.stringify({
+                name: "Nadia Rahman",
+                email: "nadia.welcome@edutrack.bd",
+                role: "student",
+                accountType: "guardian",
+                userId: "usr_nadia_001",
+                forceSend: true,
+              }),
+            });
+            assert.equal(adminRes.status, 200);
+            const adminData = await adminRes.json();
+            assert.equal(adminData.success, true);
+            assert.equal(Boolean(adminData.alreadySent), false);
+            assert.equal(welcomeEmails.length, 2);
+          } finally {
+            await new Promise<void>((resolve) => welcomeSrv.server.close(() => resolve()));
+          }
         });
 
         await test("Selective Bangla–English UI integration loads Noto Sans Bengali, renders natural Bangla helpers, and adds zero language switcher toggles", () => {
@@ -5413,7 +5480,7 @@ async function runTests() {
           assert.equal(rulesSrc.includes("existing().get('studentPermissionGranted', false) == true"), true);
           assert.equal(rulesSrc.includes("incoming().diff(existing()).affectedKeys().hasOnly(['isRead'])"), true);
           assert.equal(rulesSrc.includes("affectedKeys().hasOnly(['applications', 'status'])"), false);
-          assert.equal(rulesSrc.includes("affectedKeys().hasOnly(['applications']) && isApprovedTutor()"), true);
+          assert.equal(rulesSrc.replace(/\s+/g, " ").includes("affectedKeys().hasOnly(['applications']) && isApprovedTutor()"), true);
         });
 
         await test("POST /api/mail/send-custom and POST /api/mail/send-bulk strictly enforce Admin authentication", async () => {
@@ -6281,6 +6348,161 @@ async function runTests() {
           assert.equal(mapSrc.includes("user.nidStatus === 'approved' && user.academicStatus === 'approved'"), false);
           assert.equal(bulkSrc.includes("getTutorVerificationStatus"), true);
           assert.equal(bulkSrc.includes("u.nidStatus === 'approved' && u.academicStatus === 'approved'"), false);
+        });
+
+        await test("Security Hardening Audit: CORS allowlist, FCM auth, SSRF block, blocked-user uploads, live GPS revocation, and hardened Firestore/Storage rules", async () => {
+          // 1. Live GPS coordinates revoke immediately once session completes, cancels, or tracking turns off
+          const { sanitizeTutorProfileForViewer, canViewTutorLiveLocation } = await import("../shared/tutorPrivacy");
+          const gpsTutor = {
+            id: "tutor_gps_1",
+            name: "Farhan Ahmed",
+            role: "tutor",
+            isVerified: true,
+            isTrackingOn: true,
+            phone: "01711223344",
+            email: "farhan@edutrack.bd",
+            location: { lat: 23.8103, lng: 90.4125 },
+            lastLocation: { lat: 23.8103, lng: 90.4125, timestamp: new Date().toISOString() },
+          };
+          const studentViewer = { id: "student_gps_1", role: "student" as const };
+
+          const activeView = sanitizeTutorProfileForViewer(gpsTutor, studentViewer, [
+            { id: "s1", studentId: "student_gps_1", tutorId: "tutor_gps_1", status: "active" },
+          ]);
+          assert.deepEqual(activeView.tutor?.location, gpsTutor.location);
+          assert.equal(canViewTutorLiveLocation(studentViewer, "tutor_gps_1", [{ id: "s1", studentId: "student_gps_1", tutorId: "tutor_gps_1", status: "active" }], true), true);
+
+          // Completed session keeps contact unlocked, but immediately revokes live GPS tracking coordinates
+          const completedView = sanitizeTutorProfileForViewer(gpsTutor, studentViewer, [
+            { id: "s1", studentId: "student_gps_1", tutorId: "tutor_gps_1", status: "completed" },
+          ]);
+          assert.equal(completedView.contactUnlocked, true);
+          assert.equal(completedView.tutor?.location, undefined);
+          assert.equal(completedView.tutor?.lastLocation, undefined);
+
+          // Pending or cancelled session exposes neither contact nor GPS
+          const pendingView = sanitizeTutorProfileForViewer(gpsTutor, studentViewer, [
+            { id: "s1", studentId: "student_gps_1", tutorId: "tutor_gps_1", status: "requested_by_student" },
+          ]);
+          assert.equal(pendingView.contactUnlocked, false);
+          assert.equal(pendingView.tutor?.location, undefined);
+
+          // Tracking turned off hides GPS even on active session
+          const trackingOffView = sanitizeTutorProfileForViewer({ ...gpsTutor, isTrackingOn: false }, studentViewer, [
+            { id: "s1", studentId: "student_gps_1", tutorId: "tutor_gps_1", status: "active" },
+          ]);
+          assert.equal(trackingOffView.tutor?.location, undefined);
+
+          // 2. Runtime API security tests (CORS, FCM auth, SSRF protection, blocked user uploads)
+          const secApp = createApp({
+            verifyIdToken: async (token) => {
+              if (token === "tok_valid_student") return { uid: "stu_1", email: "student@edutrack.bd", emailVerified: true };
+              if (token === "tok_blocked_user") return { uid: "blk_1", email: "blocked@edutrack.bd", emailVerified: true };
+              if (token === "tok_ssrf_tutor") return { uid: "tutor_ssrf", email: "ssrf@edutrack.bd", emailVerified: true };
+              throw new Error("Invalid token");
+            },
+            mediaStore: {
+              getUserRoleAndStatus: async (uid) => {
+                if (uid === "blk_1") return { role: "tutor", isBlocked: true };
+                if (uid === "tutor_ssrf") return { role: "tutor", isBlocked: false };
+                return { role: "student", isBlocked: false };
+              },
+              getTutorPhotoSource: async (tutorId) => {
+                if (tutorId === "tutor_ssrf") {
+                  return { url: "https://169.254.169.254/latest/meta-data/iam" };
+                }
+                return null;
+              },
+              hasConfirmedSession: async () => true,
+            },
+          });
+          const secSrv = await startTestServer(secApp);
+
+          try {
+            // Untrusted Origin does NOT receive Access-Control-Allow-Origin
+            const badCors = await fetch(`${secSrv.baseUrl}/api/health`, {
+              headers: { Origin: "https://evil-attacker.example" },
+            });
+            assert.equal(badCors.headers.get("access-control-allow-origin"), null);
+
+            // Trusted EduTrack origin IS allowed
+            const goodCors = await fetch(`${secSrv.baseUrl}/api/health`, {
+              headers: { Origin: "https://edutrackbd.vercel.app" },
+            });
+            assert.equal(goodCors.headers.get("access-control-allow-origin"), "https://edutrackbd.vercel.app");
+            assert.equal(goodCors.headers.get("permissions-policy")?.includes("geolocation=(self)"), true);
+
+            // /api/save-fcm-token blocks unauthenticated (401) and invalid short tokens (400), accepts valid authed token (200)
+            const fcmUnauth = await fetch(`${secSrv.baseUrl}/api/save-fcm-token`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ token: "valid_length_fcm_device_token_1234567890" }),
+            });
+            assert.equal(fcmUnauth.status, 401);
+
+            const fcmShort = await fetch(`${secSrv.baseUrl}/api/save-fcm-token`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json", Authorization: "Bearer tok_valid_student" },
+              body: JSON.stringify({ token: "short" }),
+            });
+            assert.equal(fcmShort.status, 400);
+
+            const fcmOk = await fetch(`${secSrv.baseUrl}/api/save-fcm-token`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json", Authorization: "Bearer tok_valid_student" },
+              body: JSON.stringify({ token: "valid_length_fcm_device_token_1234567890" }),
+            });
+            assert.equal(fcmOk.status, 200);
+
+            // SSRF metadata IP blocked on /api/media/tutor-photo/:tutorId (403)
+            const ssrfRes = await fetch(`${secSrv.baseUrl}/api/media/tutor-photo/tutor_ssrf`, {
+              headers: { Authorization: "Bearer tok_ssrf_tutor" },
+            });
+            assert.equal(ssrfRes.status, 403);
+
+            // Blocked/suspended user cannot presign uploads (403)
+            const blockedPresign = await fetch(`${secSrv.baseUrl}/api/storage/presign`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json", Authorization: "Bearer tok_blocked_user" },
+              body: JSON.stringify({ fileName: "id.jpg", fileType: "image/jpeg", folder: "nid" }),
+            });
+            assert.equal(blockedPresign.status, 403);
+          } finally {
+            await new Promise<void>((resolve) => secSrv.server.close(() => resolve()));
+          }
+
+          // 3. Static hardening verification across firestore.rules, storage.rules, vercel.json, api/app.ts, and src/store.ts
+          const rulesSrc = fs.readFileSync(path.resolve("firestore.rules"), "utf-8");
+          const storageRulesSrc = fs.readFileSync(path.resolve("storage.rules"), "utf-8");
+          const vercelJsonSrc = fs.readFileSync(path.resolve("vercel.json"), "utf-8");
+          const apiSrc = fs.readFileSync(path.resolve("api/app.ts"), "utf-8");
+          const storeSrc = fs.readFileSync(path.resolve("src/store.ts"), "utf-8");
+
+          // No demo admin@gmail.com super-admin backdoor anywhere
+          assert.equal(rulesSrc.includes("admin@gmail.com"), false);
+          assert.equal(apiSrc.includes('"admin@gmail.com"'), false);
+          assert.equal(storeSrc.includes("admin@gmail.com"), false);
+
+          // Super-admin relies solely on verified Firebase Auth token email (no forged Firestore doc email fallback)
+          assert.equal(rulesSrc.includes("get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('email'"), false);
+          assert.equal(rulesSrc.includes("incoming().email.lower() == request.auth.token.get('email', '').lower()"), true);
+
+          // Session anti-tampering & referral anti-self-reward & class log verification guards
+          assert.equal(rulesSrc.includes("function studentOwnsTuition(tuitionId)"), true);
+          assert.equal(rulesSrc.includes("!(existing().status in ['cancelled', 'rejected'])"), true);
+          assert.equal(rulesSrc.includes("incoming().status in ['pending', 'joined']"), true);
+          assert.equal(rulesSrc.includes("existing().status == 'pending'"), true);
+
+          // storage.rules fixes unauthenticated OR'd write and enforces default-deny
+          assert.equal(storageRulesSrc.includes("allow read, write: if false;"), true);
+          assert.equal(storageRulesSrc.includes("allow read: if true;"), false);
+          const nidBlock = storageRulesSrc.slice(storageRulesSrc.indexOf("match /nids/"));
+          assert.equal((nidBlock.match(/allow\s+(create|write)/g) || []).length, 1);
+
+          // vercel.json enforces HSTS, nosniff, Referrer-Policy, Permissions-Policy
+          assert.equal(vercelJsonSrc.includes("Strict-Transport-Security"), true);
+          assert.equal(vercelJsonSrc.includes("X-Content-Type-Options"), true);
+          assert.equal(vercelJsonSrc.includes("Permissions-Policy"), true);
         });
       } finally {
         await new Promise<void>((resolve) => srvA.server.close(() => resolve()));

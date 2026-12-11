@@ -29,20 +29,17 @@ service cloud.firestore {
 
     function isSuperAdmin() {
       return isSignedIn() && (
-        request.auth.token.get('email', '') == 'edutrackbangladesh@gmail.com' ||
-        request.auth.token.get('email', '') == 'm13hmahadi.personal@gmail.com' ||
-        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) && 
-         (get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('email', '') == 'edutrackbangladesh@gmail.com' ||
-          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('email', '') == 'm13hmahadi.personal@gmail.com'))
+        request.auth.token.get('email', '').lower() == 'edutrackbangladesh@gmail.com' ||
+        request.auth.token.get('email', '').lower() == 'm13hmahadi.personal@gmail.com'
       );
     }
 
     function isAdmin() {
       return isSignedIn() && (
         isSuperAdmin() ||
-        request.auth.token.get('email', '') == 'admin@gmail.com' ||
-        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) && 
-         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', '') == 'admin')
+        (exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', '') == 'admin' &&
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('isBlocked', false) != true)
       );
     }
 
@@ -120,11 +117,25 @@ service cloud.firestore {
                (data.get('location', null) == null || (data.location is map && data.location.lat is number && data.location.lng is number));
       }
 
-      allow read: if isSignedIn() || resource.data.role == 'tutor';
+      allow get: if isSignedIn() || (
+        resource.data.role == 'tutor' &&
+        resource.data.isVerified == true &&
+        resource.data.get('isBlocked', false) != true
+      );
 
-      allow create: if isOwner(userId) && isValidUser(incoming()) && 
+      allow list: if isSignedIn() || (
+        resource.data.role == 'tutor' &&
+        resource.data.isVerified == true
+      );
+
+      allow create: if isOwner(userId) && isValidUser(incoming()) &&
+                    (request.auth.token.get('email', '') == '' ||
+                     incoming().email.lower() == request.auth.token.get('email', '').lower()) &&
                     (incoming().role != 'admin' || isSuperAdmin()) &&
                     (incoming().role != 'tutor' || incoming().isVerified == false || isSuperAdmin()) &&
+                    (incoming().balance == 0 || isSuperAdmin()) &&
+                    (incoming().get('totalRatings', 0) == 0 || isSuperAdmin()) &&
+                    (incoming().get('ratingSum', 0) == 0 || isSuperAdmin()) &&
                     incoming().get('isBlocked', false) == false &&
                     incoming().get('nidStatus', null) == null &&
                     incoming().get('academicStatus', null) == null &&
@@ -135,10 +146,12 @@ service cloud.firestore {
                     incoming().get('rejectionReason', null) == null;
 
       allow update: if isAdmin() || (
-                       (isOwner(userId) && isValidId(userId) && isValidUser(incoming()) && 
-                       (incoming().role == existing().role || isSuperAdmin()) && 
-                       incoming().email == existing().email && 
-                       (incoming().balance == existing().balance || (incoming().role == 'tutor' && incoming().balance < existing().balance) || isSuperAdmin()) && 
+                       (isOwner(userId) && isNotBlocked() && isValidId(userId) && isValidUser(incoming()) &&
+                       (incoming().role == existing().role || isSuperAdmin()) &&
+                       incoming().email == existing().email &&
+                       (incoming().balance == existing().balance ||
+                        (incoming().role == 'tutor' && incoming().balance >= 0 && incoming().balance < existing().balance) ||
+                        isSuperAdmin()) &&
                        (incoming().get('isBlocked', false) == existing().get('isBlocked', false) || isSuperAdmin()) &&
                        (incoming().isVerified == existing().isVerified || isSuperAdmin()) &&
                        (incoming().get('verificationMethod', null) == existing().get('verificationMethod', null) || isSuperAdmin()) &&
@@ -156,8 +169,11 @@ service cloud.firestore {
                        existing().role == 'tutor' &&
                        incoming().diff(existing()).affectedKeys().hasOnly(['rating', 'ratingSum', 'totalRatings']) &&
                        incoming().rating is number && incoming().rating >= 0 && incoming().rating <= 5 &&
-                       incoming().totalRatings is number && incoming().totalRatings >= existing().get('totalRatings', 0) &&
-                       incoming().ratingSum is number && incoming().ratingSum >= existing().get('ratingSum', 0)
+                       incoming().totalRatings is number &&
+                       incoming().totalRatings == existing().get('totalRatings', 0) + 1 &&
+                       incoming().ratingSum is number &&
+                       incoming().ratingSum >= existing().get('ratingSum', 0) + 1 &&
+                       incoming().ratingSum <= existing().get('ratingSum', 0) + 5
                     ));
 
       allow delete: if isAdmin();
@@ -165,7 +181,7 @@ service cloud.firestore {
       // Owner & Admin only private media and verification documents (profileImage, profilePhotoKey, NID, academic docs)
       match /private/{docId} {
         allow read: if isValidId(userId) && (isOwner(userId) || isAdmin());
-        allow create, update: if isValidId(userId) && (isOwner(userId) || isAdmin());
+        allow create, update: if isValidId(userId) && ((isOwner(userId) && isNotBlocked()) || isAdmin());
         allow delete: if isAdmin();
       }
     }
@@ -183,7 +199,7 @@ service cloud.firestore {
                data.tutorId is string && data.tutorId.size() <= 128 &&
                data.amount is number && data.amount > 0 &&
                data.transactionId is string && data.transactionId.size() <= 128 &&
-               data.status in ['pending', 'approved', 'rejected'] &&
+               data.status in ['pending', 'approved', 'rejected', 'cancelled'] &&
                data.date is string && data.date.size() <= 128 &&
                data.bKashNumber is string && data.bKashNumber.size() <= 128;
       }
@@ -192,17 +208,20 @@ service cloud.firestore {
       allow list: if isSignedIn() && resource.data.tutorId == request.auth.uid;
       allow list: if isSignedIn() && resource.data.studentId == request.auth.uid;
       allow get: if isAdmin() || (isSignedIn() && (resource.data.studentId == request.auth.uid || resource.data.tutorId == request.auth.uid));
-      
-      allow create: if isSignedIn() && isNotBlocked() && isValidId(paymentId) && isValidPayment(incoming()) && 
+
+      allow create: if isSignedIn() && isNotBlocked() && isValidId(paymentId) && isValidPayment(incoming()) &&
                     ((incoming().studentId == request.auth.uid && incoming().status == 'pending') ||
                      (incoming().tutorId == request.auth.uid && incoming().studentId == 'admin' && incoming().status == 'pending'));
 
       allow update: if (isAdmin() && isValidPayment(incoming())) || (
-        isSignedIn() && resource.data.studentId == request.auth.uid && 
+        isSignedIn() && isNotBlocked() &&
+        existing().studentId == request.auth.uid &&
+        existing().status == 'pending' &&
+        isValidPayment(incoming()) &&
         incoming().diff(existing()).affectedKeys().hasOnly(['status']) &&
         incoming().status == 'cancelled'
       );
-      
+
       allow delete: if isAdmin();
     }
 
@@ -212,17 +231,22 @@ service cloud.firestore {
         return data.keys().hasAll(['id', 'senderId', 'receiverId', 'participants', 'content', 'timestamp', 'isRead']) &&
                data.content is string && data.content.size() <= 5000 &&
                data.senderId == (request.method == 'create' ? request.auth.uid : existing().senderId) &&
+               isValidId(data.receiverId) &&
+               data.senderId != data.receiverId &&
+               data.participants is list &&
                data.participants.size() == 2 &&
+               (data.senderId in data.participants) &&
+               (data.receiverId in data.participants) &&
                (request.auth.uid in data.participants);
       }
 
       allow list: if isSignedIn() && request.auth.uid in resource.data.participants;
       allow get: if isSignedIn() && request.auth.uid in resource.data.participants;
-      
+
       allow create: if isSignedIn() && isNotBlocked() && isValidId(messageId) && isValidMessage(incoming());
-      
-      allow update: if isSignedIn() && (
-        (request.auth.uid == existing().receiverId && 
+
+      allow update: if isSignedIn() && isNotBlocked() && (
+        (request.auth.uid == existing().receiverId &&
          incoming().diff(existing()).affectedKeys().hasOnly(['isRead']) &&
          incoming().isRead == true)
       );
@@ -235,6 +259,7 @@ service cloud.firestore {
       function isValidSession(data) {
         return data.keys().hasAll(['id', 'studentId', 'tutorId', 'subject', 'status', 'scheduledTime']) &&
                isValidId(data.studentId) && isValidId(data.tutorId) &&
+               data.studentId != data.tutorId &&
                data.subject is string && data.subject.size() <= 200 &&
                data.status in ['scheduled', 'active', 'completed', 'cancelled', 'proposed_by_tutor', 'requested_by_student', 'rejected'] &&
                data.scheduledTime is string &&
@@ -247,23 +272,48 @@ service cloud.firestore {
                (data.get('statusUpdatedAt', null) == null || data.statusUpdatedAt is string);
       }
 
+      function studentOwnsTuition(tuitionId) {
+        return tuitionId is string && tuitionId.size() > 0 && (
+          (exists(/databases/$(database)/documents/tuitions/$(tuitionId)) &&
+           (get(/databases/$(database)/documents/tuitions/$(tuitionId)).data.get('studentId', '') == request.auth.uid ||
+            get(/databases/$(database)/documents/tuitions/$(tuitionId)).data.get('userId', '') == request.auth.uid)) ||
+          (exists(/databases/$(database)/documents/tuition_posts/$(tuitionId)) &&
+           (get(/databases/$(database)/documents/tuition_posts/$(tuitionId)).data.get('studentId', '') == request.auth.uid ||
+            get(/databases/$(database)/documents/tuition_posts/$(tuitionId)).data.get('userId', '') == request.auth.uid))
+        );
+      }
+
       allow list: if isAdmin() || (isSignedIn() && resource.data.tutorId == request.auth.uid) || (isSignedIn() && resource.data.studentId == request.auth.uid) || (resource.data.get('rating', 0) > 0);
       allow get: if isAdmin() || (isSignedIn() && (resource.data.studentId == request.auth.uid || resource.data.tutorId == request.auth.uid)) || (resource.data.get('rating', 0) > 0);
 
-      allow create: if isSignedIn() && isValidId(sessionId) && isValidSession(incoming()) && 
+      allow create: if isSignedIn() && isValidId(sessionId) && isValidSession(incoming()) &&
                     incoming().status in ['scheduled', 'proposed_by_tutor', 'requested_by_student'] && (
                       isAdmin() ||
                       (incoming().tutorId == request.auth.uid && incoming().status == 'proposed_by_tutor' && isApprovedTutor()) ||
-                      (incoming().studentId == request.auth.uid && isNotBlocked() && incoming().status in ['requested_by_student', 'scheduled'] && isVerifiedTutorUser(incoming().tutorId))
+                      (incoming().studentId == request.auth.uid && isNotBlocked() && isVerifiedTutorUser(incoming().tutorId) && (
+                        incoming().status == 'requested_by_student' ||
+                        (incoming().status == 'scheduled' && studentOwnsTuition(incoming().get('tuitionId', '')))
+                      ))
                     );
 
       allow update: if isAdmin() || (
-        isSignedIn() &&
+        isSignedIn() && isNotBlocked() &&
         (existing().studentId == request.auth.uid || existing().tutorId == request.auth.uid) &&
         isValidSession(incoming()) &&
         incoming().id == existing().id &&
         incoming().studentId == existing().studentId &&
         incoming().tutorId == existing().tutorId &&
+        // Terminal states (cancelled, rejected) are immutable for non-admins
+        !(existing().status in ['cancelled', 'rejected']) &&
+        // Completed sessions cannot revert status; only the student may submit rating/feedback once
+        (existing().status != 'completed' || (
+          incoming().status == 'completed' &&
+          existing().studentId == request.auth.uid &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['rating', 'feedback', 'studentDisplayName', 'statusUpdatedAt'])
+        )) &&
+        // Prevent self-confirmation of own pending proposal/request
+        !(existing().status == 'requested_by_student' && existing().studentId == request.auth.uid && incoming().status in ['scheduled', 'active']) &&
+        !(existing().status == 'proposed_by_tutor' && existing().tutorId == request.auth.uid && incoming().status in ['scheduled', 'active']) &&
         (existing().studentId == request.auth.uid ||
           incoming().get('studentPermissionGranted', null) == existing().get('studentPermissionGranted', null) ||
           incoming().get('studentPermissionGranted', null) == false) &&
@@ -327,8 +377,8 @@ service cloud.firestore {
       allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
       allow get: if isSignedIn() && resource.data.userId == request.auth.uid;
       
-      allow create: if isSignedIn() && isValidId(notificationId) && incoming().id == notificationId && isValidNotification(incoming());
-      
+      allow create: if isSignedIn() && isNotBlocked() && isValidId(notificationId) && incoming().id == notificationId && isValidNotification(incoming());
+
       allow update: if isAdmin() || (
         isSignedIn() &&
         existing().userId == request.auth.uid &&
@@ -337,7 +387,7 @@ service cloud.firestore {
         incoming().diff(existing()).affectedKeys().hasOnly(['isRead']) &&
         incoming().isRead is bool
       );
-      
+
       allow delete: if isAdmin();
     }
 
@@ -361,8 +411,8 @@ service cloud.firestore {
 
       allow get: if isAdmin() || (isSignedIn() && resource.data.actorId == request.auth.uid);
       allow list: if isAdmin() || (isSignedIn() && resource.data.actorId == request.auth.uid);
-      allow create: if isSignedIn() && isValidId(eventId) && incoming().id == eventId && isValidNotificationEvent(incoming()) && incoming().actorId == request.auth.uid;
-      allow update: if isSignedIn() && isValidNotificationEvent(incoming()) && resource.data.actorId == request.auth.uid && incoming().actorId == resource.data.actorId;
+      allow create: if isSignedIn() && isNotBlocked() && isValidId(eventId) && incoming().id == eventId && isValidNotificationEvent(incoming()) && incoming().actorId == request.auth.uid;
+      allow update: if isSignedIn() && isNotBlocked() && isValidNotificationEvent(incoming()) && resource.data.actorId == request.auth.uid && incoming().actorId == resource.data.actorId;
       allow delete: if false;
     }
 
@@ -388,18 +438,26 @@ service cloud.firestore {
       allow list: if isSignedIn() && resource.data.studentId == request.auth.uid;
       allow get: if isAdmin() || (isSignedIn() && (resource.data.studentId == request.auth.uid || resource.data.tutorId == request.auth.uid));
 
-      allow create: if isSignedIn() && isValidId(classLogId) && isValidClassLog(incoming()) &&
+      allow create: if isSignedIn() && isNotBlocked() && isValidId(classLogId) && isValidClassLog(incoming()) &&
                     (incoming().studentId == request.auth.uid || incoming().tutorId == request.auth.uid) &&
                     incoming().status == 'pending';
 
       allow update: if isAdmin() || (
-        isSignedIn() && isValidClassLog(incoming()) && (
-          (resource.data.tutorId == request.auth.uid && incoming().tutorId == request.auth.uid) ||
-          (resource.data.studentId == request.auth.uid && incoming().studentId == request.auth.uid)
+        isSignedIn() && isNotBlocked() && isValidClassLog(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().studentId == existing().studentId &&
+        incoming().tutorId == existing().tutorId && (
+          // Tutor may verify/dispute and add tutorNotes/homework
+          (resource.data.tutorId == request.auth.uid) ||
+          // Student may only edit their own notes while pending — never self-verify or dispute
+          (resource.data.studentId == request.auth.uid &&
+           existing().status == 'pending' &&
+           incoming().status == existing().status &&
+           incoming().diff(existing()).affectedKeys().hasOnly(['notes']))
         )
       );
 
-      allow delete: if isAdmin() || (isSignedIn() && (resource.data.studentId == request.auth.uid || resource.data.tutorId == request.auth.uid));
+      allow delete: if isAdmin() || (isSignedIn() && isNotBlocked() && (resource.data.studentId == request.auth.uid || resource.data.tutorId == request.auth.uid));
     }
 
     // --- Homework Assignments Collection ---
@@ -426,25 +484,28 @@ service cloud.firestore {
       allow list: if isAdmin() || (isSignedIn() && (resource.data.tutorId == request.auth.uid || resource.data.studentId == request.auth.uid));
       allow get: if isAdmin() || (isSignedIn() && (resource.data.tutorId == request.auth.uid || resource.data.studentId == request.auth.uid));
 
-      allow create: if isSignedIn() && isValidId(assignmentId) && isValidHomework(incoming()) &&
+      allow create: if isSignedIn() && isNotBlocked() && isValidId(assignmentId) && isValidHomework(incoming()) &&
                     incoming().tutorId == request.auth.uid;
 
       allow update: if isAdmin() || (
-        isSignedIn() && isValidHomework(incoming()) && (
-          (resource.data.tutorId == request.auth.uid && incoming().tutorId == request.auth.uid) ||
-          (resource.data.studentId == request.auth.uid && 
+        isSignedIn() && isNotBlocked() && isValidHomework(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().tutorId == existing().tutorId &&
+        incoming().studentId == existing().studentId && (
+          (resource.data.tutorId == request.auth.uid) ||
+          (resource.data.studentId == request.auth.uid &&
            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'submissionNotes', 'submissionFileUrl', 'submittedAt']) &&
            incoming().status in ['submitted'])
         )
       );
 
-      allow delete: if isAdmin() || (isSignedIn() && resource.data.tutorId == request.auth.uid);
+      allow delete: if isAdmin() || (isSignedIn() && isNotBlocked() && resource.data.tutorId == request.auth.uid);
     }
 
     // --- Typing Indicators ---
     match /typing/{userId} {
       allow read: if isSignedIn();
-      allow write: if isOwner(userId) && 
+      allow write: if isOwner(userId) && isNotBlocked() &&
                    (incoming().get('typingTo', null) == null || isValidId(incoming().typingTo));
     }
 
@@ -493,16 +554,22 @@ service cloud.firestore {
       allow list: if isAdmin() || (isSignedIn() && resource.data.referrerId == request.auth.uid);
       allow get: if isAdmin() || (isSignedIn() && resource.data.referrerId == request.auth.uid);
       
-      allow create: if isSignedIn() && isValidId(referralId) && isValidReferral(incoming()) && 
-                    (incoming().referrerId == request.auth.uid);
-                    
+      allow create: if isSignedIn() && isNotBlocked() && isValidId(referralId) && isValidReferral(incoming()) &&
+                    incoming().referrerId == request.auth.uid &&
+                    incoming().status == 'pending' &&
+                    incoming().get('rewardType', null) == null &&
+                    incoming().get('rewardValue', null) == null &&
+                    incoming().get('rewardedAt', null) == null;
+
+      // Only Admins may grant referral rewards; non-admins cannot set status='rewarded' or reward fields
       allow update: if isAdmin() || (
-        isSignedIn() && isValidReferral(incoming()) && 
-        incoming().referrerId == request.auth.uid && 
+        isSignedIn() && isNotBlocked() && isValidReferral(incoming()) &&
+        incoming().referrerId == request.auth.uid &&
         incoming().referrerId == existing().referrerId &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['refereeId', 'status', 'rewardType', 'rewardValue', 'rewardedAt'])
+        incoming().status in ['pending', 'joined'] &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['refereeId', 'status'])
       );
-      
+
       allow delete: if isAdmin();
     }
 
@@ -537,7 +604,11 @@ service cloud.firestore {
       allow update: if isAdmin() || (isSignedIn() && isNotBlocked() && (
         resource.data.get('studentId', '') == request.auth.uid ||
         resource.data.get('userId', '') == request.auth.uid ||
-        (incoming().diff(existing()).affectedKeys().hasOnly(['applications']) && isApprovedTutor())
+        (incoming().diff(existing()).affectedKeys().hasOnly(['applications']) &&
+         isApprovedTutor() &&
+         incoming().applications is list &&
+         incoming().applications.size() >= existing().get('applications', []).size() &&
+         incoming().applications.size() <= 100)
       ));
       allow delete: if isAdmin() || (isSignedIn() && isNotBlocked() && (
         resource.data.get('studentId', '') == request.auth.uid ||
@@ -551,7 +622,11 @@ service cloud.firestore {
       allow update: if isAdmin() || (isSignedIn() && isNotBlocked() && (
         resource.data.get('studentId', '') == request.auth.uid ||
         resource.data.get('userId', '') == request.auth.uid ||
-        (incoming().diff(existing()).affectedKeys().hasOnly(['applications']) && isApprovedTutor())
+        (incoming().diff(existing()).affectedKeys().hasOnly(['applications']) &&
+         isApprovedTutor() &&
+         incoming().applications is list &&
+         incoming().applications.size() >= existing().get('applications', []).size() &&
+         incoming().applications.size() <= 100)
       ));
       allow delete: if isAdmin() || (isSignedIn() && isNotBlocked() && (
         resource.data.get('studentId', '') == request.auth.uid ||
@@ -605,17 +680,17 @@ service cloud.firestore {
       allow list: if isAdmin() || (isSignedIn() && resource.data.guardianId == request.auth.uid);
       allow get: if isAdmin() || (isSignedIn() && resource.data.guardianId == request.auth.uid);
 
-      allow create: if isSignedIn() && isValidId(profileId) && isValidStudentProfile(incoming()) &&
+      allow create: if isSignedIn() && isNotBlocked() && isValidId(profileId) && isValidStudentProfile(incoming()) &&
                     incoming().guardianId == request.auth.uid;
 
       allow update: if isAdmin() || (
-        isSignedIn() &&
+        isSignedIn() && isNotBlocked() &&
         resource.data.guardianId == request.auth.uid &&
         incoming().guardianId == resource.data.guardianId &&
         isValidStudentProfile(incoming())
       );
 
-      allow delete: if isAdmin() || (isSignedIn() && resource.data.guardianId == request.auth.uid);
+      allow delete: if isAdmin() || (isSignedIn() && isNotBlocked() && resource.data.guardianId == request.auth.uid);
     }
   }
 }

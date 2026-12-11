@@ -100,6 +100,7 @@ async function fetchLiveDataFromFirestore(): Promise<{
       const qTutors = query(
         collection(db, "users"),
         where("role", "==", "tutor"),
+        where("isVerified", "==", true),
         limit(300)
       );
       const snap = await getDocs(qTutors);

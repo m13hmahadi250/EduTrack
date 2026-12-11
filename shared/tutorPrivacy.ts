@@ -172,6 +172,26 @@ export function getViewerTutorBookingStatus(
 /**
  * Prevents duplicate pending/active booking requests between the same student and tutor.
  */
+export const LIVE_TRACKING_STATUSES = new Set<SessionSummary['status']>(['active', 'scheduled']);
+
+export function canViewTutorLiveLocation(
+  viewer: ViewerContext | null | undefined,
+  tutorId: string,
+  sessions: SessionSummary[] = [],
+  isTrackingOn?: boolean
+): boolean {
+  if (!viewer || !tutorId) return false;
+  if (viewer.role === 'admin') return true;
+  if (viewer.id === tutorId) return true;
+  if (isTrackingOn === false) return false;
+  return sessions.some(
+    (s) =>
+      s.studentId === viewer.id &&
+      s.tutorId === tutorId &&
+      LIVE_TRACKING_STATUSES.has(s.status)
+  );
+}
+
 export function hasActiveOrPendingBooking<T extends SessionSummary>(
   studentId: string,
   tutorId: string,
@@ -230,8 +250,14 @@ export function sanitizeTutorProfileForViewer<T extends Record<string, any>>(
     for (const key of OWNER_ADMIN_ONLY_MEDIA_KEYS) {
       delete sanitized[key];
     }
-    // Strip fine-grained GPS coordinates for public guests unless confirmed or tracking on own session
-    if (!contactUnlocked) {
+    // Strip fine-grained GPS coordinates unless viewer has an active/scheduled session while live tracking is enabled
+    const liveLocationUnlocked = canViewTutorLiveLocation(
+      viewer,
+      tutorId,
+      sessions,
+      rawTutor.isTrackingOn
+    );
+    if (!liveLocationUnlocked) {
       delete sanitized.location;
       delete sanitized.lastLocation;
     }

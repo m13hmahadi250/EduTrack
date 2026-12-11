@@ -2105,51 +2105,9 @@ export const useAppStore = create<AppState>((set, get) => {
       });
     },
 
-    loginAsDemo: async (role: Role) => {
-      set({ isLoading: true });
-      const demoAccounts = {
-        student: { email: 'student@gmail.com', password: 'password123' },
-        tutor: { email: 'teacher@gmail.com', password: 'password123' },
-        admin: { email: 'admin@gmail.com', password: 'password123' }
-      };
-
-      const { email, password } = demoAccounts[role];
-      try {
-        await signInWithEmailAndPassword(auth, email, password);
-      } catch (error: any) {
-        // Only attempt signup if the user definitely does not exist
-        if (error.code === 'auth/user-not-found') {
-          try {
-            await get().signup({ 
-              email, 
-              name: `Demo ${role.charAt(0).toUpperCase() + role.slice(1)}`,
-              role,
-              phone: '01700000000'
-            }, password);
-          } catch (signupErr) {
-            set({ isLoading: false });
-            throw signupErr;
-          }
-        } else if (error.code === 'auth/invalid-credential' || error.code === 'auth/wrong-password') {
-          try {
-            await get().signup({ 
-              email, 
-              name: `Demo ${role.charAt(0).toUpperCase() + role.slice(1)}`,
-              role,
-              phone: '01700000000'
-            }, password);
-          } catch (signupError: any) {
-            set({ isLoading: false });
-            if (signupError.message?.includes('auth/email-already-in-use') || signupError.code === 'auth/email-already-in-use') {
-              throw new Error(`Demo account ${email} exists with a different password. Please use the standard login or contact support.`);
-            }
-            throw signupError;
-          }
-        } else {
-          set({ isLoading: false });
-          throw error;
-        }
-      }
+    loginAsDemo: async (_role: Role) => {
+      set({ isLoading: false });
+      throw new Error('Quick demo login is disabled for security. Please sign in with your verified EduTrack account.');
     },
 
     logout: async () => {
@@ -2206,7 +2164,7 @@ export const useAppStore = create<AppState>((set, get) => {
 
           // Determine authorized role before Auth/Firestore operations
           let finalRole: Role = userData.role === 'tutor' ? 'tutor' : 'student';
-          if (cleanEmail === 'admin@gmail.com' || cleanEmail === 'edutrackbangladesh@gmail.com' || cleanEmail === 'm13hmahadi.personal@gmail.com') {
+          if (cleanEmail === 'edutrackbangladesh@gmail.com' || cleanEmail === 'm13hmahadi.personal@gmail.com') {
             finalRole = 'admin';
           }
 
@@ -3023,23 +2981,34 @@ export const useAppStore = create<AppState>((set, get) => {
     },
 
     toggleTracking: async (id, isOn) => {
-      if (isSyntheticPreviewUserId(id) || isAdminPreviewActive(get().currentUser, get().adminPreviewRole)) {
+      const current = get().currentUser;
+      if (isSyntheticPreviewUserId(id) || isAdminPreviewActive(current, get().adminPreviewRole)) {
         get().showAdminPreviewNotice();
+        return;
+      }
+      if (!current || (current.id !== id && current.role !== 'admin')) {
         return;
       }
       try {
         await updateDoc(doc(db, 'users', id), { isTrackingOn: isOn });
-        
-        // Notify students who have payments with this tutor
-        const tutor = get().users.find(u => u.id === id);
+
+        // Notify ONLY students with an active or scheduled session with this tutor (never historical/cancelled)
+        const tutor = get().users.find(u => u.id === id) || current;
         if (isOn && tutor) {
-          const relevantPayments = get().payments.filter(p => p.tutorId === id);
-          const studentIds = Array.from(new Set(relevantPayments.map(p => p.studentId)));
-          
-          for (const sId of studentIds) {
+          const activeStudentIds = Array.from(
+            new Set(
+              get()
+                .sessions.filter(
+                  (s) => s.tutorId === id && (s.status === 'active' || s.status === 'scheduled')
+                )
+                .map((s) => s.studentId)
+            )
+          );
+
+          for (const sId of activeStudentIds) {
             await get().sendNotification(
-              sId, 
-              'Session In Transit', 
+              sId,
+              'Session In Transit',
               `${tutor.name} has started broadcasting their live location.`,
               'success'
             );
@@ -3418,38 +3387,77 @@ export const useAppStore = create<AppState>((set, get) => {
     },
 
     approvePayment: async (id) => {
+      const actor = get().currentUser;
+      if (isAdminPreviewActive(actor, get().adminPreviewRole)) {
+        get().showAdminPreviewNotice();
+        return;
+      }
+      if (!actor || actor.role !== 'admin') {
+        throw new Error('Only administrators can approve payments.');
+      }
+      const lockKey = `pay_approve_${id}`;
+      if (bookingInFlightKeys.has(lockKey)) return;
       const payment = get().payments.find(p => p.id === id);
-      if (!payment) return;
+      if (!payment || payment.status !== 'pending') return;
 
+      bookingInFlightKeys.add(lockKey);
       try {
         await updateDoc(doc(db, 'payments', id), { status: 'approved' });
         await updateDoc(doc(db, 'users', payment.tutorId), {
           balance: increment(payment.amount)
         });
-        
+
         await get().sendNotification(payment.studentId, 'Payment Approved', `Your payment of ৳${payment.amount} has been cleared.`, 'success');
         await get().sendNotification(payment.tutorId, 'Balance Updated', `৳${payment.amount} has been added to your teaching wallet.`, 'success');
       } catch (error) {
         handleFirestoreError(error, OperationType.WRITE, 'payments/approval');
+      } finally {
+        bookingInFlightKeys.delete(lockKey);
       }
     },
 
     rejectPayment: async (id) => {
+      const actor = get().currentUser;
+      if (isAdminPreviewActive(actor, get().adminPreviewRole)) {
+        get().showAdminPreviewNotice();
+        return;
+      }
+      if (!actor || actor.role !== 'admin') {
+        throw new Error('Only administrators can reject payments.');
+      }
+      const lockKey = `pay_reject_${id}`;
+      if (bookingInFlightKeys.has(lockKey)) return;
       const payment = get().payments.find(p => p.id === id);
-      if (!payment) return;
+      if (!payment || payment.status !== 'pending') return;
+
+      bookingInFlightKeys.add(lockKey);
       try {
         await updateDoc(doc(db, 'payments', id), { status: 'rejected' });
         await get().sendNotification(payment.studentId, 'Payment Rejected', `Your payment of ৳${payment.amount} could not be verified.`, 'error');
       } catch (error) {
         handleFirestoreError(error, OperationType.UPDATE, `payments/${id}`);
+      } finally {
+        bookingInFlightKeys.delete(lockKey);
       }
     },
 
     approveWithdrawal: async (id, adminNote?: string) => {
+      const actor = get().currentUser;
+      if (isAdminPreviewActive(actor, get().adminPreviewRole)) {
+        get().showAdminPreviewNotice();
+        return;
+      }
+      if (!actor || actor.role !== 'admin') {
+        throw new Error('Only administrators can approve withdrawals.');
+      }
+      const lockKey = `wd_approve_${id}`;
+      if (bookingInFlightKeys.has(lockKey)) return;
       const withdrawal = get().withdrawals.find(w => w.id === id);
-      if (!withdrawal) return;
+      if (!withdrawal || withdrawal.status !== 'pending') return;
+
+      bookingInFlightKeys.add(lockKey);
       try {
-        await updateDoc(doc(db, 'withdrawals', id), { 
+        await updateDoc(doc(db, 'withdrawals', id), {
           status: 'approved',
           adminNote: adminNote || 'Batch payment processed successfully.'
         });
@@ -3466,21 +3474,35 @@ export const useAppStore = create<AppState>((set, get) => {
         });
 
         await get().sendNotification(
-          withdrawal.tutorId, 
-          'Withdrawal Processed', 
-          `Your withdrawal of ৳${withdrawal.amount} has been approved and sent via ${withdrawal.paymentMethod?.toUpperCase() || 'bKash'}.`, 
+          withdrawal.tutorId,
+          'Withdrawal Processed',
+          `Your withdrawal of ৳${withdrawal.amount} has been approved and sent via ${withdrawal.paymentMethod?.toUpperCase() || 'bKash'}.`,
           'success'
         );
       } catch (error) {
         handleFirestoreError(error, OperationType.UPDATE, `withdrawals/${id}`);
+      } finally {
+        bookingInFlightKeys.delete(lockKey);
       }
     },
 
     rejectWithdrawal: async (id, reason?: string) => {
+      const actor = get().currentUser;
+      if (isAdminPreviewActive(actor, get().adminPreviewRole)) {
+        get().showAdminPreviewNotice();
+        return;
+      }
+      if (!actor || actor.role !== 'admin') {
+        throw new Error('Only administrators can reject withdrawals.');
+      }
+      const lockKey = `wd_reject_${id}`;
+      if (bookingInFlightKeys.has(lockKey)) return;
       const withdrawal = get().withdrawals.find(w => w.id === id);
-      if (!withdrawal) return;
+      if (!withdrawal || withdrawal.status !== 'pending') return;
+
+      bookingInFlightKeys.add(lockKey);
       try {
-        await updateDoc(doc(db, 'withdrawals', id), { 
+        await updateDoc(doc(db, 'withdrawals', id), {
           status: 'rejected',
           adminNote: reason || 'Information mismatch or insufficient verified sessions.'
         });
@@ -3488,13 +3510,15 @@ export const useAppStore = create<AppState>((set, get) => {
           balance: increment(withdrawal.amount)
         });
         await get().sendNotification(
-          withdrawal.tutorId, 
-          'Withdrawal Rejected', 
-          `Withdrawal of ৳${withdrawal.amount} was rejected. Reason: ${reason || 'Contact support'}. Funds returned to wallet.`, 
+          withdrawal.tutorId,
+          'Withdrawal Rejected',
+          `Withdrawal of ৳${withdrawal.amount} was rejected. Reason: ${reason || 'Contact support'}. Funds returned to wallet.`,
           'error'
         );
       } catch (error) {
         handleFirestoreError(error, OperationType.UPDATE, `withdrawals/${id}`);
+      } finally {
+        bookingInFlightKeys.delete(lockKey);
       }
     },
 
@@ -3613,12 +3637,23 @@ export const useAppStore = create<AppState>((set, get) => {
     },
 
     acceptSession: async (id) => {
-      if (isAdminPreviewActive(get().currentUser, get().adminPreviewRole)) {
+      const current = get().currentUser;
+      if (isAdminPreviewActive(current, get().adminPreviewRole)) {
         get().showAdminPreviewNotice();
         return;
       }
+      if (!current) return;
       try {
         const s = get().sessions.find((x) => x.id === id);
+        if (s) {
+          if (['completed', 'cancelled', 'rejected'].includes(s.status)) return;
+          if (s.status === 'requested_by_student' && current.id === s.studentId && current.role !== 'admin') {
+            throw new Error('Only the tutor can accept a student session request.');
+          }
+          if (s.status === 'proposed_by_tutor' && current.id === s.tutorId && current.role !== 'admin') {
+            throw new Error('Only the student or guardian can accept a tutor proposal.');
+          }
+        }
         const nowIso = new Date().toISOString();
         const updates: Partial<Session> = {
           status: 'scheduled',
@@ -3657,12 +3692,15 @@ export const useAppStore = create<AppState>((set, get) => {
     },
 
     rejectSession: async (id) => {
-      if (isAdminPreviewActive(get().currentUser, get().adminPreviewRole)) {
+      const current = get().currentUser;
+      if (isAdminPreviewActive(current, get().adminPreviewRole)) {
         get().showAdminPreviewNotice();
         return;
       }
+      if (!current) return;
       try {
         const s = get().sessions.find((x) => x.id === id);
+        if (s && ['completed', 'cancelled', 'rejected'].includes(s.status)) return;
         const nowIso = new Date().toISOString();
         await updateDoc(doc(db, 'sessions', id), {
           status: 'rejected',
@@ -3685,12 +3723,20 @@ export const useAppStore = create<AppState>((set, get) => {
     },
 
     confirmTrialSession: async (sessionId) => {
-      if (isAdminPreviewActive(get().currentUser, get().adminPreviewRole)) {
+      const current = get().currentUser;
+      if (isAdminPreviewActive(current, get().adminPreviewRole)) {
         get().showAdminPreviewNotice();
         return;
       }
       const s = get().sessions.find((x) => x.id === sessionId);
-      if (!s) return;
+      if (!s || !current) return;
+      if (['completed', 'cancelled', 'rejected'].includes(s.status)) return;
+      if (s.status === 'requested_by_student' && current.id === s.studentId && current.role !== 'admin') {
+        throw new Error('Waiting for tutor confirmation on your proposed trial time.');
+      }
+      if (s.status === 'proposed_by_tutor' && current.id === s.tutorId && current.role !== 'admin') {
+        throw new Error('Waiting for student confirmation on your rescheduled trial time.');
+      }
       const nowIso = new Date().toISOString();
       try {
         await updateDoc(doc(db, 'sessions', sessionId), {
@@ -3731,6 +3777,7 @@ export const useAppStore = create<AppState>((set, get) => {
       const s = get().sessions.find((x) => x.id === sessionId);
       const current = get().currentUser;
       if (!s || !current) return;
+      if (['completed', 'cancelled', 'rejected'].includes(s.status)) return;
 
       const normalizedIso = normalizeBangladeshScheduleIso(newScheduledIso);
       if (!normalizedIso) {
@@ -3795,18 +3842,21 @@ export const useAppStore = create<AppState>((set, get) => {
     },
 
     startSession: async (id) => {
-      if (isAdminPreviewActive(get().currentUser, get().adminPreviewRole)) {
+      const current = get().currentUser;
+      if (isAdminPreviewActive(current, get().adminPreviewRole)) {
         get().showAdminPreviewNotice();
         return;
       }
       try {
-        await updateDoc(doc(db, 'sessions', id), { 
-          status: 'active', 
+        const sess = get().sessions.find(s => s.id === id);
+        if (sess && sess.status !== 'scheduled') return;
+        if (sess && current && current.id !== sess.tutorId && current.role !== 'admin') return;
+        await updateDoc(doc(db, 'sessions', id), {
+          status: 'active',
           startTime: new Date().toISOString(),
           studentPermissionGranted: false,
           tutorRequestedEnd: false
         });
-        const sess = get().sessions.find(s => s.id === id);
         if (sess) {
           await get().sendNotification(sess.studentId, 'Session Started', 'Your session has just begun. Connect now!', 'success');
         }
@@ -3816,34 +3866,47 @@ export const useAppStore = create<AppState>((set, get) => {
     },
 
     endSession: async (id) => {
-      if (isAdminPreviewActive(get().currentUser, get().adminPreviewRole)) {
+      const current = get().currentUser;
+      if (isAdminPreviewActive(current, get().adminPreviewRole)) {
         get().showAdminPreviewNotice();
         return;
       }
       try {
         const sess = get().sessions.find(s => s.id === id);
+        if (sess && sess.status !== 'active') return;
         if (sess && !sess.studentPermissionGranted) {
           throw new Error('Teacher cannot finish this session without student permission.');
         }
-        await updateDoc(doc(db, 'sessions', id), { 
-          status: 'completed', 
-          endTime: new Date().toISOString() 
+        await updateDoc(doc(db, 'sessions', id), {
+          status: 'completed',
+          endTime: new Date().toISOString()
         });
+        // Automatically disable live GPS broadcast if tutor has no other active sessions
+        if (sess && current && current.id === sess.tutorId && current.isTrackingOn) {
+          const hasOtherActive = get().sessions.some(
+            (other) => other.id !== id && other.tutorId === sess.tutorId && other.status === 'active'
+          );
+          if (!hasOtherActive) {
+            await updateDoc(doc(db, 'users', sess.tutorId), { isTrackingOn: false }).catch(() => {});
+          }
+        }
       } catch (error) {
         handleFirestoreError(error, OperationType.UPDATE, `sessions/${id}`);
       }
     },
 
     grantEndPermission: async (id, granted) => {
-      if (isAdminPreviewActive(get().currentUser, get().adminPreviewRole)) {
+      const current = get().currentUser;
+      if (isAdminPreviewActive(current, get().adminPreviewRole)) {
         get().showAdminPreviewNotice();
         return;
       }
       try {
+        const sess = get().sessions.find(s => s.id === id);
+        if (sess && current && current.id !== sess.studentId && current.role !== 'admin') return;
         await updateDoc(doc(db, 'sessions', id), {
           studentPermissionGranted: granted
         });
-        const sess = get().sessions.find(s => s.id === id);
         if (sess) {
           if (granted) {
             await get().sendNotification(sess.tutorId, 'Permission Granted', 'Your student has granted you permission to complete the active lesson.', 'success');
@@ -3875,18 +3938,28 @@ export const useAppStore = create<AppState>((set, get) => {
     },
 
     cancelSession: async (id) => {
-      if (isAdminPreviewActive(get().currentUser, get().adminPreviewRole)) {
+      const current = get().currentUser;
+      if (isAdminPreviewActive(current, get().adminPreviewRole)) {
         get().showAdminPreviewNotice();
         return;
       }
       try {
         const sess = get().sessions.find((s) => s.id === id);
-        const current = get().currentUser;
+        if (sess && ['completed', 'cancelled', 'rejected'].includes(sess.status)) return;
         await updateDoc(doc(db, 'sessions', id), {
           status: 'cancelled',
           statusUpdatedAt: new Date().toISOString(),
           ...(sess?.isTrial ? { trialStatus: 'cancelled' } : {}),
         });
+        // Auto-stop live tracking if cancelling the tutor's last active session
+        if (sess && current && current.id === sess.tutorId && current.isTrackingOn) {
+          const hasOtherActive = get().sessions.some(
+            (other) => other.id !== id && other.tutorId === sess.tutorId && other.status === 'active'
+          );
+          if (!hasOtherActive) {
+            await updateDoc(doc(db, 'users', sess.tutorId), { isTrackingOn: false }).catch(() => {});
+          }
+        }
         if (sess && current) {
           const otherId = current.id === sess.tutorId ? sess.studentId : sess.tutorId;
           await get().sendNotification(
@@ -3908,24 +3981,35 @@ export const useAppStore = create<AppState>((set, get) => {
     },
 
     rateSession: async (sessionId, rating, feedback) => {
-      if (isAdminPreviewActive(get().currentUser, get().adminPreviewRole)) {
+      const current = get().currentUser;
+      if (isAdminPreviewActive(current, get().adminPreviewRole)) {
         get().showAdminPreviewNotice();
         return;
       }
       try {
         const session = get().sessions.find(s => s.id === sessionId);
-        if (!session) return;
-        const studentDisplayName = get().currentUser?.name || 'Verified Student';
+        if (!session || !current) return;
+        if (session.studentId !== current.id && current.role !== 'admin') return;
+        if (session.status !== 'completed') return;
+        if (typeof session.rating === 'number' && session.rating > 0) return;
+        const safeRating = Math.min(5, Math.max(1, Math.round(Number(rating) || 0)));
+        if (safeRating < 1 || safeRating > 5) return;
+
+        const studentDisplayName = current.name || 'Verified Student';
 
         // Update session with rating and anonymized/display name for public review rendering
-        await updateDoc(doc(db, 'sessions', sessionId), { rating, feedback, studentDisplayName });
+        await updateDoc(doc(db, 'sessions', sessionId), {
+          rating: safeRating,
+          feedback: String(feedback || '').slice(0, 1000),
+          studentDisplayName,
+        });
 
         // Update tutor rating stats
         const tutorRef = doc(db, 'users', session.tutorId);
         const tutor = get().users.find(u => u.id === session.tutorId);
-        
+
         if (tutor) {
-          const newRatingSum = (tutor.ratingSum || 0) + rating;
+          const newRatingSum = (tutor.ratingSum || 0) + safeRating;
           const newTotalRatings = (tutor.totalRatings || 0) + 1;
           const newAverageRating = newRatingSum / newTotalRatings;
 

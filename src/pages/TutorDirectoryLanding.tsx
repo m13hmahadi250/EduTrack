@@ -263,7 +263,12 @@ export default function TutorDirectoryLanding() {
       const { getDocs, collection, query, where, limit } = await import('firebase/firestore');
       const { db } = await import('../lib/firebase');
       const snap = await getDocs(
-        query(collection(db, 'users'), where('role', '==', 'tutor'), limit(150))
+        query(
+          collection(db, 'users'),
+          where('role', '==', 'tutor'),
+          where('isVerified', '==', true),
+          limit(150)
+        )
       );
       const list = snap.docs
         .map((docSnap) => {

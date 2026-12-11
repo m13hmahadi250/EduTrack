@@ -232,7 +232,6 @@ function isSensitiveStorageKeyOrUrl(candidate: string): boolean {
 const SUPER_ADMIN_EMAILS = new Set([
   "edutrackbangladesh@gmail.com",
   "m13hmahadi.personal@gmail.com",
-  "admin@gmail.com",
 ]);
 
 function extractR2KeyFromUrl(urlOrKey: string): string | null {
@@ -274,24 +273,97 @@ function isSafeExternalMediaUrl(rawUrl: string): boolean {
   try {
     const parsed = new URL(rawUrl);
     if (parsed.protocol !== "https:") return false;
-    const host = parsed.hostname.toLowerCase();
+    if (parsed.username || parsed.password) return false;
+    if (parsed.port && parsed.port !== "443") return false;
+    const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, "");
     if (
+      !host ||
       host === "localhost" ||
       host === "0.0.0.0" ||
       host === "::1" ||
+      host === "::" ||
       host.startsWith("127.") ||
       host.startsWith("10.") ||
       host.startsWith("192.168.") ||
       host.startsWith("169.254.") ||
+      host.startsWith("0.") ||
+      /^100\.(6[4-9]|[7-9]\d|1[0-1]\d|12[0-7])\./.test(host) ||
       /^172\.(1[6-9]|2\d|3[0-1])\./.test(host) ||
+      /^fe80:/i.test(host) ||
+      /^fc[0-9a-f]{2}:/i.test(host) ||
+      /^fd[0-9a-f]{2}:/i.test(host) ||
+      /^::ffff:/i.test(host) ||
+      host === "metadata.google.internal" ||
       host.endsWith(".local") ||
-      host.endsWith(".internal")
+      host.endsWith(".internal") ||
+      host.endsWith(".localhost")
     ) {
       return false;
     }
     return true;
   } catch {
     return false;
+  }
+}
+
+const DEFAULT_PUBLIC_APP_ORIGIN = "https://edutrackbd.vercel.app";
+
+function isTrustedAppOrigin(origin: string): boolean {
+  try {
+    const parsed = new URL(origin);
+    const host = parsed.hostname.toLowerCase();
+    const isHttps = parsed.protocol === "https:";
+    if (isHttps) {
+      if (host === "edutrackbd.vercel.app" || host === "www.edutrackbd.vercel.app") return true;
+      if (/^edutrack[a-z0-9-]*\.vercel\.app$/i.test(host)) return true;
+      if (host.endsWith(".run.app")) return true;
+    }
+    const configuredAppUrl = process.env.APP_URL?.trim();
+    if (configuredAppUrl) {
+      try {
+        const configuredOrigin = new URL(configuredAppUrl).origin.toLowerCase();
+        if (parsed.origin.toLowerCase() === configuredOrigin) return true;
+      } catch {}
+    }
+    if (
+      process.env.NODE_ENV !== "production" &&
+      parsed.protocol === "http:" &&
+      (host === "localhost" || host === "127.0.0.1")
+    ) {
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+function sanitizeTrustedAppOrigin(rawUrl?: unknown): string {
+  if (typeof rawUrl !== "string" || !rawUrl.trim()) {
+    return DEFAULT_PUBLIC_APP_ORIGIN;
+  }
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (isTrustedAppOrigin(parsed.origin)) {
+      return parsed.origin.replace(/\/+$/, "");
+    }
+  } catch {}
+  return DEFAULT_PUBLIC_APP_ORIGIN;
+}
+
+function sanitizeSafeActionUrl(rawUrl: unknown, fallbackOrigin: string): string | undefined {
+  if (typeof rawUrl !== "string" || !rawUrl.trim()) return undefined;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== "https:" && !(process.env.NODE_ENV !== "production" && parsed.protocol === "http:")) {
+      return undefined;
+    }
+    if (!isTrustedAppOrigin(parsed.origin)) {
+      return undefined;
+    }
+    return `${fallbackOrigin}${parsed.pathname}${parsed.search}${parsed.hash}`;
+  } catch {
+    return undefined;
   }
 }
 
@@ -508,12 +580,38 @@ export function createApp(deps?: AppDeps) {
   // Enable Gzip/Brotli compression middleware for all responses
   app.use(compression({ threshold: 0 }));
 
-  // Basic middleware
-  app.use(cors());
+  // Strict origin allowlist CORS (prevents untrusted third-party sites from invoking authenticated APIs)
+  app.use(
+    cors({
+      origin: (origin, callback) => {
+        if (!origin) return callback(null, true);
+        if (isTrustedAppOrigin(origin)) return callback(null, true);
+        return callback(null, false);
+      },
+      credentials: true,
+      methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+      allowedHeaders: ["Content-Type", "Authorization", "X-Request-Id"],
+    })
+  );
   app.use(express.json({ limit: "1mb" }));
 
 const ALLOWED_STORAGE_FOLDERS = ["profiles", "documents", "nid", "homework"];
 const ALLOWED_STORAGE_MIME_TYPES = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
+const uploadRateBuckets = new Map<string, number[]>();
+
+function isUploadRateLimited(uid: string, nowMs: number): boolean {
+  const windowMs = 10 * 60 * 1000;
+  const maxUploadsPerWindow = 30;
+  const prev = uploadRateBuckets.get(uid) || [];
+  const recent = prev.filter((ts) => nowMs - ts < windowMs);
+  if (recent.length >= maxUploadsPerWindow) {
+    uploadRateBuckets.set(uid, recent);
+    return true;
+  }
+  recent.push(nowMs);
+  uploadRateBuckets.set(uid, recent);
+  return false;
+}
 
 // Security headers, requestId correlation, and Cache-Control policy middleware
 app.use((req, res, next) => {
@@ -524,19 +622,21 @@ app.use((req, res, next) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("X-Frame-Options", "SAMEORIGIN");
   res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=(self)");
+  if (req.secure || req.headers["x-forwarded-proto"] === "https") {
+    res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
+  }
 
-  if (
-    req.path.startsWith("/api/auth/") ||
-    req.path.startsWith("/api/media/") ||
-    req.path.startsWith("/api/ai/") ||
-    req.path.startsWith("/api/groq/")
-  ) {
+  const isPublicSitemap =
+    req.method === "GET" &&
+    (req.path === "/sitemap.xml" || req.path === "/api/sitemap" || req.path === "/api/sitemap.xml");
+
+  if (isPublicSitemap) {
+    res.setHeader("Cache-Control", "public, max-age=300, must-revalidate");
+  } else if (req.path.startsWith("/api/")) {
     res.setHeader("Cache-Control", "private, no-store, no-cache, must-revalidate, max-age=0");
     res.setHeader("Pragma", "no-cache");
     res.setHeader("Expires", "0");
-  } else if (req.method === "GET" && req.path.startsWith("/api/")) {
-    // Cache safe public API queries for up to 5 minutes with automatic revalidation
-    res.setHeader("Cache-Control", "public, max-age=300, must-revalidate");
   }
   next();
 });
@@ -641,16 +741,22 @@ app.get("/api/media/tutor-photo/:tutorId", async (req, res) => {
     }
 
     if (sourceTarget.startsWith("https://")) {
-      const upstream = await fetch(sourceTarget, { redirect: "follow" });
-      if (!upstream.ok) {
+      if (!isSafeExternalMediaUrl(sourceTarget)) {
+        return res.status(403).json({ error: "Blocked unsafe external media URL" });
+      }
+      const upstream = await fetch(sourceTarget, {
+        redirect: "error",
+        signal: AbortSignal.timeout(10_000),
+      }).catch(() => null);
+      if (!upstream || !upstream.ok) {
         return res.status(404).json({ error: "Upstream photo unavailable" });
       }
-      const ctype = upstream.headers.get("content-type") || "image/webp";
-      if (!ctype.toLowerCase().startsWith("image/")) {
+      const buf = Buffer.from(await upstream.arrayBuffer());
+      const detected = detectMediaContentType(buf, upstream.headers.get("content-type") || undefined, sourceTarget);
+      if (!detected.startsWith("image/") || !SAFE_MEDIA_MIME_SET.has(detected)) {
         return res.status(403).json({ error: "Invalid upstream image content type" });
       }
-      const buf = Buffer.from(await upstream.arrayBuffer());
-      res.setHeader("Content-Type", ctype);
+      res.setHeader("Content-Type", detected);
       return res.status(200).send(buf);
     }
 
@@ -757,7 +863,7 @@ app.get("/api/media/verification-doc/:tutorId/:docKind", async (req, res) => {
       if (!isR2Configured()) {
         // If R2 creds are not present locally, try safe external fetch only if sourceTarget is a non-S3 public HTTPS URL
         if (sourceTarget.startsWith("https://") && !sourceTarget.includes(".r2.cloudflarestorage.com") && isSafeExternalMediaUrl(sourceTarget)) {
-          const upstream = await fetch(sourceTarget, { redirect: "follow", signal: AbortSignal.timeout(12_000) }).catch(() => null);
+          const upstream = await fetch(sourceTarget, { redirect: "error", signal: AbortSignal.timeout(12_000) }).catch(() => null);
           if (upstream?.ok) {
             const buf = Buffer.from(await upstream.arrayBuffer());
             const detected = detectMediaContentType(buf, upstream.headers.get("content-type") || undefined, sourceTarget);
@@ -831,7 +937,7 @@ app.get("/api/media/verification-doc/:tutorId/:docKind", async (req, res) => {
     }
 
     if (sourceTarget.startsWith("https://") && isSafeExternalMediaUrl(sourceTarget)) {
-      const upstream = await fetch(sourceTarget, { redirect: "follow", signal: AbortSignal.timeout(12_000) }).catch(() => null);
+      const upstream = await fetch(sourceTarget, { redirect: "error", signal: AbortSignal.timeout(12_000) }).catch(() => null);
       if (!upstream || !upstream.ok) {
         return res.status(404).json({
           error: "Document URL could not be reached or has expired.",
@@ -867,6 +973,15 @@ app.post("/api/storage/upload", upload.single("image"), async (req, res) => {
     const authCtx = await requireAuthenticatedUser(req);
     if (!authCtx) {
       return res.status(401).json({ error: "Authentication required for file upload" });
+    }
+
+    const requester = await mediaStore.getUserRoleAndStatus(authCtx.uid, authCtx.token).catch(() => null);
+    if (requester?.isBlocked) {
+      return res.status(403).json({ error: "Suspended accounts cannot upload files." });
+    }
+
+    if (isUploadRateLimited(authCtx.uid, getNow())) {
+      return res.status(429).json({ error: "Too many file uploads. Please wait a few minutes and try again." });
     }
 
     const file = req.file;
@@ -989,6 +1104,15 @@ app.post("/api/storage/presign", async (req, res) => {
       return res.status(401).json({ error: "Authentication required for upload presigning" });
     }
 
+    const requester = await mediaStore.getUserRoleAndStatus(authCtx.uid, authCtx.token).catch(() => null);
+    if (requester?.isBlocked) {
+      return res.status(403).json({ error: "Suspended accounts cannot request upload links." });
+    }
+
+    if (isUploadRateLimited(authCtx.uid, getNow())) {
+      return res.status(429).json({ error: "Too many upload requests. Please wait a few minutes and try again." });
+    }
+
     const { fileName, fileType, folder } = req.body;
     if (!fileName || !fileType || !folder) {
       return res.status(400).json({ error: "Missing required fields" });
@@ -1026,7 +1150,7 @@ app.post("/api/storage/presign", async (req, res) => {
       ContentType: cleanMime,
     });
 
-    const uploadUrl = await getSignedUrl(client, command, { expiresIn: 3600 });
+    const uploadUrl = await getSignedUrl(client, command, { expiresIn: 300 });
     const publicUrlBase = process.env.R2_PUBLIC_URL || `${process.env.R2_ENDPOINT}/${bucket}`;
     const publicUrl = `${publicUrlBase.replace(/\/$/, "")}/${key}`;
 
@@ -1260,20 +1384,21 @@ app.post("/api/groq/chat", async (req, res) => {
   }
 });
 
-app.post("/api/save-fcm-token", (req, res) => {
+app.post("/api/save-fcm-token", async (req, res) => {
   try {
-    const { token } = req.body;
-    if (!token) {
-      return res.status(400).json({ error: "Token is required" });
+    const authCtx = await requireAuthenticatedUser(req);
+    if (!authCtx) {
+      return res.status(401).json({ error: "Authentication required to register push notifications." });
     }
-    
-    console.log(`[FCM Backend Service] Device FCM token registered on backend: ${token.substring(0, 20)}...`);
-    
-    // Returns 200 success response. Since this app utilizes direct Firestore,
-    // we also sync this token directly into the user's Firestore document on the frontend.
+
+    const rawToken = typeof req.body?.token === "string" ? req.body.token.trim() : "";
+    if (!rawToken || rawToken.length < 20 || rawToken.length > 4096) {
+      return res.status(400).json({ error: "A valid FCM device token is required." });
+    }
+
     res.json({ success: true, message: "FCM Token registered on backend successfully" });
   } catch (error: any) {
-    console.error("[FCM API Error]:", error);
+    console.error("[FCM API Error]:", error?.message || error);
     res.status(500).json({
       error: "Unable to update notification settings right now. Please try again later.",
     });
@@ -2015,34 +2140,58 @@ const dispatchedWelcomeEmails = new Set<string>();
 
 app.post("/api/mail/send-welcome", async (req, res) => {
   try {
-    const { 
-      userId, 
-      id, 
-      uid, 
-      tutorId, 
-      teacherId, 
-      email, 
-      name, 
-      role, 
+    const authCtx = await requireAuthenticatedUser(req);
+    if (!authCtx) {
+      return res.status(401).json({ success: false, error: "Authentication required to send welcome email." });
+    }
+    const adminCtx = await requireAdminUser(req);
+    const isAdminCaller = Boolean(adminCtx);
+
+    const {
+      userId,
+      id,
+      uid,
+      tutorId,
+      teacherId,
+      email,
+      name,
+      role,
       accountType,
-      studentClass, 
-      school, 
-      university, 
-      course, 
-      district, 
-      customMessage, 
-      profileUrl, 
+      studentClass,
+      school,
+      university,
+      course,
+      district,
+      customMessage,
+      profileUrl,
       baseUrl,
       forceSend,
     } = req.body;
-    
-    if (!email) {
+
+    if (!email || typeof email !== "string") {
       return res.status(400).json({ error: "Recipient email is required" });
     }
 
     const normalizedEmail = String(email).trim().toLowerCase();
-    let finalUserId = userId || id || uid || tutorId || teacherId;
-    if (!finalUserId && normalizedEmail && isFirebaseAdminConfigured()) {
+    const callerEmail = String(authCtx.email || "").trim().toLowerCase();
+
+    if (!isAdminCaller) {
+      if (!callerEmail || normalizedEmail !== callerEmail) {
+        return res.status(403).json({
+          success: false,
+          error: "You can only trigger a welcome email for your own signed-in email address.",
+        });
+      }
+      if (customMessage || forceSend) {
+        return res.status(403).json({
+          success: false,
+          error: "Administrator access required for custom messages or forced welcome resends.",
+        });
+      }
+    }
+
+    let finalUserId = isAdminCaller ? (userId || id || uid || tutorId || teacherId) : authCtx.uid;
+    if (isAdminCaller && !finalUserId && normalizedEmail && isFirebaseAdminConfigured()) {
       try {
         const matchedUsers = await firestoreQueryByField("users", "email", normalizedEmail, 1);
         if (matchedUsers[0]?.id) {
@@ -2060,9 +2209,11 @@ app.post("/api/mail/send-welcome", async (req, res) => {
       });
     }
 
-    const isTutor = role === 'tutor';
-    const computedProfileUrl = profileUrl || (finalUserId && isTutor ? `https://edutrackbd.vercel.app/teachers/${finalUserId}` : undefined);
-    const computedBaseUrl = baseUrl || "https://edutrackbd.vercel.app";
+    const isTutor = role === "tutor";
+    const computedBaseUrl = sanitizeTrustedAppOrigin(baseUrl);
+    const safeProfileUrl = sanitizeSafeActionUrl(profileUrl, computedBaseUrl);
+    const computedProfileUrl =
+      safeProfileUrl || (finalUserId && isTutor ? `${computedBaseUrl}/teachers/${encodeURIComponent(String(finalUserId))}` : undefined);
 
     const emailParams = {
       userId: finalUserId,
@@ -2075,7 +2226,7 @@ app.post("/api/mail/send-welcome", async (req, res) => {
       university,
       course,
       district,
-      customMessage,
+      customMessage: isAdminCaller ? customMessage : undefined,
       profileUrl: computedProfileUrl,
       baseUrl: computedBaseUrl,
     };
@@ -2083,8 +2234,8 @@ app.post("/api/mail/send-welcome", async (req, res) => {
     const htmlContent = generateWelcomeEmailHtml(emailParams);
     const textContent = generateWelcomeEmailText(emailParams);
 
-    const subject = customMessage 
-      ? `EduTrack Bangladesh — Account Notice for ${name || 'Member'}`
+    const subject = isAdminCaller && customMessage
+      ? `EduTrack Bangladesh — Account Notice for ${name || "Member"}`
       : `Welcome to EduTrack! | EduTrack Bangladesh`;
 
     const result = await emailSender({
@@ -2095,7 +2246,7 @@ app.post("/api/mail/send-welcome", async (req, res) => {
       textContent,
     });
 
-    if (result.success && !customMessage) {
+    if (result.success && !(isAdminCaller && customMessage)) {
       dispatchedWelcomeEmails.add(dedupeKey);
     }
 
@@ -2162,9 +2313,11 @@ app.post("/api/mail/send-custom", async (req, res) => {
       } catch (e) {}
     }
 
-    const isTutor = role === 'tutor';
-    const computedProfileUrl = profileUrl || (finalUserId && isTutor ? `https://edutrackbd.vercel.app/teachers/${finalUserId}` : undefined);
-    const computedBaseUrl = baseUrl || "https://edutrackbd.vercel.app";
+    const isTutor = role === "tutor";
+    const computedBaseUrl = sanitizeTrustedAppOrigin(baseUrl);
+    const computedProfileUrl =
+      sanitizeSafeActionUrl(profileUrl, computedBaseUrl) ||
+      (finalUserId && isTutor ? `${computedBaseUrl}/teachers/${encodeURIComponent(String(finalUserId))}` : undefined);
 
     const customParams = {
       userId: finalUserId,
@@ -2298,6 +2451,7 @@ app.post("/api/mail/send-bulk", async (req, res) => {
       await Promise.all(
         batch.map(async (target) => {
           try {
+            const safeBulkBaseUrl = sanitizeTrustedAppOrigin(baseUrl);
             const bulkParams = {
               recipientName: target.name,
               recipientEmail: target.email,
@@ -2309,8 +2463,8 @@ app.post("/api/mail/send-bulk", async (req, res) => {
               messageBody,
               category,
               actionButtonText,
-              actionButtonUrl,
-              baseUrl,
+              actionButtonUrl: sanitizeSafeActionUrl(actionButtonUrl, safeBulkBaseUrl),
+              baseUrl: safeBulkBaseUrl,
             };
             const htmlContent = generateBulkCampaignEmailHtml(bulkParams);
             const textContent = generateBulkCampaignEmailText(bulkParams);
@@ -2729,10 +2883,7 @@ app.post("/api/notifications/workflow", async (req, res) => {
         ? `BDT ${Number(rawProposedRate).toLocaleString("en-US")}/month`
         : undefined;
 
-    const safeOrigin =
-      typeof baseUrl === "string" && baseUrl.startsWith("https://")
-        ? baseUrl.replace(/\/+$/, "")
-        : "https://edutrackbd.vercel.app";
+    const safeOrigin = sanitizeTrustedAppOrigin(baseUrl);
 
     const emailParams = {
       eventType: eventType as WorkflowNotificationEventType,

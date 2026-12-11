@@ -140,27 +140,34 @@ function LayoutWrapper() {
 
   // Set up global FCM token receiver callback to bridge with Android App or other senders
   React.useEffect(() => {
-    (window as any).onFcmTokenReceived = (token: string) => {
-      if (!token) return;
+    (window as any).onFcmTokenReceived = async (token: string) => {
+      if (!token || typeof token !== 'string') return;
 
       try {
         localStorage.setItem('fcm_token', token);
       } catch {}
 
-      // Call server backend API route
-      fetch('/api/save-fcm-token', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ token })
-      })
-      .then(res => res.json())
-      .catch(err => console.warn('[FCM Bridge] Server token save warning:', err));
+      // Only register with backend when user has an authenticated Firebase session
+      const activeUser = useAppStore.getState().currentUser;
+      const fbUser = auth.currentUser;
+      if (fbUser) {
+        try {
+          const idToken = await fbUser.getIdToken();
+          await fetch('/api/save-fcm-token', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${idToken}`,
+            },
+            body: JSON.stringify({ token }),
+          });
+        } catch (err) {
+          console.warn('[FCM Bridge] Server token save warning:', err);
+        }
+      }
 
       // Associate with current user in Firestore if authenticated
-      const activeUser = useAppStore.getState().currentUser;
-      if (activeUser && auth.currentUser?.uid === activeUser.id && activeUser.fcmToken !== token) {
+      if (activeUser && fbUser?.uid === activeUser.id && activeUser.fcmToken !== token) {
         useAppStore.getState().updateUser(activeUser.id, { fcmToken: token }).catch(() => {});
       }
     };

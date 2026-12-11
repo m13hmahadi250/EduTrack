@@ -117,7 +117,12 @@ export default function Home() {
     try {
       const { getDocs, collection, query, where, limit } = await import('firebase/firestore');
       const { db } = await import('../lib/firebase');
-      const q = query(collection(db, 'users'), where('role', '==', 'tutor'), limit(120));
+      const q = query(
+        collection(db, 'users'),
+        where('role', '==', 'tutor'),
+        where('isVerified', '==', true),
+        limit(120)
+      );
       const querySnapshot = await getDocs(q);
       const fetched = querySnapshot.docs
         .map(docSnap => {
@@ -1825,8 +1830,7 @@ const RealUserSuccessStories = () => {
   const currentUser = useAppStore(state => state.currentUser);
   const isAdmin = currentUser?.role === 'admin' || 
                   currentUser?.email === 'edutrackbangladesh@gmail.com' || 
-                  currentUser?.email === 'm13hmahadi.personal@gmail.com' ||
-                  currentUser?.email === 'admin@gmail.com';
+                  currentUser?.email === 'm13hmahadi.personal@gmail.com';
 
   React.useEffect(() => {
     let unsubscribe: () => void = () => {};
