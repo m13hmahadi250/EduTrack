@@ -1538,18 +1538,18 @@ export default function TutorDashboard() {
 
                 {/* Tuition Pipeline Tracker */}
                 {activeSessions.some(s => s.status === 'requested_by_student' || s.status === 'proposed_by_tutor') && (
-                  <div id="tutor-tuition-pipeline" data-tour-id="tutor-tuition-pipeline" className="bg-gradient-to-br from-[#0B132B] to-[#1C2541] rounded-[2.5rem] p-8 text-white border border-slate-800 shadow-2xl relative overflow-hidden space-y-6">
-                    <div className="absolute top-0 right-0 w-80 h-80 bg-blue-500/10 rounded-full -mr-40 -mt-40 blur-3xl" />
+                  <div id="tutor-tuition-pipeline" data-tour-id="tutor-tuition-pipeline" data-dark-surface="true" className="bg-gradient-to-br from-[#0B132B] to-[#1C2541] rounded-[2.5rem] p-8 text-white border border-slate-800 shadow-2xl relative overflow-hidden space-y-6">
+                    <div className="absolute top-0 right-0 w-80 h-80 bg-blue-500/10 rounded-full -mr-40 -mt-40 blur-3xl pointer-events-none" />
                     
-                    <div className="flex items-center justify-between border-b border-white/10 pb-4">
+                    <div className="flex items-center justify-between border-b border-white/15 pb-4">
                       <div className="space-y-1">
                         <div className="flex items-center gap-2">
-                          <span className="w-2 h-2 rounded-full bg-[#0D5BFF] animate-ping" />
-                          <span className="text-[9px] font-black uppercase tracking-widest text-[#0D5BFF]">Tuition Pipeline</span>
+                          <span className="w-2 h-2 rounded-full bg-blue-400 animate-ping" />
+                          <span className="text-[10px] font-black uppercase tracking-widest text-blue-300">Tuition Pipeline</span>
                         </div>
-                        <h3 className="text-xl font-black uppercase italic">Pending Offers & Requests</h3>
+                        <h3 className="text-xl font-black uppercase italic text-white">Pending Offers & Requests</h3>
                       </div>
-                      <span className="text-[10px] font-black uppercase tracking-widest bg-white/10 px-3 py-1.5 rounded-xl border border-white/5">
+                      <span className="text-[10px] font-black uppercase tracking-widest text-blue-100 bg-white/12 px-3 py-1.5 rounded-xl border border-white/15">
                         {activeSessions.filter(s => s.status === 'requested_by_student' || s.status === 'proposed_by_tutor').length} Pending
                       </span>
                     </div>
@@ -1564,34 +1564,34 @@ export default function TutorDashboard() {
                         return (
                           <div 
                             key={sess.id} 
-                            className="bg-white/5 rounded-2xl p-6 border border-white/10 flex flex-col justify-between hover:bg-white/10 transition-colors"
+                            className="bg-white/[0.06] rounded-2xl p-6 border border-white/12 flex flex-col justify-between hover:bg-white/[0.09] transition-colors"
                           >
                             <div className="space-y-4">
                               <div className="flex items-center justify-between gap-2">
                                 <span className={`text-[10px] font-bold uppercase px-2.5 py-1 rounded ${
-                                  !isProposal ? 'bg-indigo-600/80 text-white border border-indigo-500/35' : 'bg-slate-700/80 text-slate-200'
+                                  !isProposal ? 'bg-indigo-600/90 text-white border border-indigo-400/40' : 'bg-slate-700/90 text-slate-100 border border-white/15'
                                 }`}>
                                   {sess.isTrial ? 'Trial / Demo Request' : !isProposal ? 'Incoming Request' : 'Proposal Sent'}
                                 </span>
-                                <span className="text-[11px] font-semibold text-slate-300 tabular-nums">
+                                <span className="text-[11px] font-semibold text-slate-200 tabular-nums">
                                   {formatDhakaDateTime(sess.scheduledTime)}
                                 </span>
                               </div>
 
                               <div className="flex items-center gap-4">
-                                <div className="w-12 h-12 rounded-xl bg-white/10 border border-white/10 flex items-center justify-center font-black italic text-lg text-indigo-300">
+                                <div className="w-12 h-12 rounded-xl bg-white/12 border border-white/15 flex items-center justify-center font-black italic text-lg text-blue-200">
                                   {student?.name?.charAt(0) || 'S'}
                                 </div>
                                 <div className="min-w-0 flex-1">
                                   <h4 className="text-sm font-black italic uppercase text-white truncate">{student?.name || 'Academic Student'}</h4>
-                                  <p className="text-[11px] text-slate-300 truncate">{student?.university || (student?.studentClass ? `Class ${student.studentClass}` : 'Verified Student')}</p>
+                                  <p className="text-xs font-medium text-slate-200 truncate">{student?.university || (student?.studentClass ? `Class ${student.studentClass}` : 'Verified Student')}</p>
                                 </div>
                               </div>
 
-                              <div className="bg-white/5 rounded-xl p-3 border border-white/5">
+                              <div className="bg-white/[0.06] rounded-xl p-3.5 border border-white/10">
                                 <div className="text-[10px] font-bold text-slate-300 uppercase tracking-wider mb-1">Subject / Focus</div>
-                                <div className="text-xs font-black italic text-[#0D5BFF]">{sess.subject}</div>
-                                <div className="text-[11px] text-slate-300 font-medium mt-1.5 leading-relaxed tabular-nums">
+                                <div className="text-xs font-black italic text-sky-300">{sess.subject}</div>
+                                <div className="text-[11px] text-slate-200 font-medium mt-1.5 leading-relaxed tabular-nums">
                                   Time Slot: <span className="font-extrabold text-white">{formatDhakaDateTime(sess.scheduledTime)}</span>
                                 </div>
                               </div>
@@ -1600,6 +1600,7 @@ export default function TutorDashboard() {
                                 state={trackerState}
                                 scheduleLabel={formatDhakaDateTime(sess.scheduledTime)}
                                 compact
+                                surface="dark"
                               />
                             </div>
 
@@ -1718,7 +1719,7 @@ export default function TutorDashboard() {
                     <h3 className="text-xl font-black text-[#0B132B] dark:text-white uppercase italic">
                       Live Schedule
                     </h3>
-                    <span className="text-[9px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest">
+                    <span className="text-[11px] font-black text-slate-600 dark:text-slate-300 uppercase tracking-widest">
                       {activeSessions.filter(sess => sess.status === "scheduled" || sess.status === "active").length} Confirmed Action{activeSessions.filter(sess => sess.status === "scheduled" || sess.status === "active").length !== 1 ? 's' : ''}
                     </span>
                   </div>
@@ -1734,7 +1735,7 @@ export default function TutorDashboard() {
                           className="bg-white dark:bg-[#111A2E] rounded-[2.5rem] p-6 sm:p-8 border border-slate-100 dark:border-slate-800 shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-6 hover:shadow-xl transition-all group"
                         >
                           <div className="flex items-center space-x-6">
-                            <div className="w-16 h-16 bg-slate-50 dark:bg-slate-800 rounded-[1.5rem] flex items-center justify-center text-2xl font-black italic text-slate-400 border border-slate-100 dark:border-slate-700 group-hover:bg-[#0D5BFF] group-hover:text-white transition-colors shrink-0">
+                            <div className="w-16 h-16 bg-slate-100 dark:bg-slate-800 rounded-[1.5rem] flex items-center justify-center text-2xl font-black italic text-slate-600 dark:text-slate-200 border border-slate-200/70 dark:border-slate-700 group-hover:bg-[#0D5BFF] group-hover:text-white transition-colors shrink-0">
                               {student?.name?.charAt(0) || "S"}
                             </div>
                             <div>
@@ -1742,11 +1743,11 @@ export default function TutorDashboard() {
                                 {student?.name || "Academic Student"}
                               </h4>
                               <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1">
-                                <p className="text-[10px] font-black text-[#0D5BFF] uppercase tracking-widest">
+                                <p className="text-[11px] font-black text-[#0D5BFF] dark:text-blue-400 uppercase tracking-widest">
                                   {sess.subject}
                                 </p>
-                                <span className="text-slate-300 dark:text-slate-600">•</span>
-                                <p className="text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider tabular-nums">
+                                <span className="text-slate-400 dark:text-slate-500">•</span>
+                                <p className="text-[11px] font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider tabular-nums">
                                   {formatDhakaDateTime(sess.scheduledTime)}
                                 </p>
                                 {sess.status === "scheduled" &&
@@ -1756,7 +1757,7 @@ export default function TutorDashboard() {
                                   new Date(sess.scheduledTime).getTime() -
                                     new Date().getTime() >
                                     0 && (
-                                    <span className="px-2 py-0.5 bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 text-[8px] font-black uppercase rounded-md animate-pulse">
+                                    <span className="px-2 py-0.5 bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 text-[10px] font-black uppercase rounded-md animate-pulse">
                                       Starts in &lt;24h
                                     </span>
                                   )}
@@ -1870,16 +1871,16 @@ export default function TutorDashboard() {
                     })}
                     {activeSessions.length === 0 && (
                       <div className="bg-white dark:bg-[#111A2E] rounded-[2rem] sm:rounded-[3rem] p-6 sm:p-16 flex flex-col items-start md:items-center justify-center border border-slate-100 dark:border-slate-800 shadow-sm text-left md:text-center">
-                        <div className="w-24 h-24 bg-slate-50 dark:bg-slate-800/60 rounded-[2rem] flex items-center justify-center ml-0 mr-auto md:mx-auto mb-6">
-                          <Calendar className="w-10 h-10 text-slate-300 dark:text-slate-600" />
+                        <div className="w-24 h-24 bg-slate-100 dark:bg-slate-800/70 rounded-[2rem] flex items-center justify-center ml-0 mr-auto md:mx-auto mb-6">
+                          <Calendar className="w-10 h-10 text-slate-500 dark:text-slate-300" />
                         </div>
                         <h4 className="text-xl font-black text-[#0B132B] dark:text-white uppercase italic mb-2">
                           No sessions scheduled yet
                         </h4>
-                        <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">
+                        <p className="text-[11px] font-bold text-slate-600 dark:text-slate-300 uppercase tracking-widest">
                           Wait for booking requests from parents
                         </p>
-                        <p lang="bn" className="font-bn text-xs text-slate-600 dark:text-slate-300 mt-1.5 leading-[1.65]">
+                        <p lang="bn" className="font-bn text-xs text-slate-700 dark:text-slate-300 mt-1.5 leading-[1.65]">
                           নতুন টিউশন বা বুকিং রিকোয়েস্ট এলে আপনার সেশন তালিকা এখানে দেখাবে।
                         </p>
                       </div>
@@ -2214,13 +2215,13 @@ export default function TutorDashboard() {
                   </div>
 
                   {currentUser.location && (
-                    <div className="p-8 bg-[#0B132B] rounded-[2.5rem] text-white">
-                      <p className="text-[8px] font-black text-slate-500 uppercase tracking-[0.4em] mb-4">
+                    <div data-dark-surface="true" className="p-8 bg-[#0B132B] rounded-[2.5rem] text-white">
+                      <p className="text-[9px] font-black text-slate-300 uppercase tracking-[0.4em] mb-4">
                         Active Coordinates
                       </p>
                       <div className="flex gap-8">
                         <div>
-                          <span className="text-[8px] font-black uppercase text-slate-400 block mb-1">
+                          <span className="text-[9px] font-black uppercase text-slate-300 block mb-1">
                             Latitude
                           </span>
                           <span className="text-lg font-black italic">
@@ -2228,7 +2229,7 @@ export default function TutorDashboard() {
                           </span>
                         </div>
                         <div>
-                          <span className="text-[8px] font-black uppercase text-slate-400 block mb-1">
+                          <span className="text-[9px] font-black uppercase text-slate-300 block mb-1">
                             Longitude
                           </span>
                           <span className="text-lg font-black italic">
@@ -4021,9 +4022,9 @@ export default function TutorDashboard() {
                     </div>
                   </div>
 
-                  <div className="bg-[#0B132B] rounded-[3rem] p-10 text-white shadow-2xl">
+                  <div data-dark-surface="true" className="bg-[#0B132B] rounded-[3rem] p-10 text-white shadow-2xl">
                     <div className="flex items-center gap-4 mb-6">
-                      <Clock className="w-5 h-5 text-[#0D5BFF]" />
+                      <Clock className="w-5 h-5 text-blue-400" />
                       <h3 className="text-sm font-black uppercase italic">
                         Slot Pulse
                       </h3>
@@ -4036,7 +4037,7 @@ export default function TutorDashboard() {
                           ).flat().length
                         }
                       </span>
-                      <span className="text-[10px] font-black uppercase text-slate-500 tracking-widest pb-2">
+                      <span className="text-[10px] font-black uppercase text-slate-300 tracking-widest pb-2">
                         Active Windows
                       </span>
                     </div>
@@ -4648,7 +4649,7 @@ export default function TutorDashboard() {
             animate={{ opacity: 1, scale: 1, y: 0 }}
             className="bg-white dark:bg-slate-900 rounded-3xl sm:rounded-[3rem] w-full max-w-2xl max-h-[88dvh] flex flex-col overflow-hidden shadow-3xl text-left border border-slate-100 dark:border-slate-800"
           >
-              <div className="bg-gradient-to-r from-[#0C1B33] to-[#0B132B] p-5 sm:p-10 text-white relative shrink-0">
+              <div data-dark-surface="true" className="bg-gradient-to-r from-[#0C1B33] to-[#0B132B] p-5 sm:p-10 text-white relative shrink-0">
                 <div className="absolute top-0 right-0 w-48 h-48 bg-white/5 rounded-full -mr-16 -mt-16 blur-2xl" />
                 <button
                   type="button"
@@ -4662,7 +4663,7 @@ export default function TutorDashboard() {
                   <X className="w-5 h-5" />
                 </button>
                 
-                <span className="text-[9px] font-black uppercase tracking-[0.2em] text-[#0D5BFF] bg-blue-500/10 px-3 py-1 rounded-full border border-blue-500/20 font-sans font-sans">
+                <span className="text-[9px] font-black uppercase tracking-[0.2em] text-blue-300 bg-blue-500/20 px-3 py-1 rounded-full border border-blue-400/30 font-sans">
                   Student Profile & Academic details
                 </span>
                 <div className="mt-4 sm:mt-6 flex items-start sm:items-center gap-4 sm:gap-5">
@@ -4685,14 +4686,14 @@ export default function TutorDashboard() {
               <div className="p-6 sm:p-10 space-y-6 flex-1 overflow-y-auto custom-scrollbar">
                 {/* Academics Section */}
                 <div>
-                  <h4 className="text-[10px] font-black text-[#0D5BFF] uppercase tracking-[0.15em] mb-3">Academic Parameters</h4>
+                  <h4 className="text-[10px] font-black text-[#0D5BFF] dark:text-blue-400 uppercase tracking-[0.15em] mb-3">Academic Parameters</h4>
                   <div className="grid sm:grid-cols-2 gap-4 bg-slate-50 dark:bg-slate-800 p-5 rounded-2xl border border-slate-100 dark:border-slate-800/60">
                     <div className="space-y-1">
-                      <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest font-sans">Institute / School</span>
+                      <span className="text-[9px] font-black text-slate-500 dark:text-slate-300 uppercase tracking-widest font-sans">Institute / School</span>
                       <p className="text-xs font-bold text-[#0B132B] dark:text-white">{viewingProfileUser.school || 'Autonomous Learner'}</p>
                     </div>
                     <div className="space-y-1">
-                      <span className="text-[9px] font-black text-slate-400 uppercase tracking-widest font-sans">Class Level</span>
+                      <span className="text-[9px] font-black text-slate-500 dark:text-slate-300 uppercase tracking-widest font-sans">Class Level</span>
                       <p className="text-xs font-bold text-[#0B132B] dark:text-white">Class {viewingProfileUser.studentClass || 'Not Specified'}</p>
                     </div>
                     <div className="space-y-1">
@@ -5161,7 +5162,7 @@ const ReputationTracker = memo(
     if (currentUser?.isVerified) trustPercentage += 30;
 
     return (
-      <div className="bg-[#0B132B] rounded-[3rem] p-10 text-white shadow-2xl relative overflow-hidden">
+      <div data-dark-surface="true" className="bg-[#0B132B] rounded-[3rem] p-10 text-white shadow-2xl relative overflow-hidden">
         <AnimatePresence>
           <div className="absolute top-0 right-0 w-32 h-32 bg-blue-500/10 blur-3xl -z-0"></div>
         </AnimatePresence>
@@ -5169,11 +5170,11 @@ const ReputationTracker = memo(
         <div className="flex items-center justify-between mb-8 relative z-10">
           <div className="flex items-center space-x-3">
             <Star className="w-5 h-5 text-amber-400 fill-amber-400" />
-            <h3 className="text-xl font-black uppercase italic tracking-wider">
+            <h3 className="text-xl font-black uppercase italic tracking-wider text-white">
               Feedback & Performance
             </h3>
           </div>
-          <span className="text-[9px] font-black uppercase tracking-widest text-emerald-400 bg-emerald-950/60 border border-emerald-800/60 px-3 py-1 rounded-full flex items-center gap-1.5">
+          <span className="text-[10px] font-black uppercase tracking-widest text-emerald-300 bg-emerald-950/75 border border-emerald-700/60 px-3 py-1 rounded-full flex items-center gap-1.5">
             <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
             Real-time Live
           </span>
@@ -5181,7 +5182,7 @@ const ReputationTracker = memo(
 
         <div className="relative z-10 mb-8">
           <div className="flex items-end gap-3">
-            <span className="text-6xl font-black italic text-[#0D5BFF]">
+            <span className="text-6xl font-black italic text-blue-400">
               {rating.toFixed(1)}
             </span>
             <div className="pb-2">
@@ -5192,12 +5193,12 @@ const ReputationTracker = memo(
                     className={`w-3.5 h-3.5 ${
                       s <= Math.round(rating)
                         ? "fill-amber-400 text-amber-400"
-                        : "text-slate-700"
+                        : "text-slate-500"
                     }`}
                   />
                 ))}
               </div>
-              <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">
+              <p className="text-[11px] font-bold text-slate-200 uppercase tracking-widest">
                 {totalReviews > 0
                   ? `${totalReviews} Verified Review${totalReviews > 1 ? "s" : ""}`
                   : "No Student Reviews Yet"}
@@ -5215,17 +5216,17 @@ const ReputationTracker = memo(
           <TrackerBar
             label={`Session Completion (${completedCount} Finished)`}
             percentage={completionPercentage}
-            color="bg-[#0D5BFF]"
+            color="bg-[#3B82F6]"
           />
           <TrackerBar
             label={`Profile Trust & Verification (${currentUser?.isVerified ? "Verified" : "Pending"})`}
             percentage={trustPercentage}
-            color="bg-emerald-500"
+            color="bg-emerald-400"
           />
         </div>
 
-        <div className="mt-8 p-5 bg-white/5 rounded-2xl border border-white/10 relative z-10">
-          <p className="text-[9.5px] font-medium text-slate-400 leading-relaxed">
+        <div className="mt-8 p-5 bg-white/[0.06] rounded-2xl border border-white/12 relative z-10">
+          <p className="text-[11px] font-medium text-slate-200 leading-relaxed">
             All metrics reflect your authentic, real-time database records: verified student reviews, finished lessons, and uploaded credentials.
           </p>
         </div>
@@ -5247,10 +5248,10 @@ const TrackerBar = memo(
     return (
       <div className="space-y-3">
         <div className="flex justify-between items-center text-[10px] font-black uppercase tracking-widest">
-          <span className="text-slate-400">{label}</span>
-          <span className="text-[#0D5BFF] italic">{percentage}%</span>
+          <span className="text-slate-200">{label}</span>
+          <span className="text-blue-300 italic">{percentage}%</span>
         </div>
-        <div className="h-1.5 w-full bg-white/5 rounded-full overflow-hidden">
+        <div className="h-1.5 w-full bg-white/10 rounded-full overflow-hidden">
           <motion.div
             initial={{ width: 0 }}
             animate={{ width: `${percentage}%` }}

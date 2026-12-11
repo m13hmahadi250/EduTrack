@@ -1700,7 +1700,7 @@ export default function Home() {
             className="flex items-center gap-2.5 group cursor-pointer bg-slate-50/70 dark:bg-[#1E293B]/60 px-4 py-2 rounded-2xl border border-slate-200/70 dark:border-slate-800 hover:border-[#0D5BFF]/40 hover:bg-white dark:hover:bg-[#1E293B] transition-all duration-300"
           >
             <span className="text-[9px] font-bold text-slate-500 dark:text-slate-400 uppercase italic tracking-widest">
-              Designed &amp; Built by
+              INDEPENDENTLY ENGINEERED BY
             </span>
             <div className="relative">
               <span className="text-[11px] font-black text-[#0B132B] dark:text-white uppercase italic tracking-wider group-hover:text-[#0D5BFF] transition-colors duration-300">

@@ -40,37 +40,37 @@ export default function ReferralsTab() {
   return (
     <div className="space-y-8 uppercase">
       {/* Hero Header Card */}
-      <div className="relative overflow-hidden bg-gradient-to-br from-[#0B132B] to-[#1C2541] rounded-[2.5rem] p-8 md:p-12 border border-slate-800 shadow-2xl">
+      <div data-dark-surface="true" className="relative overflow-hidden bg-gradient-to-br from-[#0B132B] to-[#1C2541] rounded-[2.5rem] p-8 md:p-12 border border-slate-800 shadow-2xl">
         <div className="absolute top-[-20%] right-[-10%] w-[45%] h-[60%] bg-[#0D5BFF]/15 rounded-full blur-3xl animate-pulse"></div>
         <div className="absolute bottom-[-20%] left-[-10%] w-[35%] h-[50%] bg-emerald-500/10 rounded-full blur-3xl animate-pulse delay-700"></div>
 
         <div className="relative z-10 max-w-3xl">
-          <div className="inline-flex items-center gap-2 bg-blue-500/15 border border-blue-500/30 text-blue-400 px-4 py-1.5 rounded-full text-[9px] font-black tracking-widest uppercase mb-6">
+          <div className="inline-flex items-center gap-2 bg-blue-500/20 border border-blue-400/35 text-blue-300 px-4 py-1.5 rounded-full text-[9px] font-black tracking-widest uppercase mb-6">
             EduTrack Rewards Hub
           </div>
           
           <h1 className="text-3xl md:text-5xl font-black italic tracking-tight text-white uppercase leading-none mb-4">
             Invite colleagues, <br />get rewarded!
           </h1>
-          <p className="text-xs md:text-sm text-slate-300 font-medium normal-case tracking-wide leading-relaxed mb-8 max-w-2xl">
+          <p className="text-xs md:text-sm text-slate-200 font-medium normal-case tracking-wide leading-relaxed mb-8 max-w-2xl">
             Spread the word about Bangladesh's safest home tutoring platform. When your friends sign up with your code, they join our trusted learning network, and you receive premium rewards instantly!
           </p>
 
           {/* Quick Metrics */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 border-t border-slate-800 pt-8 mt-4">
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 border-t border-white/15 pt-8 mt-4">
             <div>
-              <span className="text-[9px] font-black tracking-widest text-slate-400 block mb-1">Total Invitations</span>
+              <span className="text-[9px] font-black tracking-widest text-slate-300 block mb-1">Total Invitations</span>
               <span className="text-2xl font-black text-white italic">{totalInvited}</span>
             </div>
             <div>
-              <span className="text-[9px] font-black tracking-widest text-slate-400 block mb-1">Successful Joins</span>
+              <span className="text-[9px] font-black tracking-widest text-slate-300 block mb-1">Successful Joins</span>
               <span className="text-2xl font-black text-emerald-400 italic">{successfulCount}</span>
             </div>
             <div className="col-span-2 sm:col-span-1">
-              <span className="text-[9px] font-black tracking-widest text-slate-400 block mb-1">
+              <span className="text-[9px] font-black tracking-widest text-slate-300 block mb-1">
                 {currentUser.role === 'tutor' ? 'Badge Points' : 'Service Discounts'}
               </span>
-              <span className="text-2xl font-black text-amber-400 italic">
+              <span className="text-2xl font-black text-amber-300 italic">
                 {currentUser.role === 'tutor' 
                   ? `${currentUser.referralPoints || 0} PTS` 
                   : `${currentUser.serviceDiscounts || 0} Coupon(s)`}
@@ -91,7 +91,7 @@ export default function ReferralsTab() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             {/* Referral Code Box */}
             <div>
-              <label className="text-[8px] font-black text-slate-400 dark:text-slate-500 tracking-widest block mb-2 uppercase">
+              <label className="text-[9px] font-black text-slate-500 dark:text-slate-300 tracking-widest block mb-2 uppercase">
                 Unique Referral Code
               </label>
               <div className="flex bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-800 rounded-2xl p-2.5 items-center justify-between">
@@ -110,11 +110,11 @@ export default function ReferralsTab() {
 
             {/* Referral Link Box */}
             <div>
-              <label className="text-[8px] font-black text-slate-400 dark:text-slate-500 tracking-widest block mb-2 uppercase">
+              <label className="text-[9px] font-black text-slate-500 dark:text-slate-300 tracking-widest block mb-2 uppercase">
                 Instant Invite Link
               </label>
               <div className="flex bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-800 rounded-2xl p-2.5 items-center justify-between">
-                <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400 pl-2 truncate max-w-[180px] sm:max-w-xs normal-case">
+                <span className="text-[10px] font-mono text-slate-600 dark:text-slate-300 pl-2 truncate max-w-[180px] sm:max-w-xs normal-case">
                   {referralLink}
                 </span>
                 <button
@@ -130,11 +130,11 @@ export default function ReferralsTab() {
 
           {/* Reward Information Callout */}
           <div className="bg-emerald-500/5 dark:bg-emerald-500/10 border border-emerald-500/15 p-5 rounded-2xl">
-            <h4 className="text-[10px] font-black text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5 uppercase tracking-wider mb-2">
+            <h4 className="text-[10px] font-black text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5 uppercase tracking-wider mb-2">
               <Gift className="w-4 h-4" />
               Active Reward Tier:
             </h4>
-            <p className="text-[10px] font-bold text-slate-500 dark:text-slate-400 leading-relaxed uppercase tracking-wider">
+            <p className="text-[10px] font-bold text-slate-600 dark:text-slate-300 leading-relaxed uppercase tracking-wider">
               {currentUser.role === 'tutor' 
                 ? "Tutors get +15 featured points per join! Points boost search results, increasing direct booking requests by up to 250%!"
                 : "Students earn a 10% discount on their next platform transaction or lesson fee per join! Save more as you share!"}
@@ -152,9 +152,9 @@ export default function ReferralsTab() {
 
         {referrals.length === 0 ? (
           <div className="text-center py-12 bg-slate-50 dark:bg-slate-900/30 rounded-2xl border border-dashed border-slate-200 dark:border-slate-800/80">
-            <Users className="w-12 h-12 text-slate-300 dark:text-slate-700 mx-auto mb-3 animate-bounce" />
-            <h3 className="text-xs font-black text-slate-400 dark:text-slate-500 tracking-widest">No invitations registered yet</h3>
-            <p className="text-[9px] font-semibold text-slate-400 dark:text-slate-600 tracking-wider mt-1">
+            <Users className="w-12 h-12 text-slate-400 dark:text-slate-500 mx-auto mb-3 animate-bounce" />
+            <h3 className="text-xs font-black text-slate-600 dark:text-slate-300 tracking-widest">No invitations registered yet</h3>
+            <p className="text-[10px] font-semibold text-slate-500 dark:text-slate-300 tracking-wider mt-1">
               Invite your colleagues to build your reputation and unlock key rewards!
             </p>
           </div>
@@ -163,11 +163,11 @@ export default function ReferralsTab() {
             <table className="w-full border-collapse">
               <thead>
                 <tr className="bg-slate-50 dark:bg-slate-900/60 border-b border-slate-100 dark:border-slate-800/80">
-                  <th className="px-6 py-4 text-left text-[9px] font-black text-slate-400 uppercase tracking-widest">Friend Profile</th>
-                  <th className="px-6 py-4 text-left text-[9px] font-black text-slate-400 uppercase tracking-widest">Email Address</th>
-                  <th className="px-6 py-4 text-center text-[9px] font-black text-slate-400 uppercase tracking-widest">Target Role</th>
-                  <th className="px-6 py-4 text-center text-[9px] font-black text-slate-400 uppercase tracking-widest">Created At</th>
-                  <th className="px-6 py-4 text-right text-[9px] font-black text-slate-400 uppercase tracking-widest">Referral Status</th>
+                  <th className="px-6 py-4 text-left text-[9px] font-black text-slate-600 dark:text-slate-300 uppercase tracking-widest">Friend Profile</th>
+                  <th className="px-6 py-4 text-left text-[9px] font-black text-slate-600 dark:text-slate-300 uppercase tracking-widest">Email Address</th>
+                  <th className="px-6 py-4 text-center text-[9px] font-black text-slate-600 dark:text-slate-300 uppercase tracking-widest">Target Role</th>
+                  <th className="px-6 py-4 text-center text-[9px] font-black text-slate-600 dark:text-slate-300 uppercase tracking-widest">Created At</th>
+                  <th className="px-6 py-4 text-right text-[9px] font-black text-slate-600 dark:text-slate-300 uppercase tracking-widest">Referral Status</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800/50">

@@ -1771,21 +1771,21 @@ export default function StudentDashboard() {
             exit={{ height: 0, opacity: 0 }}
             className="overflow-hidden mb-12"
           >
-            <div className="bg-gradient-to-br from-[#0B132B] via-[#111C3A] to-[#1C2C5E] rounded-[3rem] p-8 lg:p-10 text-white relative overflow-hidden group border border-blue-500/20 shadow-2xl shadow-blue-950/20">
+            <div data-dark-surface="true" className="bg-gradient-to-br from-[#0B132B] via-[#111C3A] to-[#1C2C5E] rounded-[3rem] p-8 lg:p-10 text-white relative overflow-hidden group border border-blue-500/20 shadow-2xl shadow-blue-950/20">
               <div className="absolute top-0 right-0 w-96 h-96 bg-gradient-to-tr from-[#0D5BFF]/30 to-purple-600/20 rounded-full -mr-40 -mt-40 blur-3xl group-hover:scale-110 transition-transform duration-1000" />
               <div className="absolute bottom-0 left-0 w-64 h-64 bg-blue-500/10 rounded-full -ml-32 -mb-32 blur-2xl" />
 
               <div className="relative flex flex-col xl:flex-row xl:items-center justify-between gap-8 md:gap-10">
                 <div className="max-w-3xl space-y-6">
                   <div className="flex flex-wrap items-center gap-3">
-                    <div className="px-3.5 py-1 bg-blue-500/10 border border-blue-500/30 rounded-full flex items-center space-x-2">
-                      <span className="w-1.5 h-1.5 bg-[#0D5BFF] rounded-full animate-ping"></span>
-                      <span className="w-1.5 h-1.5 bg-[#0D5BFF] rounded-full absolute"></span>
-                      <span className="text-[9px] font-black uppercase tracking-[0.2em] text-[#0D5BFF] pl-2">
+                    <div className="px-3.5 py-1 bg-blue-500/15 border border-blue-400/35 rounded-full flex items-center space-x-2">
+                      <span className="w-1.5 h-1.5 bg-blue-400 rounded-full animate-ping"></span>
+                      <span className="w-1.5 h-1.5 bg-blue-400 rounded-full absolute"></span>
+                      <span className="text-[10px] font-black uppercase tracking-[0.2em] text-blue-300 pl-2">
                         Onboarding Roadmap
                       </span>
                     </div>
-                    <div className="text-[9px] font-black uppercase tracking-widest text-slate-300 bg-white/10 px-3 py-1 rounded-full">
+                    <div className="text-[10px] font-black uppercase tracking-widest text-slate-200 bg-white/12 px-3 py-1 rounded-full">
                       {profileCompletion.completedCount} of {profileCompletion.totalCount} Requirements Complete
                     </div>
                   </div>
@@ -1804,12 +1804,12 @@ export default function StudentDashboard() {
                         </>
                       )}
                     </h3>
-                    <p className="text-xs font-semibold text-slate-300 uppercase tracking-widest leading-relaxed max-w-xl">
+                    <p className="text-xs font-semibold text-slate-200 uppercase tracking-widest leading-relaxed max-w-xl">
                       Complete your required profile details to unlock smart tutor matching, accurate geolocation routing, and instant bookings.
                     </p>
                     <p
                       lang="bn"
-                      className="font-bn text-xs text-blue-100/90 mt-2 leading-relaxed max-w-xl"
+                      className="font-bn text-xs text-blue-100 mt-2 leading-relaxed max-w-xl"
                     >
                       আপনার অ্যাকাউন্ট ও শিক্ষাসংক্রান্ত তথ্য সম্পূর্ণ করলে সঠিক শিক্ষক খুঁজে পাওয়া সহজ হবে।
                     </p>
@@ -1823,12 +1823,12 @@ export default function StudentDashboard() {
                         onClick={() => navigateToMissingField(req.targetFieldId)}
                         className={`p-3 rounded-xl border text-left transition-all duration-300 cursor-pointer ${
                           req.completed
-                            ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400 shadow-sm shadow-emerald-950/20'
-                            : 'bg-white/5 border-white/10 text-slate-300 hover:border-blue-400/50 hover:bg-white/10'
+                            ? 'bg-emerald-500/12 border-emerald-400/25 text-emerald-300 shadow-sm shadow-emerald-950/20'
+                            : 'bg-white/[0.06] border-white/12 text-slate-200 hover:border-blue-400/50 hover:bg-white/10'
                         }`}
                       >
                         <div className="flex items-center justify-between mb-1.5">
-                          <span className="text-[8px] font-black uppercase tracking-wider text-slate-300">
+                          <span className="text-[10px] font-black uppercase tracking-wider text-slate-200">
                             {req.label}
                           </span>
                           <span
@@ -1851,13 +1851,13 @@ export default function StudentDashboard() {
                   </div>
                 </div>
 
-                <div className="flex flex-col sm:flex-row xl:flex-col items-center gap-6 xl:w-72 justify-between flex-shrink-0 self-stretch xl:self-auto bg-white/[0.02] border border-white/5 p-6 rounded-3xl backdrop-blur-md">
+                <div className="flex flex-col sm:flex-row xl:flex-col items-center gap-6 xl:w-72 justify-between flex-shrink-0 self-stretch xl:self-auto bg-white/[0.05] border border-white/10 p-6 rounded-3xl backdrop-blur-md">
                   <div className="w-full text-center sm:text-left xl:text-center space-y-2">
                     <div className="flex items-center justify-between xl:justify-center xl:space-x-4 mb-2">
-                      <span className="text-[10px] font-black uppercase tracking-widest text-[#0D5BFF]">
+                      <span className="text-[10px] font-black uppercase tracking-widest text-blue-300">
                         Portfolio Progress
                       </span>
-                      <span className="text-sm font-black font-mono text-[#0D5BFF]">
+                      <span className="text-sm font-black font-mono text-sky-300">
                         {profileCompletion.percentage}%
                       </span>
                     </div>
@@ -2065,26 +2065,26 @@ export default function StudentDashboard() {
 
             {/* Tuition Pipeline Section */}
             {mySessions.some(s => s.status === 'proposed_by_tutor' || s.status === 'requested_by_student') && (
-              <div id="student-tuition-pipeline" className="bg-gradient-to-br from-[#0B132B] to-[#1C2541] rounded-[2.5rem] p-8 text-white border border-slate-800 shadow-2xl relative overflow-hidden space-y-6">
-                <div className="absolute top-0 right-0 w-80 h-80 bg-blue-500/10 rounded-full -mr-40 -mt-40 blur-3xl" />
+              <div id="student-tuition-pipeline" data-dark-surface="true" className="bg-gradient-to-br from-[#0B132B] to-[#1C2541] rounded-[2.5rem] p-8 text-white border border-slate-800 shadow-2xl relative overflow-hidden space-y-6">
+                <div className="absolute top-0 right-0 w-80 h-80 bg-blue-500/10 rounded-full -mr-40 -mt-40 blur-3xl pointer-events-none" />
                 
-                <div className="flex items-center justify-between border-b border-white/10 pb-4">
+                <div className="flex items-center justify-between border-b border-white/15 pb-4">
                   <div className="space-y-1">
                     <div className="flex items-center gap-2">
-                      <span className="w-2 h-2 rounded-full bg-[#0D5BFF] animate-ping" />
-                      <span className="text-[9px] font-black uppercase tracking-widest text-[#0D5BFF]">Tuition Pipeline</span>
+                      <span className="w-2 h-2 rounded-full bg-blue-400 animate-ping" />
+                      <span className="text-[10px] font-black uppercase tracking-widest text-blue-300">Tuition Pipeline</span>
                     </div>
                     <div className="flex flex-col gap-0.5">
                       <div className="flex items-center space-x-3">
-                        <Zap className="w-5 h-5 text-[#0D5BFF] fill-[#0D5BFF]" />
-                        <h3 className="text-xl font-black uppercase italic">Pending Offers & Requests</h3>
+                        <Zap className="w-5 h-5 text-blue-400 fill-blue-400" />
+                        <h3 className="text-xl font-black uppercase italic text-white">Pending Offers & Requests</h3>
                       </div>
-                      <p lang="bn" className="font-bn text-xs text-slate-300 leading-[1.6]">
+                      <p lang="bn" className="font-bn text-xs text-slate-200 leading-[1.6]">
                         শিক্ষকের প্রস্তাব যাচাই করুন এবং ডেমো বা নিয়মিত ক্লাস নিশ্চিত করুন।
                       </p>
                     </div>
                   </div>
-                  <span className="text-[10px] font-black uppercase tracking-widest bg-white/10 px-3 py-1.5 rounded-xl border border-white/5">
+                  <span className="text-[10px] font-black uppercase tracking-widest text-blue-100 bg-white/12 px-3 py-1.5 rounded-xl border border-white/15">
                     {mySessions.filter(s => s.status === 'proposed_by_tutor' || s.status === 'requested_by_student').length} Pending
                   </span>
                 </div>
@@ -2100,16 +2100,16 @@ export default function StudentDashboard() {
                     return (
                       <div 
                         key={sess.id} 
-                        className="bg-white/5 rounded-2xl p-6 border border-white/10 flex flex-col justify-between hover:bg-white/10 transition-colors"
+                        className="bg-white/[0.06] rounded-2xl p-6 border border-white/12 flex flex-col justify-between hover:bg-white/[0.09] transition-colors"
                       >
                         <div className="space-y-4">
                           <div className="flex items-center justify-between gap-2">
                             <span className={`text-[10px] font-bold uppercase px-2.5 py-1 rounded ${
-                              canConfirmNow ? 'bg-indigo-600/80 text-white border border-indigo-500/35' : 'bg-slate-700/80 text-slate-200'
+                              canConfirmNow ? 'bg-indigo-600/90 text-white border border-indigo-400/40' : 'bg-slate-700/90 text-slate-100 border border-white/15'
                             }`}>
                               {sess.isTrial ? 'Trial / Demo Class' : isProposal ? 'Offer Received' : 'Request Pending'}
                             </span>
-                            <span className="text-[11px] font-semibold text-slate-300 tabular-nums">
+                            <span className="text-[11px] font-semibold text-slate-200 tabular-nums">
                               {formatDhakaDateTime(sess.scheduledTime)}
                             </span>
                           </div>
@@ -2120,19 +2120,19 @@ export default function StudentDashboard() {
                               locked={true}
                               name={party?.name}
                               className="w-12 h-12 rounded-xl border border-white/15"
-                              fallbackClassName="bg-white/10 text-blue-300"
+                              fallbackClassName="bg-white/12 text-blue-200"
                               textClassName="text-base font-black"
                             />
                             <div className="min-w-0 flex-1">
                               <h4 className="text-sm font-bold text-white break-words leading-snug">{party?.name}</h4>
-                              <p className="text-xs text-slate-300 break-words leading-snug mt-0.5">{party?.university || 'Expert Tutor'}</p>
+                              <p className="text-xs font-medium text-slate-200 break-words leading-snug mt-0.5">{party?.university || 'Expert Tutor'}</p>
                             </div>
                           </div>
 
-                          <div className="bg-white/5 rounded-xl p-3 border border-white/5">
+                          <div className="bg-white/[0.06] rounded-xl p-3.5 border border-white/10">
                             <div className="text-[10px] font-bold text-slate-300 uppercase tracking-wider mb-1">Subject / Focus</div>
-                            <div className="text-xs font-black italic text-[#0D5BFF]">{sess.subject}</div>
-                            <div className="text-[11px] text-slate-300 font-medium mt-1.5 leading-relaxed tabular-nums">
+                            <div className="text-xs font-black italic text-sky-300">{sess.subject}</div>
+                            <div className="text-[11px] text-slate-200 font-medium mt-1.5 leading-relaxed tabular-nums">
                               Time Slot: <span className="font-extrabold text-white">{formatDhakaDateTime(sess.scheduledTime)}</span>
                             </div>
                           </div>
@@ -2141,6 +2141,7 @@ export default function StudentDashboard() {
                             state={trackerState}
                             scheduleLabel={formatDhakaDateTime(sess.scheduledTime)}
                             compact
+                            surface="dark"
                           />
                         </div>
 
@@ -2287,10 +2288,12 @@ export default function StudentDashboard() {
                                     </div>
                                   )}
                                 </div>
-                                <div className="flex items-center gap-3">
-                                  <p className="text-[10px] font-black text-[#0D5BFF] uppercase tracking-widest">{sess.subject} • {new Date(sess.scheduledTime).toLocaleString()}</p>
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <p className="text-[11px] font-black text-[#0D5BFF] dark:text-blue-400 uppercase tracking-widest">{sess.subject}</p>
+                                  <span className="text-slate-400 dark:text-slate-500">•</span>
+                                  <p className="text-[11px] font-bold text-slate-600 dark:text-slate-300 tabular-nums">{formatDhakaDateTime(sess.scheduledTime)}</p>
                                   {sess.status === 'scheduled' && (new Date(sess.scheduledTime).getTime() - new Date().getTime()) <= 24 * 60 * 60 * 1000 && (new Date(sess.scheduledTime).getTime() - new Date().getTime()) > 0 && (
-                                    <span className="px-2 py-0.5 bg-amber-100 text-amber-700 text-[8px] font-black uppercase rounded-md animate-pulse">Starts in &lt;24h</span>
+                                    <span className="px-2 py-0.5 bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 text-[10px] font-black uppercase rounded-md animate-pulse">Starts in &lt;24h</span>
                                   )}
                                 </div>
                              </div>
@@ -2391,10 +2394,10 @@ export default function StudentDashboard() {
                         </Suspense>
                       </AppErrorBoundary>
                     ) : (
-                     <div className="w-full h-full flex flex-col items-center justify-center text-center p-6 bg-gradient-to-br from-[#0B132B] to-[#1C2541] rounded-[2.5rem] text-white">
-                       <MapPin className="w-8 h-8 mb-3 text-[#0D5BFF] animate-pulse" />
-                       <h4 className="text-xs font-black uppercase tracking-widest leading-none">Active Radar Offline</h4>
-                       <p className="text-[9px] text-slate-300 uppercase tracking-wider mt-1 px-4 leading-normal">
+                     <div data-dark-surface="true" className="w-full h-full flex flex-col items-center justify-center text-center p-6 bg-gradient-to-br from-[#0B132B] to-[#1C2541] rounded-[2.5rem] text-white">
+                       <MapPin className="w-8 h-8 mb-3 text-blue-400 animate-pulse" />
+                       <h4 className="text-xs font-black uppercase tracking-widest leading-none text-white">Active Radar Offline</h4>
+                       <p className="text-[11px] text-slate-200 uppercase tracking-wider mt-1.5 px-4 leading-normal">
                          Activate physical coordinates to map verified mentors in your viewport.
                        </p>
                        <button 
@@ -4147,14 +4150,14 @@ export default function StudentDashboard() {
                    </div>
                 </div>
 
-                <div className="bg-[#0B132B] rounded-[3rem] p-10 text-white flex items-center justify-between">
+                <div data-dark-surface="true" className="bg-[#0B132B] rounded-[3rem] p-10 text-white flex items-center justify-between">
                    <div className="flex items-center gap-4">
                       <div className="w-12 h-12 bg-white/10 rounded-2xl flex items-center justify-center">
-                         <ShieldCheck className="w-6 h-6 text-emerald-500" />
+                         <ShieldCheck className="w-6 h-6 text-emerald-400" />
                       </div>
                       <div>
-                         <p className="text-[10px] font-black uppercase italic">Safe Location Track</p>
-                         <p className="text-[8px] font-black text-slate-500 uppercase tracking-widest mt-1">Encrypted End-to-End</p>
+                         <p className="text-[11px] font-black uppercase italic text-white">Safe Location Track</p>
+                         <p className="text-[10px] font-bold text-slate-300 uppercase tracking-widest mt-1">Encrypted End-to-End</p>
                       </div>
                    </div>
                 </div>

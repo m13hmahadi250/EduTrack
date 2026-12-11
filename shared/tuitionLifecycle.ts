@@ -91,8 +91,8 @@ export function parseTimeSlotTo24Hour(rawSlot: unknown): {
   const trimmed = rawSlot.trim();
   if (!trimmed) return null;
 
-  // Match 12-hour format like "05:00 PM", "5:30 am", "5 PM"
-  const ampmMatch = /^(\d{1,2})(?::(\d{2}))?(?::\d{2})?\s*(am|pm)$/i.exec(trimmed);
+  // Match 12-hour format like "05:00 PM", "5:30 am", "5 PM", or malformed "04:00 PM:00"
+  const ampmMatch = /^(\d{1,2})(?::(\d{2}))?(?::\d{2})?\s*(am|pm)(?::\d{2})?$/i.exec(trimmed);
   if (ampmMatch) {
     let hour = Number(ampmMatch[1]);
     const minute = Number(ampmMatch[2] ?? '0');

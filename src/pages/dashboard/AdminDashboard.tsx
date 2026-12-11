@@ -1373,11 +1373,11 @@ export default function AdminDashboard() {
             transition={{ duration: 0.14, ease: "easeOut" }}
             className="space-y-6"
           >
-            <div className="bg-[#0B132B] rounded-2xl sm:rounded-3xl p-5 sm:p-7 border border-white/10 shadow-xl relative overflow-hidden">
+            <div data-dark-surface="true" className="bg-[#0B132B] rounded-2xl sm:rounded-3xl p-5 sm:p-7 border border-white/10 shadow-xl relative overflow-hidden">
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4 mb-6">
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 bg-white/10 rounded-xl flex items-center justify-center shrink-0">
-                    <CreditCard className="w-5 h-5 text-[#0D5BFF]" />
+                    <CreditCard className="w-5 h-5 text-blue-400" />
                   </div>
                   <h3 className="text-lg sm:text-xl font-black text-white uppercase italic">
                     Audit Pending Stream
@@ -1453,7 +1453,7 @@ export default function AdminDashboard() {
             transition={{ duration: 0.14, ease: "easeOut" }}
             className="space-y-6"
           >
-            <div className="bg-[#0B132B] rounded-2xl sm:rounded-3xl p-5 sm:p-7 border border-white/10 shadow-xl relative overflow-hidden">
+            <div data-dark-surface="true" className="bg-[#0B132B] rounded-2xl sm:rounded-3xl p-5 sm:p-7 border border-white/10 shadow-xl relative overflow-hidden">
               <div className="relative z-10 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-4">
                 <div>
                   <h3 className="text-xl sm:text-2xl font-black text-white uppercase italic mb-1">
@@ -1493,11 +1493,11 @@ export default function AdminDashboard() {
                             {tutor?.name?.charAt(0) || "E"}
                           </div>
                           <div>
-                            <h4 className="text-lg sm:text-xl font-black text-[#0B132B] uppercase italic leading-none mb-2 break-words max-w-[150px] sm:max-w-[200px]">
+                            <h4 className="text-lg sm:text-xl font-black text-[#0B132B] dark:text-white uppercase italic leading-none mb-2 break-words max-w-[150px] sm:max-w-[200px]">
                               {tutor?.name || "Expert"}
                             </h4>
                             <div className="flex flex-col gap-1">
-                              <p className="text-[9px] sm:text-[10px] font-black text-[#0D5BFF] uppercase tracking-widest bg-blue-50 px-2.5 py-1 rounded-lg w-fit">
+                              <p className="text-[9px] sm:text-[10px] font-black text-[#0D5BFF] dark:text-blue-300 uppercase tracking-widest bg-blue-50 dark:bg-blue-950/60 px-2.5 py-1 rounded-lg w-fit">
                                 {req.paymentMethod?.toUpperCase()} CHANNEL:{" "}
                                 {req.bKashNumber}
                               </p>
@@ -1517,20 +1517,20 @@ export default function AdminDashboard() {
                             </div>
                           </div>
                         </div>
-                        <div className="text-2xl sm:text-3xl md:text-4xl font-black text-[#0B132B] italic shrink-0 self-start sm:self-center">
+                        <div className="text-2xl sm:text-3xl md:text-4xl font-black text-[#0B132B] dark:text-white italic shrink-0 self-start sm:self-center">
                           ৳{req.amount}
                         </div>
                       </div>
-                      <div className="p-4 sm:p-6 bg-slate-50 rounded-2xl border border-slate-100 mb-6 sm:mb-8 italic">
+                      <div className="p-4 sm:p-6 bg-slate-50 dark:bg-slate-900/60 rounded-2xl border border-slate-100 dark:border-slate-800 mb-6 sm:mb-8 italic">
                         <textarea
                           placeholder="ADD AUDIT NOTE (OPTIONAL)..."
-                          className="w-full bg-transparent text-[10px] font-bold uppercase tracking-widest border-none focus:outline-none placeholder:text-slate-500 dark:placeholder:text-slate-400 resize-none min-h-[4rem] sm:min-h-[5rem] text-[#0B132B]"
+                          className="w-full bg-transparent text-[10px] font-bold uppercase tracking-widest border-none focus:outline-none placeholder:text-slate-500 dark:placeholder:text-slate-400 resize-none min-h-[4rem] sm:min-h-[5rem] text-[#0B132B] dark:text-white"
                           id={`note-${req.id}`}
                         />
                       </div>
                     </div>
 
-                    <div className="flex flex-col sm:flex-row gap-4 relative z-10 mt-auto pt-6 border-t border-slate-50">
+                    <div className="flex flex-col sm:flex-row gap-4 relative z-10 mt-auto pt-6 border-t border-slate-100 dark:border-slate-800">
                       <button
                         onClick={() => {
                           const note = (

@@ -98,13 +98,14 @@
   line-height: 1.35 !important;
 }
 
-/* Light Mode Contrast Enforcement: prevent washed-out light gray text on white cards */
-html:not(.dark) .text-slate-300:not([class*="bg-[#0B132B]"] *):not([class*="bg-[#0D5BFF]"] *):not([class*="bg-slate-900"] *):not([class*="bg-slate-950"] *),
-html:not(.dark) .text-slate-400:not([class*="bg-[#0B132B]"] *):not([class*="bg-[#0D5BFF]"] *):not([class*="bg-slate-900"] *):not([class*="bg-slate-950"] *) {
+/* Light Mode Contrast Enforcement: prevent washed-out light gray text on white cards,
+   while preserving intentional light text inside always-dark navy/slate/cobalt cards */
+html:not(.dark) .text-slate-300:not(:where([data-dark-surface="true"], [class*="bg-[#0B132B]"], [class*="from-[#0B132B]"], [class*="to-[#0B132B]"], [class*="from-[#0C1B33]"], [class*="bg-[#0D5BFF]"], [class*="from-[#0D5BFF]"], [class*="bg-[#111A2E]"], [class*="bg-[#162240]"], [class*="bg-slate-900"], [class*="from-slate-900"], [class*="bg-slate-950"], [class*="bg-slate-800"], [class*="bg-indigo-950"], [class*="from-indigo-950"], [class*="bg-purple-900"], [class*="from-purple-900"]) *),
+html:not(.dark) .text-slate-400:not(:where([data-dark-surface="true"], [class*="bg-[#0B132B]"], [class*="from-[#0B132B]"], [class*="to-[#0B132B]"], [class*="from-[#0C1B33]"], [class*="bg-[#0D5BFF]"], [class*="from-[#0D5BFF]"], [class*="bg-[#111A2E]"], [class*="bg-[#162240]"], [class*="bg-slate-900"], [class*="from-slate-900"], [class*="bg-slate-950"], [class*="bg-slate-800"], [class*="bg-indigo-950"], [class*="from-indigo-950"], [class*="bg-purple-900"], [class*="from-purple-900"]) *) {
   color: #475569 !important; /* slate-600: >7:1 contrast on white */
 }
 
-html:not(.dark) .text-slate-500:not([class*="bg-[#0B132B]"] *):not([class*="bg-[#0D5BFF]"] *):not([class*="bg-slate-900"] *):not([class*="bg-slate-950"] *) {
+html:not(.dark) .text-slate-500:not(:where([data-dark-surface="true"], [class*="bg-[#0B132B]"], [class*="from-[#0B132B]"], [class*="to-[#0B132B]"], [class*="from-[#0C1B33]"], [class*="bg-[#0D5BFF]"], [class*="from-[#0D5BFF]"], [class*="bg-[#111A2E]"], [class*="bg-[#162240]"], [class*="bg-slate-900"], [class*="from-slate-900"], [class*="bg-slate-950"], [class*="bg-slate-800"], [class*="bg-indigo-950"], [class*="from-indigo-950"], [class*="bg-purple-900"], [class*="from-purple-900"]) *) {
   color: #334155 !important; /* slate-700: >10:1 contrast on white */
 }
 
