@@ -7,6 +7,7 @@ import {
   AuthWhatsAppSupportCard,
   AuthTrustFooter,
 } from './AuthWhatsAppSupportCard';
+import ModalPortal from './ModalPortal';
 
 interface OtpVerificationModalProps {
   isOpen: boolean;
@@ -310,20 +311,20 @@ export default function OtpVerificationModal({
   const activeSlotIndex = Math.min(otpCode.length, otpLength - 1);
 
   return (
-    <AnimatePresence>
-      <div
-        className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-slate-950/75 backdrop-blur-sm overflow-y-auto"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="otp-modal-title"
+    <ModalPortal
+      isOpen={isOpen}
+      onClose={onClose}
+      level="top"
+      labelledBy="otp-modal-title"
+      overlayClassName="bg-slate-950/75 backdrop-blur-sm p-2.5 sm:p-4"
+    >
+      <motion.div
+        initial={{ opacity: 0, scale: 0.96, y: 12 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={{ opacity: 0, scale: 0.96, y: 12 }}
+        transition={{ duration: 0.2, ease: 'easeOut' }}
+        className="relative w-full max-w-md max-h-[90dvh] flex flex-col overflow-hidden bg-white dark:bg-[#0B132B] border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xl text-slate-900 dark:text-slate-100"
       >
-        <motion.div
-          initial={{ opacity: 0, scale: 0.96, y: 12 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.96, y: 12 }}
-          transition={{ duration: 0.2, ease: 'easeOut' }}
-          className="relative w-full max-w-md max-h-[92dvh] flex flex-col overflow-hidden bg-white dark:bg-[#0B132B] border border-slate-200 dark:border-slate-800 rounded-2xl shadow-xl text-slate-900 dark:text-slate-100 my-auto"
-        >
           {/* Top Accent Line */}
           <div className="h-1 w-full bg-[#0D5BFF] shrink-0" />
 
@@ -606,8 +607,7 @@ export default function OtpVerificationModal({
               <AuthTrustFooter className="pt-3" />
             </div>
           )}
-        </motion.div>
-      </div>
-    </AnimatePresence>
+      </motion.div>
+    </ModalPortal>
   );
 }

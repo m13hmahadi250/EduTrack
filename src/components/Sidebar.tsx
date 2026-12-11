@@ -94,7 +94,7 @@ const Sidebar = memo(({ onClose }: SidebarProps) => {
   const activeLayoutPrefix = onClose ? 'sidebar-mobile' : 'sidebar-desktop';
 
   return (
-    <div className="w-full lg:w-72 h-auto min-h-full lg:h-screen bg-white/85 dark:bg-[#0E1730]/90 backdrop-blur-xl lg:border-r border-blue-100/80 dark:border-blue-900/35 shadow-[8px_0_30px_-22px_rgba(13,91,255,0.16)] dark:shadow-[8px_0_32px_-20px_rgba(2,6,23,0.75)] flex flex-col p-4 lg:p-5 lg:sticky lg:top-0 transition-colors duration-200">
+    <div className="w-full lg:w-72 h-auto min-h-full lg:h-screen liquid-glass-sidebar lg:border-r flex flex-col p-4 lg:p-5 lg:sticky lg:top-0 transition-colors duration-200">
       {/* Logo */}
       <div 
         onClick={() => navigate('/')}
@@ -172,7 +172,7 @@ const Sidebar = memo(({ onClose }: SidebarProps) => {
       </div>
 
       {/* Theme Mode Toggle Row with Smooth Sliding Indicator */}
-      <div className="mb-4 p-1 bg-blue-50/70 dark:bg-[#0B132B]/75 rounded-xl flex items-center border border-blue-100/80 dark:border-blue-900/40 relative">
+      <div className="mb-4 p-1 liquid-glass-control rounded-xl flex items-center border relative">
         <button
           type="button"
           onClick={() => theme === 'dark' && toggleTheme()}

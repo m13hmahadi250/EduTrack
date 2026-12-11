@@ -806,12 +806,19 @@ export default function AdminUserMap({ users, onMessageUser, onSelectUser }: Adm
         <div className={`lg:col-span-8 bg-white rounded-[2.5rem] p-3 sm:p-4 border border-slate-100 shadow-sm relative overflow-hidden flex flex-col ${isFullscreen ? 'h-[85vh]' : 'h-[620px]'}`}>
           
           {/* Floating Map HUD Layer Controls (Bottom Left) */}
-          <div className="absolute bottom-6 left-6 z-[1000] flex items-center gap-1.5 bg-white/95 backdrop-blur-md p-1.5 rounded-2xl border border-slate-200/80 shadow-xl">
+          <div
+            className={`liquid-glass-control absolute left-4 sm:left-6 z-[1000] flex items-center gap-1 p-1.5 rounded-2xl border max-w-[calc(100%-5rem)] overflow-x-auto no-scrollbar transition-all duration-200 ${
+              selectedUser ? 'bottom-24 sm:bottom-24' : 'bottom-4 sm:bottom-6'
+            }`}
+          >
             <button
               type="button"
               onClick={() => setActiveLayer('voyager')}
-              className={`px-3 py-1.5 rounded-xl text-[8.5px] sm:text-[9.5px] font-black uppercase tracking-wider transition-all cursor-pointer ${
-                activeLayer === 'voyager' ? 'bg-[#0D5BFF] text-white shadow-sm ring-1 ring-blue-500/40' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+              aria-pressed={activeLayer === 'voyager'}
+              className={`px-2.5 sm:px-3 py-1.5 rounded-xl text-[9px] sm:text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                activeLayer === 'voyager'
+                  ? 'bg-[#0D5BFF] text-white shadow-sm ring-1 ring-blue-400/50'
+                  : 'text-slate-700 dark:text-slate-200 hover:text-slate-950 dark:hover:text-white hover:bg-slate-900/8 dark:hover:bg-white/10'
               }`}
             >
               Clean Streets
@@ -819,8 +826,11 @@ export default function AdminUserMap({ users, onMessageUser, onSelectUser }: Adm
             <button
               type="button"
               onClick={() => setActiveLayer('dark')}
-              className={`px-3 py-1.5 rounded-xl text-[8.5px] sm:text-[9.5px] font-black uppercase tracking-wider transition-all cursor-pointer ${
-                activeLayer === 'dark' ? 'bg-[#0B132B] text-white shadow-sm border border-slate-700/60 ring-1 ring-slate-700/40' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+              aria-pressed={activeLayer === 'dark'}
+              className={`px-2.5 sm:px-3 py-1.5 rounded-xl text-[9px] sm:text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                activeLayer === 'dark'
+                  ? 'bg-[#0B132B] dark:bg-slate-950 text-white shadow-sm ring-1 ring-slate-500/50'
+                  : 'text-slate-700 dark:text-slate-200 hover:text-slate-950 dark:hover:text-white hover:bg-slate-900/8 dark:hover:bg-white/10'
               }`}
             >
               Tactical Dark
@@ -828,8 +838,11 @@ export default function AdminUserMap({ users, onMessageUser, onSelectUser }: Adm
             <button
               type="button"
               onClick={() => setActiveLayer('satellite')}
-              className={`px-3 py-1.5 rounded-xl text-[8.5px] sm:text-[9.5px] font-black uppercase tracking-wider transition-all cursor-pointer ${
-                activeLayer === 'satellite' ? 'bg-emerald-600 text-white shadow-sm ring-1 ring-emerald-500/40' : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100'
+              aria-pressed={activeLayer === 'satellite'}
+              className={`px-2.5 sm:px-3 py-1.5 rounded-xl text-[9px] sm:text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                activeLayer === 'satellite'
+                  ? 'bg-emerald-600 text-white shadow-sm ring-1 ring-emerald-400/50'
+                  : 'text-slate-700 dark:text-slate-200 hover:text-slate-950 dark:hover:text-white hover:bg-slate-900/8 dark:hover:bg-white/10'
               }`}
             >
               Satellite
@@ -837,12 +850,12 @@ export default function AdminUserMap({ users, onMessageUser, onSelectUser }: Adm
           </div>
 
           {/* Floating Map Action Tools (Right Corner) */}
-          <div className="absolute top-6 right-6 z-[1000] flex flex-col gap-1.5">
+          <div className="liquid-glass-control absolute top-4 sm:top-6 right-4 sm:right-6 z-[1000] flex flex-col gap-1 p-1 rounded-2xl border">
             <button
               type="button"
               onClick={handleFitAllMarkers}
               title="Fit all markers in view"
-              className="p-2.5 bg-white/95 hover:bg-white text-slate-700 hover:text-[#0D5BFF] rounded-xl border border-slate-200/80 shadow-lg transition-all active:scale-95 cursor-pointer backdrop-blur-md"
+              className="w-9 h-9 flex items-center justify-center bg-slate-900/5 dark:bg-white/8 text-slate-800 dark:text-slate-100 hover:bg-[#0D5BFF] hover:text-white dark:hover:bg-[#0D5BFF] dark:hover:text-white rounded-xl transition-all active:scale-95 cursor-pointer"
             >
               <Compass className="w-4 h-4" />
             </button>
@@ -850,7 +863,7 @@ export default function AdminUserMap({ users, onMessageUser, onSelectUser }: Adm
               type="button"
               onClick={handleResetCountryView}
               title="Center Whole Bangladesh"
-              className="p-2.5 bg-white/95 hover:bg-white text-slate-700 hover:text-[#0D5BFF] rounded-xl border border-slate-200/80 shadow-lg transition-all active:scale-95 cursor-pointer backdrop-blur-md"
+              className="w-9 h-9 flex items-center justify-center bg-slate-900/5 dark:bg-white/8 text-slate-800 dark:text-slate-100 hover:bg-[#0D5BFF] hover:text-white dark:hover:bg-[#0D5BFF] dark:hover:text-white rounded-xl transition-all active:scale-95 cursor-pointer"
             >
               <MapIcon className="w-4 h-4" />
             </button>
@@ -858,7 +871,7 @@ export default function AdminUserMap({ users, onMessageUser, onSelectUser }: Adm
               type="button"
               onClick={() => setIsFullscreen(!isFullscreen)}
               title={isFullscreen ? 'Exit Fullscreen' : 'Fullscreen Map'}
-              className="p-2.5 bg-white/95 hover:bg-white text-slate-700 hover:text-[#0D5BFF] rounded-xl border border-slate-200/80 shadow-lg transition-all active:scale-95 cursor-pointer backdrop-blur-md"
+              className="w-9 h-9 flex items-center justify-center bg-slate-900/5 dark:bg-white/8 text-slate-800 dark:text-slate-100 hover:bg-[#0D5BFF] hover:text-white dark:hover:bg-[#0D5BFF] dark:hover:text-white rounded-xl transition-all active:scale-95 cursor-pointer"
             >
               {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
             </button>
@@ -873,25 +886,25 @@ export default function AdminUserMap({ users, onMessageUser, onSelectUser }: Adm
 
           {/* Selected User Floating Bottom Pill */}
           {selectedUser && (
-            <div className="absolute bottom-6 left-6 right-6 z-[1000] bg-white/95 backdrop-blur-md p-4 rounded-2xl border border-slate-200/90 shadow-2xl flex items-center justify-between gap-4 animate-in fade-in slide-in-from-bottom-3 duration-200">
+            <div className="liquid-glass-popover absolute bottom-4 sm:bottom-6 left-4 sm:left-6 right-4 sm:right-6 z-[1000] p-3.5 sm:p-4 rounded-2xl border flex items-center justify-between gap-3 sm:gap-4 animate-in fade-in slide-in-from-bottom-3 duration-200">
               <div className="flex items-center gap-3 min-w-0">
                 <UserAvatar
                   src={selectedUser.profileImage}
                   name={selectedUser.name}
-                  className="w-10 h-10 rounded-xl border border-slate-200 shrink-0"
-                  fallbackClassName="bg-slate-100 text-slate-700"
+                  className="w-10 h-10 rounded-xl border border-slate-200 dark:border-slate-700 shrink-0"
+                  fallbackClassName="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200"
                   textClassName="text-sm font-black"
                 />
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
-                    <h5 className="text-xs font-black text-[#0B132B] uppercase truncate">{selectedUser.name}</h5>
-                    <span className={`text-[7.5px] font-black uppercase px-2 py-0.5 rounded ${
-                      selectedUser.role === 'tutor' ? 'bg-blue-100 text-[#0D5BFF]' : 'bg-cyan-100 text-cyan-700'
+                    <h5 className="text-xs font-black text-[#0B132B] dark:text-white uppercase truncate">{selectedUser.name}</h5>
+                    <span className={`text-[7.5px] font-black uppercase px-2 py-0.5 rounded shrink-0 ${
+                      selectedUser.role === 'tutor' ? 'bg-blue-100 dark:bg-blue-900/50 text-[#0D5BFF] dark:text-blue-300' : 'bg-cyan-100 dark:bg-cyan-900/50 text-cyan-700 dark:text-cyan-300'
                     }`}>
                       {selectedUser.role === 'tutor' ? 'Teacher' : 'Student'}
                     </span>
                   </div>
-                  <p className="text-[9px] font-bold text-slate-500 truncate">
+                  <p className="text-[9px] font-bold text-slate-600 dark:text-slate-300 truncate">
                     📍 {selectedUser.thana ? `${selectedUser.thana}, ` : ''}{selectedUser.district || 'Dhaka'} • {selectedUser.university || selectedUser.school || selectedUser.course || 'Independent'}
                   </p>
                 </div>
@@ -909,7 +922,7 @@ export default function AdminUserMap({ users, onMessageUser, onSelectUser }: Adm
                 )}
                 <button
                   onClick={() => setSelectedUser(null)}
-                  className="p-1.5 text-slate-400 hover:text-slate-600 rounded-lg hover:bg-slate-100 text-xs font-bold"
+                  className="p-1.5 text-slate-500 dark:text-slate-300 hover:text-slate-800 dark:hover:text-white rounded-lg hover:bg-slate-900/8 dark:hover:bg-white/10 text-xs font-bold cursor-pointer"
                 >
                   ✕
                 </button>

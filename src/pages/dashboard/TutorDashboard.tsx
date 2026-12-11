@@ -20,6 +20,7 @@ import {
   WeeklyScheduleOverview,
 } from '../../components/WeeklyAvailabilityCalendar';
 import ApplicationStatusTracker from '../../components/ApplicationStatusTracker';
+import ModalPortal from '../../components/ModalPortal';
 import {
   formatDhakaDateTime,
   isFutureDhakaSchedule,
@@ -2452,7 +2453,7 @@ export default function TutorDashboard() {
               transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
               className="grid grid-cols-1 lg:grid-cols-3 gap-6"
             >
-              <div className="lg:col-span-1 space-y-6">
+              <div className="lg:col-span-1 space-y-6 min-w-0">
                 <div className="bg-white dark:bg-[#111A2E] rounded-2xl sm:rounded-3xl p-5 sm:p-6 border border-slate-200/80 dark:border-slate-800 shadow-sm flex flex-col items-start md:items-center w-full">
                   <div className="mb-8">
                     <Suspense fallback={<div className="w-32 h-32 rounded-[2.5rem] bg-slate-50 dark:bg-slate-800 animate-pulse" />}>
@@ -2716,7 +2717,7 @@ export default function TutorDashboard() {
                 </div>
               </div>
 
-              <div className="lg:col-span-2">
+              <div className="lg:col-span-2 min-w-0">
                 {isEditingProfile ? (
                   <div className="bg-white dark:bg-[#111A2E] rounded-2xl sm:rounded-3xl p-5 sm:p-7 border border-slate-200/80 dark:border-slate-800 shadow-sm transition-colors">
                     <h3 className="text-xl sm:text-2xl font-black text-[#0B132B] dark:text-white uppercase italic mb-6">
@@ -3828,17 +3829,17 @@ export default function TutorDashboard() {
                       />
                     </div>
 
-                    <div className="bg-white dark:bg-[#111A2E] rounded-2xl sm:rounded-3xl p-5 sm:p-7 border border-slate-200/80 dark:border-slate-800/80 shadow-sm transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                      <div>
+                    <div className="bg-white dark:bg-[#111A2E] rounded-2xl sm:rounded-3xl p-5 sm:p-7 border border-slate-200/80 dark:border-slate-800/80 shadow-sm transition-colors flex flex-col xl:flex-row xl:items-center justify-between gap-4 overflow-hidden min-w-0">
+                      <div className="min-w-0 flex-1">
                         <h3 className="text-base font-black text-[#0B132B] dark:text-white uppercase italic">
                           Smart Email Alerts & Tuition Digest
                         </h3>
-                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+                        <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 leading-relaxed break-words">
                           Control email updates for matching tuition circulars, shortlists, and trial class confirmations.
                         </p>
                       </div>
-                      <div className="flex flex-wrap items-center gap-3 shrink-0">
-                        <label className="inline-flex items-center gap-2 cursor-pointer">
+                      <div className="flex flex-wrap items-center gap-3 shrink-0 max-w-full">
+                        <label className="inline-flex items-center gap-2 cursor-pointer whitespace-nowrap">
                           <input
                             type="checkbox"
                             disabled={savingNotifPref}
@@ -3872,7 +3873,7 @@ export default function TutorDashboard() {
                               setSavingNotifPref(false);
                             }
                           }}
-                          className="px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B132B] text-xs font-bold text-[#0B132B] dark:text-white outline-none focus:border-[#0D5BFF]"
+                          className="w-full sm:w-auto max-w-full min-h-[40px] px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-[#0B132B] text-xs font-bold text-[#0B132B] dark:text-white outline-none focus:border-[#0D5BFF]"
                         >
                           <option value="instant">Instant Job Matches</option>
                           <option value="daily_digest">Daily Summary</option>
@@ -4393,21 +4394,20 @@ export default function TutorDashboard() {
                   </div>
 
                   {/* Proposal Modal Overlay */}
-                  {selectedStudentForProposal && (
-                    <div
-                      className="fixed inset-0 bg-[#0B132B]/60 backdrop-blur-md flex items-center justify-center z-50 p-3 sm:p-4"
-                      onClick={(e) => {
-                        if (e.target === e.currentTarget) {
-                          setSelectedStudentForProposal(null);
-                          setProposalSuccess(false);
-                        }
-                      }}
-                    >
+                  <ModalPortal
+                    isOpen={Boolean(selectedStudentForProposal)}
+                    onClose={() => {
+                      setSelectedStudentForProposal(null);
+                      setProposalSuccess(false);
+                    }}
+                    level="elevated"
+                    ariaLabel="Offer Tuition Proposal"
+                  >
+                    {selectedStudentForProposal && (
                       <motion.div
-                        initial={{ opacity: 0, scale: 0.95, y: 15 }}
+                        initial={{ opacity: 0, scale: 0.96, y: 15 }}
                         animate={{ opacity: 1, scale: 1, y: 0 }}
-                        exit={{ opacity: 0, scale: 0.95, y: 15 }}
-                        className="bg-white dark:bg-slate-900 rounded-3xl sm:rounded-[3rem] w-full max-w-lg max-h-[90dvh] overflow-y-auto p-5 sm:p-8 shadow-3xl text-left relative"
+                        className="bg-white dark:bg-slate-900 rounded-3xl sm:rounded-[3rem] w-full max-w-lg max-h-[88dvh] overflow-y-auto p-5 sm:p-8 shadow-3xl text-left relative border border-slate-100 dark:border-slate-800"
                       >
                         {!proposalSuccess ? (
                           <form
@@ -4592,8 +4592,8 @@ export default function TutorDashboard() {
                           </div>
                         )}
                       </motion.div>
-                    </div>
-                  )}
+                    )}
+                  </ModalPortal>
                 </>
               )}
             </motion.div>
@@ -4633,26 +4633,21 @@ export default function TutorDashboard() {
         </motion.div>
       </AnimatePresence>
 
-      <AnimatePresence>
+      <ModalPortal
+        isOpen={Boolean(viewingProfileUser)}
+        onClose={() => {
+          setViewingProfileUser(null);
+          setViewingProfileSession(null);
+        }}
+        level="elevated"
+        ariaLabel="Student Profile and Academic Details"
+      >
         {viewingProfileUser && (
           <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 bg-[#0B132B]/60 backdrop-blur-md flex items-center justify-center z-50 p-3 sm:p-4"
-            onClick={(e) => {
-              if (e.target === e.currentTarget) {
-                setViewingProfileUser(null);
-                setViewingProfileSession(null);
-              }
-            }}
+            initial={{ opacity: 0, scale: 0.96, y: 16 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            className="bg-white dark:bg-slate-900 rounded-3xl sm:rounded-[3rem] w-full max-w-2xl max-h-[88dvh] flex flex-col overflow-hidden shadow-3xl text-left border border-slate-100 dark:border-slate-800"
           >
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95, y: 20 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 20 }}
-              className="bg-white dark:bg-slate-900 rounded-3xl sm:rounded-[3rem] w-full max-w-2xl max-h-[90dvh] flex flex-col overflow-hidden shadow-3xl text-left border border-slate-100 dark:border-slate-800"
-            >
               <div className="bg-gradient-to-r from-[#0C1B33] to-[#0B132B] p-5 sm:p-10 text-white relative shrink-0">
                 <div className="absolute top-0 right-0 w-48 h-48 bg-white/5 rounded-full -mr-16 -mt-16 blur-2xl" />
                 <button
@@ -4906,32 +4901,36 @@ export default function TutorDashboard() {
                   Chat Panel
                 </button>
               </div>
-            </motion.div>
           </motion.div>
         )}
-      </AnimatePresence>
+      </ModalPortal>
 
       {/* Preview Public Profile Modal */}
-      {showPublicPreview && currentUser && (() => {
-        const previewDraft: User = {
-          ...currentUser,
-          bio: profileForm.bio,
-          hourlyRate: Number(String(profileForm.hourlyRate).replace(/,/g, "")) || currentUser.hourlyRate,
-          daysPerWeek: profileForm.daysPerWeek ? Number(profileForm.daysPerWeek) : currentUser.daysPerWeek,
-          experience: profileForm.experience,
-          subjects: profileForm.subjects,
-          classes: profileForm.classes,
-          availabilitySlots: profileForm.availabilitySlots,
-          district: profileForm.district,
-          thana: profileForm.thana,
-          area: profileForm.area,
-          teachingAreas: profileForm.teachingAreas,
-          privacySettings: profileForm.privacySettings,
-        };
-        const { tutor: guestTutor } = sanitizeTutorProfileForViewer(previewDraft, null, []);
-        return (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-sm">
-            <div className="w-full max-w-2xl max-h-[90dvh] overflow-y-auto bg-white dark:bg-[#111A2E] rounded-[2rem] border border-slate-200 dark:border-slate-800 shadow-2xl p-6 sm:p-8 space-y-6">
+      <ModalPortal
+        isOpen={Boolean(showPublicPreview && currentUser)}
+        onClose={() => setShowPublicPreview(false)}
+        level="elevated"
+        ariaLabel="Public Guest View Preview"
+      >
+        {showPublicPreview && currentUser && (() => {
+          const previewDraft: User = {
+            ...currentUser,
+            bio: profileForm.bio,
+            hourlyRate: Number(String(profileForm.hourlyRate).replace(/,/g, "")) || currentUser.hourlyRate,
+            daysPerWeek: profileForm.daysPerWeek ? Number(profileForm.daysPerWeek) : currentUser.daysPerWeek,
+            experience: profileForm.experience,
+            subjects: profileForm.subjects,
+            classes: profileForm.classes,
+            availabilitySlots: profileForm.availabilitySlots,
+            district: profileForm.district,
+            thana: profileForm.thana,
+            area: profileForm.area,
+            teachingAreas: profileForm.teachingAreas,
+            privacySettings: profileForm.privacySettings,
+          };
+          const { tutor: guestTutor } = sanitizeTutorProfileForViewer(previewDraft, null, []);
+          return (
+            <div className="w-full max-w-2xl max-h-[88dvh] overflow-y-auto bg-white dark:bg-[#111A2E] rounded-[2rem] border border-slate-200 dark:border-slate-800 shadow-2xl p-6 sm:p-8 space-y-6">
               <div className="flex items-start justify-between gap-4 border-b border-slate-100 dark:border-slate-800 pb-4">
                 <div>
                   <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-50 dark:bg-blue-950/40 text-[#0D5BFF] dark:text-blue-400 text-[10px] font-black uppercase tracking-widest mb-2">
@@ -5083,9 +5082,9 @@ export default function TutorDashboard() {
                 </button>
               </div>
             </div>
-          </div>
-        );
-      })()}
+          );
+        })()}
+      </ModalPortal>
     </div>
   );
 }

@@ -33,10 +33,10 @@ const ThemeToggleButton = memo(function ThemeToggleButton({
       onClick={onToggle}
       whileTap={{ scale: 0.92 }}
       transition={{ duration: 0.14, ease: ROYAL_EASE }}
-      className={`relative inline-flex items-center justify-center shrink-0 border transition-colors duration-200 cursor-pointer select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0D5BFF]/40 ${dimClass} ${
+      className={`liquid-glass-control relative inline-flex items-center justify-center shrink-0 border transition-colors duration-200 cursor-pointer select-none focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0D5BFF]/40 ${dimClass} ${
         isDark
-          ? 'bg-[#162240]/90 hover:bg-[#1E2E54] border-blue-400/20 text-amber-300 shadow-[0_2px_10px_-2px_rgba(251,191,36,0.18)]'
-          : 'bg-white/85 hover:bg-blue-50/90 border-blue-200/75 text-slate-600 hover:text-[#0D5BFF] shadow-[0_2px_10px_-3px_rgba(13,91,255,0.14)]'
+          ? 'text-amber-300 hover:border-blue-400/40'
+          : 'text-slate-700 hover:text-[#0D5BFF] hover:border-blue-300/80'
       } ${className}`}
       title={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
       aria-label={isDark ? 'Switch to Light Mode' : 'Switch to Dark Mode'}

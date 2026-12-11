@@ -112,7 +112,7 @@ const DashboardLayout = memo(function DashboardLayout({ children }: { children: 
       {/* Native Mobile App Header Bar */}
       <div
         data-dashboard-mobile-header="true"
-        className="lg:hidden bg-white/85 dark:bg-[#0B132B]/88 backdrop-blur-xl border-b border-blue-100/80 dark:border-blue-900/35 px-4 py-2.5 sticky top-0 z-40 flex items-center justify-between shadow-[0_6px_24px_-16px_rgba(13,91,255,0.22)] pt-safe"
+        className="lg:hidden liquid-glass-bar border-b px-4 py-2.5 sticky top-0 z-40 flex items-center justify-between pt-safe"
       >
         <div 
           onClick={() => navigate('/')}
@@ -172,7 +172,7 @@ const DashboardLayout = memo(function DashboardLayout({ children }: { children: 
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.18, ease: ROYAL_EASE }}
-            className="lg:hidden fixed inset-0 z-50 bg-slate-950/65 backdrop-blur-md flex flex-col justify-end" 
+            className="lg:hidden fixed inset-0 z-[90] bg-slate-950/65 backdrop-blur-md flex flex-col justify-end" 
             onClick={() => setIsMobileMenuOpen(false)}
           >
             <motion.div 
@@ -181,7 +181,7 @@ const DashboardLayout = memo(function DashboardLayout({ children }: { children: 
               animate={{ y: 0 }}
               exit={{ y: '100%' }}
               transition={{ duration: 0.26, ease: ROYAL_EASE }}
-              className="w-full max-h-[85dvh] pb-safe bg-white/95 dark:bg-[#111A2E]/95 backdrop-blur-xl rounded-t-3xl shadow-2xl overflow-hidden flex flex-col border-t border-blue-100/80 dark:border-blue-900/40" 
+              className="liquid-glass-popover w-full max-h-[85dvh] pb-safe rounded-t-3xl overflow-hidden flex flex-col border-t" 
               onClick={e => e.stopPropagation()}
             >
                {/* Mobile Sheet Drag Handle */}
@@ -233,7 +233,7 @@ const DashboardLayout = memo(function DashboardLayout({ children }: { children: 
       {!isKeyboardOpen && (
       <div
         data-dashboard-bottom-dock="true"
-        className="lg:hidden fixed bottom-0 left-0 right-0 bg-white/88 dark:bg-[#0B132B]/90 backdrop-blur-xl border-t border-blue-100/80 dark:border-blue-900/40 p-1.5 pb-safe pt-2 px-3 z-40 flex justify-around items-center shadow-[0_-10px_28px_-10px_rgba(11,19,43,0.14)]"
+        className="lg:hidden fixed bottom-0 left-0 right-0 liquid-glass-bar border-t p-1.5 pb-safe pt-2 px-3 z-40 flex justify-around items-center"
       >
         {navItems.map((item) => {
           const active = isActive(item.path);

@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import FileUpload from './FileUpload';
+import ModalPortal from './ModalPortal';
 import { useBackHandler, scrollFieldIntoView } from '../utils/mobileWebView';
 
 export default function HomeworkDashboard() {
@@ -586,15 +587,17 @@ export default function HomeworkDashboard() {
       )}
 
       {/* MODAL: ASSIGN HOMEWORK */}
-      <AnimatePresence>
-        {showAssignModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/40 backdrop-blur-sm">
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.95 }}
-              className="bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 rounded-3xl sm:rounded-[2rem] w-full max-w-xl p-4 sm:p-8 space-y-6 shadow-2xl relative max-h-[90dvh] overflow-y-auto text-left"
-            >
+      <ModalPortal
+        isOpen={showAssignModal}
+        onClose={() => setShowAssignModal(false)}
+        level="elevated"
+        ariaLabel="Assign New Homework"
+      >
+        <motion.div
+          initial={{ opacity: 0, scale: 0.96 }}
+          animate={{ opacity: 1, scale: 1 }}
+          className="bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 rounded-3xl sm:rounded-[2rem] w-full max-w-xl p-4 sm:p-8 space-y-6 shadow-2xl relative max-h-[88dvh] overflow-y-auto text-left"
+        >
               <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-4">
                 <div className="flex items-center gap-2">
                   <BookOpen className="w-5 h-5 text-[#0D5BFF]" />
@@ -742,21 +745,22 @@ export default function HomeworkDashboard() {
                   </button>
                 </div>
               </form>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
+        </motion.div>
+      </ModalPortal>
 
       {/* MODAL: SUBMIT HOMEWORK WORK */}
-      <AnimatePresence>
+      <ModalPortal
+        isOpen={Boolean(showSubmitModal)}
+        onClose={() => setShowSubmitModal(null)}
+        level="elevated"
+        ariaLabel="Submit Homework Completion Report"
+      >
         {showSubmitModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/40 backdrop-blur-sm">
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.95 }}
-              className="bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 rounded-3xl sm:rounded-[2rem] w-full max-w-xl p-4 sm:p-8 space-y-6 shadow-2xl relative max-h-[90dvh] overflow-y-auto text-left"
-            >
+          <motion.div
+            initial={{ opacity: 0, scale: 0.96 }}
+            animate={{ opacity: 1, scale: 1 }}
+            className="bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 rounded-3xl sm:rounded-[2rem] w-full max-w-xl p-4 sm:p-8 space-y-6 shadow-2xl relative max-h-[88dvh] overflow-y-auto text-left"
+          >
               <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-4">
                 <div className="flex items-center gap-2">
                   <FileCheck className="w-5 h-5 text-[#0D5BFF]" />
@@ -841,21 +845,23 @@ export default function HomeworkDashboard() {
                   </button>
                 </div>
               </form>
-            </motion.div>
-          </div>
+          </motion.div>
         )}
-      </AnimatePresence>
+      </ModalPortal>
 
       {/* MODAL: REVIEW SUBMISSION (Tutor Mode) */}
-      <AnimatePresence>
+      <ModalPortal
+        isOpen={Boolean(showReviewModal)}
+        onClose={() => setShowReviewModal(null)}
+        level="elevated"
+        ariaLabel="Review Student Submission"
+      >
         {showReviewModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/40 backdrop-blur-sm">
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.95 }}
-              className="bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 rounded-3xl sm:rounded-[2rem] w-full max-w-xl p-4 sm:p-8 space-y-6 shadow-2xl relative max-h-[90dvh] overflow-y-auto text-left"
-            >
+          <motion.div
+            initial={{ opacity: 0, scale: 0.96 }}
+            animate={{ opacity: 1, scale: 1 }}
+            className="bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800 rounded-3xl sm:rounded-[2rem] w-full max-w-xl p-4 sm:p-8 space-y-6 shadow-2xl relative max-h-[88dvh] overflow-y-auto text-left"
+          >
               <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-4">
                 <div className="flex items-center gap-2">
                   <div>
@@ -971,15 +977,20 @@ export default function HomeworkDashboard() {
                   </div>
                 </form>
               </div>
-            </motion.div>
-          </div>
+          </motion.div>
         )}
-      </AnimatePresence>
+      </ModalPortal>
 
       {/* WHITEBOARD WATCH MODE OVERLAY (For Online Screen Shares & Live class studies) */}
-      <AnimatePresence>
+      <ModalPortal
+        isOpen={Boolean(showWatchModal)}
+        onClose={() => setShowWatchModal(null)}
+        level="elevated"
+        ariaLabel="Homework Whiteboard Watch Mode"
+        overlayClassName="bg-[#0B132B] p-0"
+      >
         {showWatchModal && (
-          <div className="fixed inset-0 z-50 flex flex-col bg-[#0B132B] text-white overflow-y-auto">
+          <div className="w-full min-h-[100dvh] flex flex-col bg-[#0B132B] text-white">
             {/* Header top bar */}
             <div className="flex items-center justify-between p-5 border-b border-white/10 bg-slate-950/50 backdrop-blur-md sticky top-0 z-10 text-left">
               <div className="flex items-center gap-3">
@@ -1137,7 +1148,7 @@ export default function HomeworkDashboard() {
             </div>
           </div>
         )}
-      </AnimatePresence>
+      </ModalPortal>
     </div>
   );
 }

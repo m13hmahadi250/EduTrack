@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Star, X, MessageSquare, Send } from 'lucide-react';
 import { useAppStore } from '../store';
+import ModalPortal from './ModalPortal';
 
 interface RatingModalProps {
   sessionId: string;
@@ -30,18 +31,17 @@ export default function RatingModal({ sessionId, tutorName, onClose }: RatingMod
   };
 
   return (
-    <motion.div 
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      transition={{ duration: 0.3 }}
-      className="fixed inset-0 bg-[#0B132B]/80 backdrop-blur-sm z-[100] flex items-center justify-center p-4"
+    <ModalPortal
+      isOpen={true}
+      onClose={onClose}
+      level="elevated"
+      ariaLabel="Rate Your Session"
     >
       <motion.div
-        initial={{ opacity: 0, scale: 0.9, y: 20 }}
+        initial={{ opacity: 0, scale: 0.94, y: 16 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
-        exit={{ opacity: 0, scale: 0.9, y: 20 }}
-        className="bg-white w-full max-w-md rounded-[2.5rem] overflow-hidden shadow-2xl border border-slate-100"
+        exit={{ opacity: 0, scale: 0.94, y: 16 }}
+        className="bg-white dark:bg-[#111A2E] w-full max-w-md max-h-[88dvh] overflow-y-auto rounded-[2rem] shadow-2xl border border-slate-100 dark:border-slate-800"
       >
         <div className="p-8">
           <div className="flex justify-between items-start mb-6">
@@ -117,6 +117,6 @@ export default function RatingModal({ sessionId, tutorName, onClose }: RatingMod
           </p>
         </div>
       </motion.div>
-    </motion.div>
+    </ModalPortal>
   );
 }

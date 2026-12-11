@@ -280,32 +280,32 @@ export default function ProfileCompletionGate({
     return (
       <div
         data-testid="profile-completed-confirmation"
-        className="rounded-2xl sm:rounded-3xl border border-emerald-200 dark:border-emerald-800/70 bg-gradient-to-r from-emerald-50/90 via-white to-blue-50/50 dark:from-emerald-950/35 dark:via-[#111A2E] dark:to-blue-950/25 p-4 sm:p-6 shadow-xs transition-all"
+        className="@container min-w-0 overflow-hidden rounded-2xl sm:rounded-3xl border border-emerald-200 dark:border-emerald-800/70 bg-gradient-to-r from-emerald-50/90 via-white to-blue-50/50 dark:from-emerald-950/35 dark:via-[#111A2E] dark:to-blue-950/25 p-4 sm:p-5 shadow-xs transition-all"
       >
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-start gap-3.5">
-            <div className="w-11 h-11 rounded-2xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+        <div className="flex flex-col @[560px]:flex-row @[560px]:items-center justify-between gap-4 min-w-0">
+          <div className="flex items-start gap-3 min-w-0 flex-1">
+            <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-xs">
               <CheckCircle2 className="w-5 h-5" />
             </div>
-            <div className="space-y-1 text-left">
-              <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-sm sm:text-base font-black text-[#0B132B] dark:text-white tracking-tight">
+            <div className="space-y-1.5 text-left min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2 min-w-0">
+                <h3 className="text-sm sm:text-base font-black text-[#0B132B] dark:text-white tracking-tight leading-snug">
                   {PROFILE_COMPLETED_CONFIRMATION.title}
                 </h3>
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-emerald-100 dark:bg-emerald-900/50 text-emerald-800 dark:text-emerald-300 text-[11px] font-bold">
-                  <ShieldCheck className="w-3.5 h-3.5" />
-                  <span>
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-emerald-100 dark:bg-emerald-900/50 text-emerald-800 dark:text-emerald-300 text-[11px] font-bold leading-snug max-w-full">
+                  <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">
                     {completion.completedCount}/{completion.totalCount} Mandatory Fields Verified
                   </span>
                 </span>
               </div>
               <p
                 lang="bn"
-                className="font-bn text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-200 leading-[1.7]"
+                className="font-bn text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-200 leading-[1.7] break-words"
               >
                 “{PROFILE_COMPLETED_CONFIRMATION.messageBn}”
               </p>
-              <p className="text-xs text-slate-500 dark:text-slate-400">
+              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed break-words">
                 {PROFILE_COMPLETED_CONFIRMATION.messageEn}
               </p>
             </div>
@@ -315,13 +315,13 @@ export default function ProfileCompletionGate({
             <button
               type="button"
               onClick={onExploreUnlocked}
-              className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#0D5BFF] hover:bg-blue-700 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-sm transition-colors cursor-pointer shrink-0"
+              className="w-full @[560px]:w-auto min-h-[44px] px-4 sm:px-5 py-2.5 rounded-xl bg-[#0D5BFF] hover:bg-blue-700 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-sm transition-colors cursor-pointer shrink-0 text-center"
             >
-              <span>
+              <span className="truncate">
                 {exploreUnlockedLabel ||
                   (isTutor ? 'Browse Tuition Opportunities' : 'Explore Verified Tutors')}
               </span>
-              <ArrowRight className="w-4 h-4" />
+              <ArrowRight className="w-4 h-4 shrink-0" />
             </button>
           )}
         </div>
@@ -348,25 +348,25 @@ export default function ProfileCompletionGate({
     return (
       <div
         data-testid="profile-completion-banner"
-        className="rounded-2xl sm:rounded-3xl border border-amber-200/90 dark:border-amber-800/60 bg-white dark:bg-[#111A2E] p-4 sm:p-6 shadow-xs space-y-4 text-left"
+        className="@container min-w-0 overflow-hidden rounded-2xl sm:rounded-3xl border border-amber-200/90 dark:border-amber-800/60 bg-white dark:bg-[#111A2E] p-4 sm:p-5 shadow-xs space-y-4 text-left"
       >
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="flex items-start gap-3.5">
-            <div className="w-11 h-11 rounded-2xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800/60 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+        <div className="flex flex-col @[560px]:flex-row @[560px]:items-center justify-between gap-4 min-w-0">
+          <div className="flex items-start gap-3 min-w-0 flex-1">
+            <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-2xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800/60 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
               <AlertCircle className="w-5 h-5" />
             </div>
-            <div className="space-y-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-sm sm:text-base font-black text-[#0B132B] dark:text-white">
+            <div className="space-y-1.5 min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2 min-w-0">
+                <h3 className="text-sm sm:text-base font-black text-[#0B132B] dark:text-white leading-snug">
                   {title}
                 </h3>
-                <span className="px-2.5 py-0.5 rounded-lg bg-blue-50 dark:bg-blue-950/60 text-[#0D5BFF] dark:text-blue-300 border border-blue-200/60 dark:border-blue-800/60 text-xs font-bold tabular-nums">
+                <span className="px-2.5 py-0.5 rounded-lg bg-blue-50 dark:bg-blue-950/60 text-[#0D5BFF] dark:text-blue-300 border border-blue-200/60 dark:border-blue-800/60 text-xs font-bold tabular-nums whitespace-nowrap">
                   Progress: {completion.percentage}% Completed
                 </span>
               </div>
               <p
                 lang="bn"
-                className="font-bn text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-200 leading-[1.7]"
+                className="font-bn text-xs sm:text-sm font-medium text-slate-700 dark:text-slate-200 leading-[1.7] break-words"
               >
                 “{banglaNotice}”
               </p>
@@ -376,10 +376,10 @@ export default function ProfileCompletionGate({
           <button
             type="button"
             onClick={() => onNavigateToField(defaultFieldId)}
-            className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#0D5BFF] hover:bg-blue-700 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-sm transition-colors cursor-pointer shrink-0"
+            className="w-full @[560px]:w-auto min-h-[44px] px-4 sm:px-5 py-2.5 rounded-xl bg-[#0D5BFF] hover:bg-blue-700 text-white text-xs font-bold flex items-center justify-center gap-2 shadow-sm transition-colors cursor-pointer shrink-0"
           >
             <span>{ctaButtonLabel}</span>
-            <ArrowRight className="w-4 h-4" />
+            <ArrowRight className="w-4 h-4 shrink-0" />
           </button>
         </div>
 
@@ -400,10 +400,10 @@ export default function ProfileCompletionGate({
                 key={field.key}
                 type="button"
                 onClick={() => onNavigateToField(field.targetFieldId)}
-                className="min-h-[38px] px-3 py-1.5 rounded-xl bg-amber-50/90 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-900/50 border border-amber-200/80 dark:border-amber-800/60 text-amber-900 dark:text-amber-200 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer text-left"
+                className="min-h-[38px] max-w-full px-3 py-1.5 rounded-xl bg-amber-50/90 dark:bg-amber-950/40 hover:bg-amber-100 dark:hover:bg-amber-900/50 border border-amber-200/80 dark:border-amber-800/60 text-amber-900 dark:text-amber-200 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer text-left"
               >
                 <AlertCircle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
-                <span lang="bn" className="font-bn">
+                <span lang="bn" className="font-bn break-words">
                   {field.labelBn || field.label}
                 </span>
               </button>

@@ -18,6 +18,7 @@ import { useShallow } from 'zustand/react/shallow';
 import { BANGLADESH_DISTRICTS } from '../data/bangladeshData';
 import { getDhakaDateString } from '../../shared/availabilityUtils';
 import UserAvatar from './UserAvatar';
+import ModalPortal from './ModalPortal';
 import {
   formatInstitutionWithLocation,
   formatTeachingModeLabel,
@@ -2539,14 +2540,16 @@ export default function TuitionMarketplaceHub({ mode, onMessageUser }: TuitionMa
       {/* =====================================================================
           MODAL 1: TUTOR APPLICATION SUBMISSION
       ===================================================================== */}
-      {applyingTuition && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
-          onClick={() => setApplyingTuition(null)}
-        >
+      <ModalPortal
+        isOpen={Boolean(applyingTuition)}
+        onClose={() => setApplyingTuition(null)}
+        level="elevated"
+        ariaLabel="Submit Tuition Application"
+      >
+        {applyingTuition && (
           <div
             onClick={(e) => e.stopPropagation()}
-            className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200 dark:border-slate-800 max-w-lg w-full max-h-[90dvh] overflow-y-auto p-4 sm:p-6 space-y-4 shadow-xl"
+            className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200 dark:border-slate-800 max-w-lg w-full max-h-[88dvh] overflow-y-auto p-4 sm:p-6 space-y-4 shadow-2xl"
           >
             <div className="flex items-start justify-between gap-3">
               <div>
@@ -2618,20 +2621,22 @@ export default function TuitionMarketplaceHub({ mode, onMessageUser }: TuitionMa
               </div>
             </form>
           </div>
-        </div>
-      )}
+        )}
+      </ModalPortal>
 
       {/* =====================================================================
           MODAL 2: STUDENT TRIAL CLASS SCHEDULER
       ===================================================================== */}
-      {trialModalState && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
-          onClick={() => setTrialModalState(null)}
-        >
+      <ModalPortal
+        isOpen={Boolean(trialModalState)}
+        onClose={() => setTrialModalState(null)}
+        level="elevated"
+        ariaLabel="Schedule Demo or Trial Class"
+      >
+        {trialModalState && (
           <div
             onClick={(e) => e.stopPropagation()}
-            className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200 dark:border-slate-800 max-w-md w-full max-h-[90dvh] overflow-y-auto p-4 sm:p-6 space-y-4 shadow-xl"
+            className="bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200 dark:border-slate-800 max-w-md w-full max-h-[88dvh] overflow-y-auto p-4 sm:p-6 space-y-4 shadow-2xl"
           >
             <div className="flex items-start justify-between gap-3">
               <div>
@@ -2692,8 +2697,8 @@ export default function TuitionMarketplaceHub({ mode, onMessageUser }: TuitionMa
               </button>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </ModalPortal>
     </div>
   );
 }

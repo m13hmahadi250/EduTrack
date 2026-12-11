@@ -192,6 +192,11 @@ export default function ModalPortal({
 
   const zClass = LEVEL_Z_INDEX[level] || LEVEL_Z_INDEX.base;
 
+  const isBackdropTarget = (target: EventTarget | null) => {
+    if (!target || !(target instanceof HTMLElement)) return false;
+    return target === overlayRef.current || target.dataset.modalCentering === 'true';
+  };
+
   return createPortal(
     <div
       ref={overlayRef}
@@ -210,7 +215,7 @@ export default function ModalPortal({
         e.stopPropagation();
         const isTopMost = activeModalStack[activeModalStack.length - 1] === modalId;
         backdropMouseDownRef.current = Boolean(
-          closeOnBackdropClick && isTopMost && e.target === e.currentTarget
+          closeOnBackdropClick && isTopMost && isBackdropTarget(e.target)
         );
       }}
       onClick={(e) => {
@@ -222,15 +227,20 @@ export default function ModalPortal({
           closeOnBackdropClick &&
           isTopMost &&
           startedOnBackdrop &&
-          e.target === e.currentTarget &&
+          isBackdropTarget(e.target) &&
           onCloseRef.current
         ) {
           onCloseRef.current();
         }
       }}
-      className={`fixed inset-0 ${zClass} flex items-center justify-center overflow-y-auto overscroll-contain outline-none ${overlayClassName}`}
+      className={`fixed inset-0 ${zClass} flex flex-col overflow-y-auto overscroll-contain outline-none pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))] ${overlayClassName}`}
     >
-      {children}
+      <div
+        data-modal-centering="true"
+        className="w-full min-h-full flex items-center justify-center py-1 sm:py-2"
+      >
+        {children}
+      </div>
     </div>,
     document.body
   );

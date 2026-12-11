@@ -29,6 +29,7 @@ import {
 import { isTutorVerified } from '../../shared/tutorListing';
 import ProfileCompletionGate from '../components/ProfileCompletionGate';
 import GuestSignInModal, { GuestProtectedAction } from '../components/GuestSignInModal';
+import ModalPortal from '../components/ModalPortal';
 import {
   ArrowLeft,
   Mail,
@@ -1473,7 +1474,7 @@ export default function TeacherProfile() {
 
       {/* Mobile Sticky Bottom Action Bar (320px–767px) */}
       {!isOwner && !isKeyboardOpen && !showBookingModal && (
-        <div className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-[#111A2E]/95 backdrop-blur-lg border-t border-slate-200/80 dark:border-slate-800 px-4 py-3 pb-safe shadow-[0_-6px_24px_rgba(11,19,43,0.08)]">
+        <div className="md:hidden fixed bottom-0 left-0 right-0 z-40 liquid-glass-bar border-t px-4 py-3 pb-safe">
           <div className="max-w-lg mx-auto flex items-center justify-between gap-3">
             <div className="min-w-0">
               <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400 block">
@@ -1526,38 +1527,40 @@ export default function TeacherProfile() {
       )}
 
       {/* Request Tutor / Book Session Modal */}
-      <AnimatePresence>
-        {showBookingModal && (
-          <div
-            className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
-            onClick={() => setShowBookingModal(false)}
-          >
-            <motion.div
-              initial={{ opacity: 0, y: 24, scale: 0.98 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 24, scale: 0.98 }}
-              transition={{ duration: 0.2 }}
-              onClick={(e) => e.stopPropagation()}
-              className="w-full sm:max-w-lg bg-white dark:bg-[#111A2E] rounded-t-3xl sm:rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xl max-h-[90dvh] overflow-y-auto p-5 sm:p-7 pb-safe"
+      <ModalPortal
+        isOpen={showBookingModal}
+        onClose={() => setShowBookingModal(false)}
+        level="elevated"
+        ariaLabel="Request Tuition Session"
+        overlayClassName="bg-slate-950/70 backdrop-blur-md p-2.5 sm:p-4 lg:p-6"
+      >
+        <motion.div
+          initial={{ opacity: 0, y: 18, scale: 0.98 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          transition={{ duration: 0.2 }}
+          onClick={(e) => e.stopPropagation()}
+          className="w-full sm:max-w-lg bg-white dark:bg-[#111A2E] rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xl max-h-[min(88dvh,760px)] flex flex-col overflow-hidden"
+        >
+          <div className="flex items-start justify-between gap-3 px-5 sm:px-7 pt-5 sm:pt-6 pb-4 border-b border-slate-100 dark:border-slate-800 shrink-0">
+            <div className="min-w-0">
+              <h3 className="text-lg font-black font-heading text-[#0B132B] dark:text-white leading-snug">
+                Request Tuition Session
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 break-words">
+                Send a request to {tutor.name} ({tutor.university || 'Verified Tutor'})
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowBookingModal(false)}
+              className="min-w-[44px] min-h-[44px] w-11 h-11 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer shrink-0"
+              aria-label="Close booking dialog"
             >
-              <div className="flex items-start justify-between gap-3 pb-4 border-b border-slate-100 dark:border-slate-800">
-                <div>
-                  <h3 className="text-lg font-black font-heading text-[#0B132B] dark:text-white">
-                    Request Tuition Session
-                  </h3>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                    Send a request to {tutor.name} ({tutor.university || 'Verified Tutor'})
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setShowBookingModal(false)}
-                  className="min-w-[44px] min-h-[44px] w-11 h-11 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 flex items-center justify-center hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer shrink-0"
-                  aria-label="Close booking dialog"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
+              <X className="w-5 h-5" />
+            </button>
+          </div>
+
+          <div className="flex-1 overflow-y-auto overscroll-contain px-5 sm:px-7 pb-5 sm:pb-7">
 
               {currentUser?.role === 'student' && !studentCompletion.isComplete ? (
                 <div className="pt-5">
@@ -1707,10 +1710,9 @@ export default function TeacherProfile() {
                 </div>
               </form>
               )}
-            </motion.div>
           </div>
-        )}
-      </AnimatePresence>
+        </motion.div>
+      </ModalPortal>
 
       <GuestSignInModal
         isOpen={guestPrompt.open}

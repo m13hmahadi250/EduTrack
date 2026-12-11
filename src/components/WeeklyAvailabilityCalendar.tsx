@@ -711,7 +711,7 @@ export const WeeklyScheduleOverview: React.FC<{
       </div>
 
       {/* 7-Day Column Summary Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-7 gap-2">
+      <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-7 gap-1.5 min-w-0">
         {WEEKDAYS.map((day) => {
           const daySlots = slotsByDay[day.key] || [];
           const isFocused = focusedDay === day.key;
@@ -719,23 +719,23 @@ export const WeeklyScheduleOverview: React.FC<{
           return (
             <div
               key={day.key}
-              className={`rounded-xl border p-2.5 transition-all ${
+              className={`min-w-0 rounded-xl border p-2 transition-all ${
                 isFocused
                   ? 'bg-indigo-50/70 dark:bg-indigo-950/30 border-indigo-300 dark:border-indigo-500/40'
                   : 'bg-white dark:bg-slate-900/50 border-slate-200 dark:border-slate-800'
               }`}
             >
-              <div className="flex sm:flex-col items-center justify-between sm:justify-center border-b border-slate-200 dark:border-slate-800 pb-1.5 mb-2 text-center">
-                <span className="text-xs font-extrabold text-[#0F172A] dark:text-white">
+              <div className="flex sm:flex-col items-center justify-between sm:justify-center border-b border-slate-200 dark:border-slate-800 pb-1.5 mb-2 text-center min-w-0">
+                <span className="text-[11px] font-extrabold text-[#0F172A] dark:text-white truncate max-w-full">
                   {day.short}
                 </span>
-                <span className="text-[10px] font-medium text-slate-600 dark:text-slate-300">
+                <span className="text-[10px] font-medium text-slate-600 dark:text-slate-300 truncate max-w-full">
                   {day.full}
                 </span>
               </div>
 
               {daySlots.length > 0 ? (
-                <div className="flex flex-wrap sm:flex-col gap-1">
+                <div className="flex flex-wrap sm:flex-col gap-1 min-w-0">
                   {daySlots.map((slotId) => {
                     const timePart = slotId.split('-')[1] || '';
                     const hourObj = TEACHING_HOURS.find((h) => h.hour === timePart);
@@ -747,7 +747,7 @@ export const WeeklyScheduleOverview: React.FC<{
                         key={slotId}
                         type="button"
                         onClick={() => onSelectSlot(slotId)}
-                        className={`px-2 py-1 rounded-lg text-[10px] font-bold border text-center transition-all cursor-pointer ${
+                        className={`px-1.5 py-1 rounded-lg text-[10px] font-bold border text-center transition-all cursor-pointer truncate max-w-full ${
                           isPicked
                             ? 'bg-indigo-600 border-indigo-600 text-white shadow-xs'
                             : 'bg-slate-50 dark:bg-slate-950 border-slate-200 dark:border-slate-700 text-[#0F172A] dark:text-slate-200 hover:border-indigo-500'
@@ -758,7 +758,7 @@ export const WeeklyScheduleOverview: React.FC<{
                     ) : (
                       <span
                         key={slotId}
-                        className="px-2 py-1 rounded-lg text-[10px] font-bold bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/30 text-emerald-800 dark:text-emerald-300 text-center"
+                        className="px-1.5 py-1 rounded-lg text-[10px] font-bold bg-emerald-50 dark:bg-emerald-500/15 border border-emerald-200 dark:border-emerald-500/30 text-emerald-800 dark:text-emerald-300 text-center truncate max-w-full"
                       >
                         {displayLabel}
                       </span>

@@ -5,6 +5,7 @@ import SEOHead from '../components/SEOHead';
 import ApplicationStatusTracker from '../components/ApplicationStatusTracker';
 import ProfileCompletionGate from '../components/ProfileCompletionGate';
 import GuestSignInModal from '../components/GuestSignInModal';
+import ModalPortal from '../components/ModalPortal';
 import {
   calculateProfileCompletion,
   evaluateRoleMarketplaceAccess,
@@ -853,15 +854,16 @@ export default function TuitionDetail() {
         </div>
 
         {/* Tutor Application Modal */}
-        {applyModalOpen && (
+        <ModalPortal
+          isOpen={applyModalOpen}
+          onClose={() => setApplyModalOpen(false)}
+          level="elevated"
+          ariaLabel="Apply for Tuition Circular"
+        >
           <div
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-xs"
-            onClick={() => setApplyModalOpen(false)}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md max-h-[88dvh] overflow-y-auto bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200 dark:border-slate-800 p-5 sm:p-6 shadow-2xl"
           >
-            <div
-              onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-md bg-white dark:bg-[#111A2E] rounded-2xl border border-slate-200 dark:border-slate-800 p-6 shadow-xl"
-            >
               <h3 className="text-lg font-bold text-slate-900 dark:text-white">
                 Apply for Tuition Circular
               </h3>
@@ -923,9 +925,8 @@ export default function TuitionDetail() {
                   </button>
                 </div>
               </form>
-            </div>
           </div>
-        )}
+        </ModalPortal>
 
       </main>
 

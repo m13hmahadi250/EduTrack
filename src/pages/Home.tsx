@@ -11,6 +11,7 @@ import UserAvatar from '../components/UserAvatar';
 import AmbientBackground from '../components/AmbientBackground';
 import HeroAmbientStage from '../components/HeroAmbientStage';
 import GuestSignInModal from '../components/GuestSignInModal';
+import ModalPortal from '../components/ModalPortal';
 import { prefetchPage } from '../utils/prefetch';
 import { useBackHandler } from '../utils/mobileWebView';
 import { sanitizeTutorProfileForViewer } from '../../shared/tutorPrivacy';
@@ -2394,13 +2395,18 @@ const AdminTestimonialManager = ({
   };
 
   return (
-    <div className="fixed inset-0 bg-[#0B132B]/80 backdrop-blur-md z-50 flex items-center justify-center p-4">
+    <ModalPortal
+      isOpen={true}
+      onClose={onClose}
+      level="elevated"
+      ariaLabel="Manage Success Stories"
+    >
       <motion.div
-        initial={{ scale: 0.95, opacity: 0 }}
+        initial={{ scale: 0.96, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}
-        exit={{ scale: 0.95, opacity: 0 }}
-        transition={{ duration: 0.25 }}
-        className="max-w-5xl w-full bg-white dark:bg-[#1E293B] rounded-3xl sm:rounded-[2.5rem] border border-slate-100 dark:border-slate-800 shadow-2xl max-h-[90dvh] flex flex-col overflow-hidden"
+        exit={{ scale: 0.96, opacity: 0 }}
+        transition={{ duration: 0.22 }}
+        className="max-w-5xl w-full bg-white dark:bg-[#1E293B] rounded-3xl sm:rounded-[2.5rem] border border-slate-100 dark:border-slate-800 shadow-2xl max-h-[88dvh] flex flex-col overflow-hidden"
       >
         {/* Header bar */}
         <div className="px-4 sm:px-8 py-4 sm:py-6 border-b border-slate-100 dark:border-slate-800/60 flex items-center justify-between gap-3 bg-slate-50 dark:bg-[#111A2E]/50">
@@ -2851,7 +2857,7 @@ const AdminTestimonialManager = ({
           </div>
         </div>
       </motion.div>
-    </div>
+    </ModalPortal>
   );
 };
 

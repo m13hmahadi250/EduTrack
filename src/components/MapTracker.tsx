@@ -271,14 +271,14 @@ function CustomMapHUD({
       {/* Top Left: Live GPS / Last Location Status Badge */}
       {hasUser && (
         <div className="absolute top-3 left-3 z-[1000] flex flex-col gap-1.5 max-w-[calc(100%-1.5rem)]">
-          <div className="flex items-center gap-2 bg-white/95 dark:bg-[#111A2E]/95 backdrop-blur-md px-3 py-1.5 rounded-full shadow-lg border border-slate-200/60 dark:border-slate-800/80 w-fit">
+          <div className="liquid-glass-control flex items-center gap-2 px-3 py-1 rounded-full border w-fit">
             {currentUser?.isOnline !== false && currentUser?.location ? (
               <>
                 <span className="relative flex h-2.5 w-2.5">
                   <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
                   <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
                 </span>
-                <span className="text-[10px] font-black tracking-wider text-emerald-700 dark:text-emerald-400 uppercase">
+                <span className="text-[10px] font-black tracking-wider text-emerald-700 dark:text-emerald-300 uppercase whitespace-nowrap">
                   Live GPS
                 </span>
               </>
@@ -287,7 +287,7 @@ function CustomMapHUD({
                 <span className="relative flex h-2.5 w-2.5">
                   <span className="h-2 w-2 rounded-full bg-amber-500 inline-block"></span>
                 </span>
-                <span className="text-[10px] font-black tracking-wider text-amber-700 dark:text-amber-400 uppercase flex items-center gap-1">
+                <span className="text-[10px] font-black tracking-wider text-amber-700 dark:text-amber-300 uppercase flex items-center gap-1 whitespace-nowrap">
                   Last Location <span className="text-[9px] opacity-80 font-medium lowercase">({formatTimeAgo(currentUser?.lastLocationUpdatedAt || currentUser?.lastActiveAt)})</span>
                 </span>
               </>
@@ -296,7 +296,7 @@ function CustomMapHUD({
               type="button"
               onClick={handleSyncGPS}
               disabled={isSyncing}
-              className="ml-1 min-w-[32px] min-h-[32px] p-1 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-500 hover:text-emerald-600 transition-colors cursor-pointer flex items-center justify-center"
+              className="ml-0.5 min-w-[28px] min-h-[28px] p-1 rounded-full hover:bg-slate-900/10 dark:hover:bg-white/10 text-slate-600 dark:text-slate-300 hover:text-emerald-600 dark:hover:text-emerald-300 transition-colors cursor-pointer flex items-center justify-center"
               title="Refresh Live GPS Coordinates"
             >
               <Crosshair className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin text-emerald-500' : ''}`} />
@@ -311,7 +311,7 @@ function CustomMapHUD({
       )}
 
       {/* Bottom Left: Tile Layer Preset Selector */}
-      <div className="absolute bottom-4 left-4 z-[1000] flex items-center gap-1 bg-white/95 dark:bg-[#111A2E]/95 backdrop-blur-md p-1 rounded-2xl shadow-xl border border-slate-200/60 dark:border-slate-800/80">
+      <div className="liquid-glass-control absolute bottom-3 left-3 z-[1000] flex items-center gap-1 p-1 rounded-2xl border max-w-[calc(100%-4.75rem)] overflow-x-auto no-scrollbar">
         {(['streets', 'dark', 'satellite'] as MapLayerPresetId[]).map((layerId) => {
           const preset = MAP_LAYER_PRESETS[layerId];
           const isActive = activeLayer === layerId;
@@ -320,30 +320,31 @@ function CustomMapHUD({
               key={layerId}
               type="button"
               onClick={() => onSelectLayer(layerId)}
-              className={`px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-xl text-[8.5px] sm:text-[9.5px] font-black uppercase tracking-wider transition-all cursor-pointer ${
+              aria-pressed={isActive}
+              className={`px-2.5 py-1.5 sm:px-3 rounded-xl text-[9px] sm:text-[10px] font-black uppercase tracking-wider transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                 isActive
                   ? layerId === 'satellite'
-                    ? 'bg-emerald-600 text-white shadow-sm ring-1 ring-emerald-500/40'
+                    ? 'bg-emerald-600 text-white shadow-sm ring-1 ring-emerald-400/50'
                     : layerId === 'dark'
-                      ? 'bg-[#0B132B] dark:bg-slate-950 text-white shadow-sm border border-slate-700/60 ring-1 ring-slate-700/40'
-                      : 'bg-[#0D5BFF] text-white shadow-sm ring-1 ring-blue-500/40'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800/80'
+                      ? 'bg-[#0B132B] dark:bg-slate-950 text-white shadow-sm ring-1 ring-slate-500/50'
+                      : 'bg-[#0D5BFF] text-white shadow-sm ring-1 ring-blue-400/50'
+                  : 'text-slate-700 dark:text-slate-200 hover:text-slate-950 dark:hover:text-white hover:bg-slate-900/8 dark:hover:bg-white/10'
               }`}
               title={preset.label}
             >
-              <span className="hidden sm:inline">{preset.label}</span>
-              <span className="sm:hidden">{preset.shortLabel}</span>
+              <span className="hidden md:inline">{preset.label}</span>
+              <span className="md:hidden">{preset.shortLabel}</span>
             </button>
           );
         })}
       </div>
 
       {/* Bottom Right: Map Zoom, Calibration Pin, Recenter & Focus Controls */}
-      <div className="absolute bottom-4 right-3 sm:right-4 z-[1000] flex flex-col gap-1.5 p-1 bg-white/95 dark:bg-[#111A2E]/95 backdrop-blur-md rounded-2xl shadow-xl border border-slate-200/60 dark:border-slate-800/80 transition-colors">
+      <div className="liquid-glass-control absolute bottom-3 right-3 z-[1000] flex flex-col gap-1 p-1 rounded-2xl border transition-colors">
         <button 
           type="button"
           onClick={handleZoomIn}
-          className="w-10 h-10 sm:w-11 sm:h-11 flex items-center justify-center rounded-xl bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-[#0D5BFF] hover:text-white dark:hover:bg-[#0D5BFF] dark:hover:text-white transition-all cursor-pointer border border-transparent hover:border-blue-200 dark:hover:border-transparent"
+          className="w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center rounded-xl bg-slate-900/5 dark:bg-white/8 text-slate-800 dark:text-slate-100 hover:bg-[#0D5BFF] hover:text-white dark:hover:bg-[#0D5BFF] dark:hover:text-white transition-all cursor-pointer"
           title="Zoom In"
         >
           <ZoomIn className="w-4 h-4 stroke-[2.5]" />
@@ -352,22 +353,22 @@ function CustomMapHUD({
         <button 
           type="button"
           onClick={handleZoomOut}
-          className="w-10 h-10 sm:w-11 sm:h-11 flex items-center justify-center rounded-xl bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-[#0D5BFF] hover:text-white dark:hover:bg-[#0D5BFF] dark:hover:text-white transition-all cursor-pointer border border-transparent hover:border-blue-200 dark:hover:border-transparent"
+          className="w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center rounded-xl bg-slate-900/5 dark:bg-white/8 text-slate-800 dark:text-slate-100 hover:bg-[#0D5BFF] hover:text-white dark:hover:bg-[#0D5BFF] dark:hover:text-white transition-all cursor-pointer"
           title="Zoom Out"
         >
           <ZoomOut className="w-4 h-4 stroke-[2.5]" />
         </button>
 
-        <div className="h-[1px] bg-slate-200/60 dark:bg-slate-800 mx-1" />
+        <div className="h-[1px] bg-slate-900/10 dark:bg-white/12 mx-1" />
 
         {hasUser && (
           <button 
             type="button"
             onClick={() => setIsPinningMode(!isPinningMode)}
-            className={`w-10 h-10 sm:w-11 sm:h-11 flex items-center justify-center rounded-xl transition-all cursor-pointer border ${
+            className={`w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center rounded-xl transition-all cursor-pointer border ${
               isPinningMode 
                 ? 'bg-amber-500 text-white border-amber-400 animate-pulse shadow-md' 
-                : 'bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-amber-500 hover:text-white dark:hover:bg-amber-500 dark:hover:text-white border-transparent'
+                : 'bg-slate-900/5 dark:bg-white/8 text-slate-800 dark:text-slate-100 hover:bg-amber-500 hover:text-white dark:hover:bg-amber-500 dark:hover:text-white border-transparent'
             }`}
             title={isPinningMode ? "Click Map to Set Location" : "Map Pin Placement (Manual Location Calibration)"}
           >
@@ -378,7 +379,7 @@ function CustomMapHUD({
         <button 
           type="button"
           onClick={handleRecenter}
-          className="w-10 h-10 sm:w-11 sm:h-11 flex items-center justify-center rounded-xl bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-[#0D5BFF] hover:text-white dark:hover:bg-[#0D5BFF] dark:hover:text-white transition-all cursor-pointer border border-transparent hover:border-blue-200 dark:hover:border-transparent"
+          className="w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center rounded-xl bg-slate-900/5 dark:bg-white/8 text-slate-800 dark:text-slate-100 hover:bg-[#0D5BFF] hover:text-white dark:hover:bg-[#0D5BFF] dark:hover:text-white transition-all cursor-pointer"
           title="Recenter Map"
         >
           <Navigation className="w-4 h-4 stroke-[2.5] rotate-45" />
@@ -387,7 +388,7 @@ function CustomMapHUD({
         <button 
           type="button"
           onClick={fitAllBounds}
-          className="w-10 h-10 sm:w-11 sm:h-11 flex items-center justify-center rounded-xl bg-slate-50 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-[#0D5BFF] hover:text-white dark:hover:bg-[#0D5BFF] dark:hover:text-white transition-all cursor-pointer border border-transparent hover:border-blue-200 dark:hover:border-transparent"
+          className="w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center rounded-xl bg-slate-900/5 dark:bg-white/8 text-slate-800 dark:text-slate-100 hover:bg-[#0D5BFF] hover:text-white dark:hover:bg-[#0D5BFF] dark:hover:text-white transition-all cursor-pointer"
           title="Fit All in View"
         >
           <Focus className="w-4 h-4 stroke-[2.5]" />
@@ -934,11 +935,11 @@ const MapTracker = memo(({
   }, [mapInstance, tutorLocation?.[0], tutorLocation?.[1], studentLocation?.[0], studentLocation?.[1], tutorName, studentName, tutorImage, studentImage, eta, JSON.stringify(tutors), JSON.stringify(students), selectedTutorId, selectedTutorObj, routeDetails, authPhotoEpoch]);
 
   return (
-    <div className="relative w-full h-full min-h-[320px] @container [container-type:size] overflow-hidden">
+    <div className="relative w-full h-full min-h-[220px] @container [container-type:size] overflow-hidden">
       <div 
         ref={containerRef} 
-        className="w-full h-full min-h-[320px] relative z-0" 
-        style={{ width: '100%', height: '100%', minHeight: '320px' }} 
+        className="w-full h-full relative z-0" 
+        style={{ width: '100%', height: '100%' }} 
       />
 
       <CustomMapHUD 

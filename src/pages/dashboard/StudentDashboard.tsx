@@ -19,6 +19,7 @@ import {
   resolveSessionTrackerState,
 } from '../../../shared/tuitionLifecycle';
 import ApplicationStatusTracker from '../../components/ApplicationStatusTracker';
+import ModalPortal from '../../components/ModalPortal';
 import { formatUserFriendlyError } from '../../lib/errorMonitoring';
 import { 
   Search, 
@@ -2341,7 +2342,7 @@ export default function StudentDashboard() {
               </div>
                            <div className="space-y-6">
                 <h3 className="text-2xl font-black text-[#0B132B] dark:text-white uppercase italic">Expert Radius</h3>
-                 <div className="bg-slate-50 dark:bg-[#111A2E] rounded-[3rem] p-4 border border-slate-100 dark:border-slate-800 h-64 overflow-hidden relative">
+                 <div className="bg-slate-50 dark:bg-[#111A2E] rounded-[2rem] sm:rounded-[2.5rem] p-2 sm:p-3 border border-slate-200/80 dark:border-slate-800 h-[340px] sm:h-[380px] overflow-hidden relative">
                     {currentUser?.location ? (
                       <AppErrorBoundary level="widget" sectionName="Expert Radius Map">
                         <Suspense fallback={<MapLoading />}>
@@ -2446,10 +2447,11 @@ export default function StudentDashboard() {
             ) : (
               <>
             {/* Map Preview of All Tutors */}
-            <div className="bg-white rounded-[3.5rem] p-4 border border-slate-100 shadow-sm overflow-hidden h-72 relative">
-               <div className="absolute top-8 left-8 z-10 bg-white/90 backdrop-blur px-4 py-2 rounded-xl text-[10px] font-black uppercase italic text-[#0B132B] shadow-sm border border-slate-100">
+            <div className="bg-white dark:bg-[#111A2E] rounded-[2rem] sm:rounded-[2.5rem] p-2 sm:p-3 border border-slate-200/80 dark:border-slate-800 shadow-sm overflow-hidden h-[360px] sm:h-[420px] relative">
+               <div className="liquid-glass-control absolute top-5 right-5 z-[1001] px-3.5 py-1.5 rounded-full text-[10px] font-black uppercase tracking-wider text-[#0B132B] dark:text-white border max-w-[calc(100%-9.5rem)] truncate pointer-events-none">
                  Global Tutor Radius: {filteredTutors.length} Experts Found
                </div>
+               <div className="w-full h-full rounded-[1.5rem] sm:rounded-[2rem] overflow-hidden relative">
                <AppErrorBoundary level="widget" sectionName="Tutor Search Map">
                  <Suspense fallback={<MapLoading />}>
                    <MapTracker 
@@ -2467,6 +2469,7 @@ export default function StudentDashboard() {
                    />
                  </Suspense>
                </AppErrorBoundary>
+               </div>
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-4 gap-8">
@@ -2475,7 +2478,7 @@ export default function StudentDashboard() {
               className={
                 windowWidth <= 1024
                   ? showFilters
-                    ? 'fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4'
+                    ? 'fixed inset-0 z-[1000] bg-slate-950/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 pt-[max(0.75rem,env(safe-area-inset-top))]'
                     : 'hidden'
                   : 'lg:col-span-1 space-y-6 block'
               }
@@ -4895,12 +4898,12 @@ export default function StudentDashboard() {
                 )}
 
                 <div className="pt-8 border-t border-slate-100 dark:border-slate-800">
-                  <div className="p-5 sm:p-6 bg-slate-50 dark:bg-slate-900/60 rounded-2xl border border-slate-200/80 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                    <div>
+                  <div className="p-5 sm:p-6 bg-slate-50 dark:bg-slate-900/60 rounded-2xl border border-slate-200/80 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-4 overflow-hidden">
+                    <div className="min-w-0 flex-1">
                       <h4 className="text-sm font-bold text-[#0B132B] dark:text-white">
                         Smart Email Notifications
                       </h4>
-                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 leading-relaxed break-words">
                         Receive instant email updates for tutor applications, trial class schedules, and tuition confirmations.
                       </p>
                     </div>
@@ -4966,14 +4969,13 @@ export default function StudentDashboard() {
             )}
 
             {/* Guardian Add / Edit Child Modal */}
-            {isChildModalOpen && (
-              <div
-                className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4"
-                onClick={(e) => {
-                  if (e.target === e.currentTarget) setIsChildModalOpen(false);
-                }}
-              >
-                <div className="w-full max-w-lg max-h-[90dvh] overflow-y-auto bg-white dark:bg-[#111A2E] rounded-3xl border border-slate-200 dark:border-slate-700 p-5 sm:p-8 shadow-2xl space-y-5">
+            <ModalPortal
+              isOpen={isChildModalOpen}
+              onClose={() => setIsChildModalOpen(false)}
+              level="elevated"
+              ariaLabel={editingChildId ? 'Edit Student Profile' : 'Add Linked Student Profile'}
+            >
+              <div className="w-full max-w-lg max-h-[88dvh] overflow-y-auto bg-white dark:bg-[#111A2E] rounded-3xl border border-slate-200 dark:border-slate-700 p-5 sm:p-8 shadow-2xl space-y-5">
                   <div className="flex items-center justify-between gap-2">
                     <h4 className="text-lg font-black text-[#0B132B] dark:text-white">
                       {editingChildId ? 'Edit Student Profile' : 'Add Linked Student Profile'}
@@ -5078,9 +5080,8 @@ export default function StudentDashboard() {
                       </button>
                     </div>
                   </form>
-                </div>
               </div>
-            )}
+            </ModalPortal>
           </motion.div>
         )}
 
@@ -5144,20 +5145,17 @@ export default function StudentDashboard() {
 
 
 
-      <AnimatePresence>
-        {showLocationDeniedModal && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm"
-          >
-            <motion.div
-              initial={{ scale: 0.95, y: 20 }}
-              animate={{ scale: 1, y: 0 }}
-              exit={{ scale: 0.95, y: 20 }}
-              className="bg-white dark:bg-slate-900 rounded-3xl sm:rounded-[2.5rem] p-5 sm:p-8 max-w-md w-full max-h-[90dvh] overflow-y-auto border border-slate-100 dark:border-slate-800 shadow-2xl relative"
-            >
+      <ModalPortal
+        isOpen={showLocationDeniedModal}
+        onClose={() => setShowLocationDeniedModal(false)}
+        level="elevated"
+        ariaLabel="Location Sync Warning"
+      >
+        <motion.div
+          initial={{ opacity: 0, scale: 0.96, y: 16 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          className="bg-white dark:bg-slate-900 rounded-3xl sm:rounded-[2.5rem] p-5 sm:p-8 max-w-md w-full max-h-[88dvh] overflow-y-auto border border-slate-100 dark:border-slate-800 shadow-2xl relative"
+        >
               <div className="absolute top-0 right-0 w-32 h-32 bg-gradient-to-bl from-rose-500/10 to-transparent rounded-full -mr-16 -mt-16 pointer-events-none" />
               
               <div className="flex items-start gap-4 mb-6">
@@ -5215,31 +5213,24 @@ export default function StudentDashboard() {
                   </button>
                 </div>
               </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+        </motion.div>
+      </ModalPortal>
 
-      <AnimatePresence>
+      <ModalPortal
+        isOpen={Boolean(viewingProfileUser && viewingProfileSession)}
+        onClose={() => {
+          setViewingProfileUser(null);
+          setViewingProfileSession(null);
+        }}
+        level="elevated"
+        ariaLabel="Tutor Profile and Credentials"
+      >
         {viewingProfileUser && viewingProfileSession && (
           <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 bg-[#0B132B]/60 backdrop-blur-md flex items-center justify-center z-50 p-3 sm:p-4"
-            onClick={(e) => {
-              if (e.target === e.currentTarget) {
-                setViewingProfileUser(null);
-                setViewingProfileSession(null);
-              }
-            }}
+            initial={{ opacity: 0, scale: 0.96, y: 16 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            className="bg-white dark:bg-slate-900 rounded-3xl sm:rounded-[3rem] w-full max-w-2xl max-h-[88dvh] flex flex-col overflow-hidden shadow-3xl text-left border border-slate-100 dark:border-slate-800"
           >
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95, y: 20 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 20 }}
-              className="bg-white dark:bg-slate-900 rounded-3xl sm:rounded-[3rem] w-full max-w-2xl max-h-[90dvh] flex flex-col overflow-hidden shadow-3xl text-left border border-slate-100 dark:border-slate-800"
-            >
               <div className="bg-gradient-to-r from-indigo-900 to-indigo-950 p-5 sm:p-10 text-white relative shrink-0">
                 <div className="absolute top-0 right-0 w-48 h-48 bg-white/5 rounded-full -mr-16 -mt-16 blur-2xl" />
                 <button
@@ -5446,10 +5437,9 @@ export default function StudentDashboard() {
                   Message
                 </button>
               </div>
-            </motion.div>
           </motion.div>
         )}
-      </AnimatePresence>
+      </ModalPortal>
     </div>
   );
 }

@@ -105,7 +105,7 @@ const Navbar = memo(() => {
   };
 
   return (
-    <nav className="sticky top-0 z-50 bg-white/80 dark:bg-[#0B132B]/80 backdrop-blur-xl border-b border-blue-100/80 dark:border-blue-900/35 shadow-[0_6px_26px_-18px_rgba(13,91,255,0.22)] dark:shadow-[0_8px_30px_-14px_rgba(2,6,23,0.75)] text-[#0B132B] dark:text-slate-100 transition-colors duration-200">
+    <nav className="sticky top-0 z-50 liquid-glass-bar border-b text-[#0B132B] dark:text-slate-100 transition-colors duration-200">
       <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
         <div className="flex justify-between items-center h-16 sm:h-[72px] gap-1.5">
           {/* Left: Original EduTrack Logo & Brand Title */}
@@ -234,7 +234,7 @@ const Navbar = memo(() => {
                   to="/messages"
                   onMouseEnter={() => prefetchPage('Messages')}
                   onFocus={() => prefetchPage('Messages')}
-                  className="relative p-2 rounded-xl bg-slate-100/80 dark:bg-slate-800/80 hover:bg-slate-200/80 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition-colors duration-150 border border-slate-200/60 dark:border-slate-700/60 hidden sm:flex items-center justify-center"
+                  className="liquid-glass-control relative p-2.5 rounded-xl text-slate-700 dark:text-slate-200 hover:text-[#0D5BFF] dark:hover:text-blue-300 transition-colors duration-150 border hidden sm:flex items-center justify-center"
                   title="Messages"
                 >
                   <MessageSquare className="h-4 w-4" />
@@ -260,7 +260,7 @@ const Navbar = memo(() => {
                     if (currentUser?.role === 'tutor') prefetchPage('TutorDashboard');
                     if (currentUser?.role === 'student') prefetchPage('StudentDashboard');
                   }}
-                  className="inline-flex items-center justify-center gap-1.5 sm:gap-2 px-2.5 sm:px-4 min-h-[44px] rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs sm:text-sm font-bold text-[#0B132B] dark:text-white hover:border-[#0D5BFF] hover:text-[#0D5BFF] dark:hover:border-blue-400 transition-colors transition-transform duration-150 active:scale-[0.98] shadow-2xs"
+                  className="liquid-glass-control inline-flex items-center justify-center gap-1.5 sm:gap-2 px-2.5 sm:px-4 min-h-[44px] rounded-xl border text-xs sm:text-sm font-bold text-[#0B132B] dark:text-white hover:border-[#0D5BFF] hover:text-[#0D5BFF] dark:hover:border-blue-400 transition-colors transition-transform duration-150 active:scale-[0.98]"
                   aria-label="Dashboard"
                 >
                   <LayoutGrid className="w-4 h-4 text-[#0B132B] dark:text-slate-200 shrink-0" />
@@ -298,7 +298,7 @@ const Navbar = memo(() => {
                         initial="hidden"
                         animate="visible"
                         exit="exit"
-                        className="absolute right-0 mt-2.5 w-60 rounded-2xl bg-white/95 dark:bg-[#111A2E]/95 backdrop-blur-xl border border-blue-100/90 dark:border-blue-900/40 shadow-[0_20px_50px_-18px_rgba(11,19,43,0.28)] dark:shadow-[0_24px_60px_-16px_rgba(2,6,23,0.85)] py-2 z-50"
+                        className="liquid-glass-popover absolute right-0 mt-2.5 w-60 rounded-2xl border py-2 z-50"
                       >
                         <div className="px-4 py-2.5 border-b border-slate-100 dark:border-slate-800">
                           <p className="text-xs font-bold text-[#0B132B] dark:text-white truncate">
@@ -387,7 +387,7 @@ const Navbar = memo(() => {
                 <button
                   type="button"
                   onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-                  className="md:hidden min-w-[44px] min-h-[44px] p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors cursor-pointer border border-slate-200/60 dark:border-slate-700/60 flex items-center justify-center"
+                  className="liquid-glass-control md:hidden min-w-[44px] min-h-[44px] p-2.5 rounded-xl text-slate-700 dark:text-slate-200 hover:text-[#0D5BFF] transition-colors cursor-pointer border flex items-center justify-center"
                   aria-label="Toggle Mobile Menu"
                 >
                   {mobileMenuOpen ? <X className="w-5 h-5 text-rose-500" /> : <Menu className="w-5 h-5 text-[#0D5BFF]" />}
@@ -407,7 +407,7 @@ const Navbar = memo(() => {
                 <button
                   type="button"
                   onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-                  className="md:hidden min-w-[44px] min-h-[44px] p-2.5 rounded-xl bg-white/80 dark:bg-[#162240]/90 text-slate-700 dark:text-slate-200 hover:bg-blue-50 dark:hover:bg-[#1E2E54] transition-colors cursor-pointer border border-blue-100/80 dark:border-blue-400/20 flex items-center justify-center"
+                  className="liquid-glass-control md:hidden min-w-[44px] min-h-[44px] p-2.5 rounded-xl text-slate-700 dark:text-slate-200 hover:text-[#0D5BFF] transition-colors cursor-pointer border flex items-center justify-center"
                   aria-label="Toggle Mobile Menu"
                 >
                   {mobileMenuOpen ? <X className="w-5 h-5 text-rose-500" /> : <Menu className="w-5 h-5 text-[#0D5BFF] dark:text-blue-400" />}
@@ -426,7 +426,7 @@ const Navbar = memo(() => {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -8 }}
             transition={{ duration: 0.2, ease: ROYAL_EASE }}
-            className="md:hidden max-h-[calc(100dvh-4.5rem)] overflow-y-auto bg-white/95 dark:bg-[#0B132B]/95 backdrop-blur-xl border-b border-blue-100/80 dark:border-blue-900/40 px-4 sm:px-5 py-4 sm:py-5 shadow-2xl"
+            className="liquid-glass-popover md:hidden max-h-[calc(100dvh-4.5rem)] overflow-y-auto border-b px-4 sm:px-5 py-4 sm:py-5"
           >
             <div className="flex flex-col space-y-2.5 font-sans">
               <Link
