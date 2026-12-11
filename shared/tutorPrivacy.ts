@@ -306,3 +306,140 @@ export function sanitizeTutorProfileForViewer<T extends Record<string, any>>(
     bookingSession,
   };
 }
+
+/**
+ * Explicit allowlist projection for unauthenticated/public tutor API responses.
+ * Unlike denylist stripping, this guarantees no private contact details, identity
+ * documents, private photos, financial fields, GPS coordinates, or internal admin
+ * notes can EVER be serialized over the network to guests or unconfirmed users.
+ */
+export function pickPublicTutorFields(
+  rawTutor: Record<string, any> | null | undefined,
+  explicitId?: string
+): Record<string, any> | null {
+  if (!rawTutor || typeof rawTutor !== 'object') return null;
+  const id = String(explicitId || rawTutor.id || '').trim();
+  if (!id) return null;
+
+  const rawPrivacy: TutorPrivacySettings =
+    rawTutor.privacySettings && typeof rawTutor.privacySettings === 'object'
+      ? rawTutor.privacySettings
+      : {};
+
+  const hideFeePublic = Boolean(rawPrivacy.hideExpectedSalaryPublic);
+  const safePrivacy: TutorPrivacySettings = {
+    hideFromSearch: Boolean(rawPrivacy.hideFromSearch),
+    hideExpectedSalaryPublic: hideFeePublic,
+  };
+
+  const out: Record<string, any> = {
+    id,
+    role: 'tutor',
+    name: typeof rawTutor.name === 'string' ? rawTutor.name.trim() : 'Verified Tutor',
+    isVerified: Boolean(rawTutor.isVerified === true),
+    hasProfilePhoto: resolveTutorHasProfilePhoto(rawTutor),
+    photoUnlocked: false,
+    privacySettings: safePrivacy,
+  };
+
+  const optionalScalarKeys = [
+    'verified',
+    'isApproved',
+    'verificationMethod',
+    'verificationStatus',
+    'gender',
+    'university',
+    'college',
+    'department',
+    'degree',
+    'course',
+    'year',
+    'bio',
+    'area',
+    'thana',
+    'district',
+    'teachingMode',
+    'mode',
+    'curriculum',
+    'medium',
+    'daysPerWeek',
+    'experience',
+    'experienceYears',
+    'rating',
+    'totalRatings',
+    'isOnline',
+    'availability',
+    'showOnHomePage',
+    'profileCompletionPercentage',
+    'photoVersion',
+    'createdAt',
+    'updatedAt',
+    'subject',
+    'studentClass',
+  ] as const;
+
+  for (const key of optionalScalarKeys) {
+    if (rawTutor[key] !== undefined && rawTutor[key] !== null) {
+      out[key] = rawTutor[key];
+    }
+  }
+
+  const optionalCollectionKeys = [
+    'subjects',
+    'primarySubjects',
+    'classes',
+    'preferredClasses',
+    'teachingAreas',
+    'availabilitySlots',
+    'availableSlots',
+  ] as const;
+
+  for (const key of optionalCollectionKeys) {
+    if (rawTutor[key] !== undefined && rawTutor[key] !== null) {
+      out[key] = rawTutor[key];
+    }
+  }
+
+  if (!hideFeePublic) {
+    if (rawTutor.hourlyRate !== undefined && rawTutor.hourlyRate !== null) {
+      out.hourlyRate = rawTutor.hourlyRate;
+    }
+    if (rawTutor.expectedSalary !== undefined && rawTutor.expectedSalary !== null) {
+      out.expectedSalary = rawTutor.expectedSalary;
+    }
+  }
+
+  return out;
+}
+
+/**
+ * Projects a rated tutoring session into a minimal public review without exposing
+ * student IDs, contact info, exact addresses, or private session notes.
+ */
+export function sanitizePublicReview(
+  rawSession: Record<string, any> | null | undefined,
+  explicitId?: string
+): Record<string, any> | null {
+  if (!rawSession || typeof rawSession !== 'object') return null;
+  const rating = Number(rawSession.rating);
+  if (!Number.isFinite(rating) || rating <= 0) return null;
+
+  const id = String(explicitId || rawSession.id || '').trim();
+  if (!id) return null;
+
+  const rawStudentName =
+    typeof rawSession.studentName === 'string' && rawSession.studentName.trim()
+      ? rawSession.studentName.trim()
+      : 'Verified Student';
+
+  return {
+    id,
+    rating: Math.min(5, Math.max(1, rating)),
+    feedback: typeof rawSession.feedback === 'string' ? rawSession.feedback.trim().slice(0, 600) : '',
+    subject: typeof rawSession.subject === 'string' ? rawSession.subject.trim().slice(0, 120) : '',
+    studentName: rawStudentName.slice(0, 80),
+    scheduledTime: typeof rawSession.scheduledTime === 'string' ? rawSession.scheduledTime : undefined,
+    endTime: typeof rawSession.endTime === 'string' ? rawSession.endTime : undefined,
+  };
+}
+

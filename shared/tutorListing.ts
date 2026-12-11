@@ -2,7 +2,7 @@ import {
   cleanMeaningfulString,
   hasConfiguredAvailabilitySlots,
   parseSubjectsList,
-} from './profileCompletion';
+} from './profileCompletion.js';
 
 export interface TutorFilterCriteria {
   searchQuery?: string;

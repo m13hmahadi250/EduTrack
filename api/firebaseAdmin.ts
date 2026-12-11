@@ -657,3 +657,191 @@ export async function firestorePatchDocWithToken(
   }
 }
 
+async function loadPublicFirestoreHeaders(): Promise<{
+  headers: Record<string, string>;
+  projectId: string;
+  databaseId: string;
+}> {
+  const fbCfg = loadFirebaseConfig();
+  if (isFirebaseAdminConfigured()) {
+    const { accessToken, projectId, databaseId } = await getGoogleAdminAccessToken();
+    return {
+      headers: { Authorization: `Bearer ${accessToken}` },
+      projectId,
+      databaseId,
+    };
+  }
+  const headers: Record<string, string> = {};
+  if (fbCfg.apiKey) {
+    headers["X-Goog-Api-Key"] = fbCfg.apiKey;
+  }
+  return {
+    headers,
+    projectId: fbCfg.projectId,
+    databaseId: fbCfg.firestoreDatabaseId,
+  };
+}
+
+export async function firestoreQueryVerifiedPublicTutors(
+  limit = 150
+): Promise<Array<{ id: string; data: Record<string, any> }>> {
+  const safeLimit = Math.min(Math.max(1, Math.floor(limit)), 200);
+  const { headers, projectId, databaseId } = await loadPublicFirestoreHeaders();
+  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(databaseId)}/documents:runQuery`;
+
+  const res = await fetch(url, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...headers,
+    },
+    body: JSON.stringify({
+      structuredQuery: {
+        from: [{ collectionId: "users" }],
+        where: {
+          compositeFilter: {
+            op: "AND",
+            filters: [
+              {
+                fieldFilter: {
+                  field: { fieldPath: "role" },
+                  op: "EQUAL",
+                  value: toFirestoreValue("tutor"),
+                },
+              },
+              {
+                fieldFilter: {
+                  field: { fieldPath: "isVerified" },
+                  op: "EQUAL",
+                  value: toFirestoreValue(true),
+                },
+              },
+            ],
+          },
+        },
+        limit: safeLimit,
+      },
+    }),
+    signal: AbortSignal.timeout(EXTERNAL_FETCH_TIMEOUT_MS),
+  });
+
+  if (!res.ok) {
+    const errText = await res.text().catch(() => "");
+    throw new Error(`Firestore public tutors query failed (${res.status}): ${errText.slice(0, 200)}`);
+  }
+
+  const rows: any[] = await res.json();
+  const results: Array<{ id: string; data: Record<string, any> }> = [];
+  for (const row of rows) {
+    if (row?.document?.fields) {
+      const nameParts = String(row.document.name || "").split("/");
+      const id = nameParts[nameParts.length - 1] || "";
+      if (id) {
+        results.push({
+          id,
+          data: decodeFirestoreFields(row.document.fields),
+        });
+      }
+    }
+  }
+  return results;
+}
+
+export async function firestoreGetPublicTutorById(
+  tutorId: string
+): Promise<{ id: string; data: Record<string, any> } | null> {
+  const cleanId = String(tutorId || "").trim();
+  if (!cleanId) return null;
+  const { headers, projectId, databaseId } = await loadPublicFirestoreHeaders();
+  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(databaseId)}/documents/users/${encodeURIComponent(cleanId)}`;
+
+  const res = await fetch(url, {
+    headers,
+    signal: AbortSignal.timeout(EXTERNAL_FETCH_TIMEOUT_MS),
+  });
+  if (res.status === 404 || res.status === 403) return null;
+  if (!res.ok) {
+    const errText = await res.text().catch(() => "");
+    throw new Error(`Firestore public tutor GET failed (${res.status}): ${errText.slice(0, 200)}`);
+  }
+  const json: any = await res.json();
+  if (!json?.fields) return null;
+  return {
+    id: cleanId,
+    data: decodeFirestoreFields(json.fields),
+  };
+}
+
+export async function firestoreQueryPublicTutorReviews(
+  tutorId: string,
+  limit = 30
+): Promise<Array<{ id: string; data: Record<string, any> }>> {
+  const cleanId = String(tutorId || "").trim();
+  if (!cleanId) return [];
+  const safeLimit = Math.min(Math.max(1, Math.floor(limit)), 50);
+  const { headers, projectId, databaseId } = await loadPublicFirestoreHeaders();
+  const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(projectId)}/databases/${encodeURIComponent(databaseId)}/documents:runQuery`;
+
+  const res = await fetch(url, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...headers,
+    },
+    body: JSON.stringify({
+      structuredQuery: {
+        from: [{ collectionId: "sessions" }],
+        where: {
+          compositeFilter: {
+            op: "AND",
+            filters: [
+              {
+                fieldFilter: {
+                  field: { fieldPath: "tutorId" },
+                  op: "EQUAL",
+                  value: toFirestoreValue(cleanId),
+                },
+              },
+              {
+                fieldFilter: {
+                  field: { fieldPath: "rating" },
+                  op: "GREATER_THAN",
+                  value: toFirestoreValue(0),
+                },
+              },
+            ],
+          },
+        },
+        limit: safeLimit,
+      },
+    }),
+    signal: AbortSignal.timeout(EXTERNAL_FETCH_TIMEOUT_MS),
+  });
+
+  if (res.status === 403) {
+    // Public sessions read may be restricted without Admin credentials; gracefully return empty reviews
+    return [];
+  }
+  if (!res.ok) {
+    const errText = await res.text().catch(() => "");
+    throw new Error(`Firestore public tutor reviews query failed (${res.status}): ${errText.slice(0, 200)}`);
+  }
+
+  const rows: any[] = await res.json();
+  const results: Array<{ id: string; data: Record<string, any> }> = [];
+  for (const row of rows) {
+    if (row?.document?.fields) {
+      const nameParts = String(row.document.name || "").split("/");
+      const id = nameParts[nameParts.length - 1] || "";
+      if (id) {
+        results.push({
+          id,
+          data: decodeFirestoreFields(row.document.fields),
+        });
+      }
+    }
+  }
+  return results;
+}
+
+

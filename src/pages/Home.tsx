@@ -10,6 +10,7 @@ import SEOHead from '../components/SEOHead';
 import UserAvatar from '../components/UserAvatar';
 import AmbientBackground from '../components/AmbientBackground';
 import HeroAmbientStage from '../components/HeroAmbientStage';
+import GuestSignInModal from '../components/GuestSignInModal';
 import { prefetchPage } from '../utils/prefetch';
 import { useBackHandler } from '../utils/mobileWebView';
 import { sanitizeTutorProfileForViewer } from '../../shared/tutorPrivacy';
@@ -115,22 +116,21 @@ export default function Home() {
     setTutorsLoading(true);
     setTutorsError(null);
     try {
-      const { getDocs, collection, query, where, limit } = await import('firebase/firestore');
-      const { db } = await import('../lib/firebase');
-      const q = query(
-        collection(db, 'users'),
-        where('role', '==', 'tutor'),
-        where('isVerified', '==', true),
-        limit(120)
-      );
-      const querySnapshot = await getDocs(q);
-      const fetched = querySnapshot.docs
-        .map(docSnap => {
-          const raw = { id: docSnap.id, ...(docSnap.data() as any) };
+      const response = await fetch('/api/public/tutors?limit=120', {
+        headers: { Accept: 'application/json' },
+      });
+      if (!response.ok) {
+        throw new Error(`Public tutors endpoint returned ${response.status}`);
+      }
+      const payload = await response.json();
+      const rawList: Record<string, any>[] = Array.isArray(payload?.tutors) ? payload.tutors : [];
+
+      const fetched = rawList
+        .map((raw) => {
           const { tutor: safeTutor } = sanitizeTutorProfileForViewer(raw, null, []);
           return safeTutor;
         })
-        .filter((t): t is Record<string, any> => Boolean(t && isTutorEligibleForHome(t)));
+        .filter((t): t is NonNullable<typeof t> => Boolean(t && isTutorEligibleForHome(t)));
 
       fetched.sort((a, b) => {
         const scoreA =
@@ -148,14 +148,17 @@ export default function Home() {
       setRealTutors(fetched);
       try {
         localStorage.setItem('edutrack_cached_home_tutors', JSON.stringify(fetched));
-      } catch (e) {}
+      } catch {}
     } catch (error: any) {
-      console.error("Error fetching tutors:", error);
-      setTutorsError(formatUserFriendlyError(error, 'search'));
+      // Never surface permission-denied errors to guests; show calm notice only if no tutors are cached
+      const errMsg = String(error?.message || '').toLowerCase();
+      if (!errMsg.includes('permission') && !errMsg.includes('missing or insufficient')) {
+        setTutorsError('Unable to refresh the verified tutors list right now. Please try again in a moment.');
+      }
     } finally {
       setTutorsLoading(false);
     }
-  }, [currentUser?.id, currentUser?.role]);
+  }, []);
 
   React.useEffect(() => {
     fetchTutors();
@@ -183,31 +186,21 @@ export default function Home() {
   const [howItWorksRole, setHowItWorksRole] = React.useState<'student' | 'tutor'>('student');
   const heroSectionRef = React.useRef<HTMLElement | null>(null);
 
-  const [localFavorites, setLocalFavorites] = React.useState<string[]>(() => {
-    try {
-      const saved = localStorage.getItem('edutrack_saved_tutors');
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
-  });
+  const [guestSignInOpen, setGuestSignInOpen] = React.useState(false);
+
+  const [localFavorites] = React.useState<string[]>([]);
 
   const toggleFavorite = async (tutorId: string) => {
-    if (currentUser) {
-      const currentSaved = currentUser.savedTutors || [];
-      const isFav = currentSaved.includes(tutorId);
-      const newSaved = isFav 
-        ? currentSaved.filter(id => id !== tutorId)
-        : [...currentSaved, tutorId];
-      await updateUser(currentUser.id, { savedTutors: newSaved });
-    } else {
-      const isFav = localFavorites.includes(tutorId);
-      const newFavs = isFav
-        ? localFavorites.filter(id => id !== tutorId)
-        : [...localFavorites, tutorId];
-      setLocalFavorites(newFavs);
-      localStorage.setItem('edutrack_saved_tutors', JSON.stringify(newFavs));
+    if (!currentUser) {
+      setGuestSignInOpen(true);
+      return;
     }
+    const currentSaved = currentUser.savedTutors || [];
+    const isFav = currentSaved.includes(tutorId);
+    const newSaved = isFav 
+      ? currentSaved.filter(id => id !== tutorId)
+      : [...currentSaved, tutorId];
+    await updateUser(currentUser.id, { savedTutors: newSaved });
   };
 
   // Unified list of available tutors (Firestore Real)
@@ -834,19 +827,28 @@ export default function Home() {
                 )}
               </div>
 
-              {tutorsError && (
-                <div className="mb-4 rounded-2xl border border-rose-200 dark:border-rose-800/60 bg-rose-50 dark:bg-rose-950/30 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="flex items-start gap-2.5 text-rose-700 dark:text-rose-300 text-xs sm:text-sm font-medium">
-                    <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                    <span>{tutorsError}</span>
+              {tutorsError && displayedTutors.length === 0 && (
+                <div className="mb-4 rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white/90 dark:bg-[#111A2E]/90 p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-2xs">
+                  <div className="flex items-start gap-3">
+                    <div className="w-9 h-9 rounded-xl bg-blue-50 dark:bg-blue-950/50 text-[#0D5BFF] dark:text-blue-400 flex items-center justify-center shrink-0">
+                      <AlertCircle className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <p className="text-sm font-semibold text-[#0B132B] dark:text-white">
+                        {tutorsError}
+                      </p>
+                      <p lang="bn" className="font-bn text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                        এই মুহূর্তে শিক্ষকদের তালিকা লোড করা যায়নি। অনুগ্রহ করে পুনরায় চেষ্টা করুন।
+                      </p>
+                    </div>
                   </div>
                   <button
                     type="button"
                     onClick={fetchTutors}
-                    className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition-colors cursor-pointer shrink-0"
+                    className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 min-h-[40px] rounded-xl bg-[#0D5BFF] hover:bg-blue-700 text-white text-xs font-bold transition-colors cursor-pointer shrink-0"
                   >
                     <RefreshCw className="w-3.5 h-3.5" />
-                    <span>Retry</span>
+                    <span>Try Again</span>
                   </button>
                 </div>
               )}
@@ -1782,6 +1784,13 @@ export default function Home() {
           </div>
         )}
       </AnimatePresence>
+
+      <GuestSignInModal
+        isOpen={guestSignInOpen}
+        onClose={() => setGuestSignInOpen(false)}
+        action="favorite"
+        redirectTo="/#find-tutors"
+      />
     </div>
   );
 }

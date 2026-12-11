@@ -49,8 +49,13 @@ import {
   firestoreHasConfirmedSession,
   firestoreCreateDocIfAbsentWithToken,
   firestorePatchDocWithToken,
+  firestoreQueryVerifiedPublicTutors,
+  firestoreGetPublicTutorById,
+  firestoreQueryPublicTutorReviews,
   VerifiedFirebaseToken,
 } from "./firebaseAdmin.js";
+import { pickPublicTutorFields, sanitizePublicReview } from "../shared/tutorPrivacy.js";
+import { isTutorEligibleForHome, isTutorVerified } from "../shared/tutorListing.js";
 import {
   generateRequestId,
   getFirebasePublicConfig,
@@ -630,9 +635,14 @@ app.use((req, res, next) => {
   const isPublicSitemap =
     req.method === "GET" &&
     (req.path === "/sitemap.xml" || req.path === "/api/sitemap" || req.path === "/api/sitemap.xml");
+  const isPublicTutorRead =
+    req.method === "GET" &&
+    (req.path === "/api/public/tutors" || req.path.startsWith("/api/public/tutors/"));
 
   if (isPublicSitemap) {
     res.setHeader("Cache-Control", "public, max-age=300, must-revalidate");
+  } else if (isPublicTutorRead) {
+    res.setHeader("Cache-Control", "public, max-age=60, stale-while-revalidate=120");
   } else if (req.path.startsWith("/api/")) {
     res.setHeader("Cache-Control", "private, no-store, no-cache, must-revalidate, max-age=0");
     res.setHeader("Pragma", "no-cache");
@@ -663,6 +673,118 @@ app.get("/api/health", (req, res) => {
 app.get("/sitemap.xml", generateSitemap);
 app.get("/api/sitemap.xml", generateSitemap);
 app.get("/api/sitemap", generateSitemap);
+
+// Short-lived in-memory cache for the public verified tutors directory
+let publicTutorsCache: { tutors: Record<string, any>[]; expiresAt: number } | null = null;
+const PUBLIC_TUTORS_CACHE_TTL_MS = 30_000;
+
+function rankPublicTutors(a: Record<string, any>, b: Record<string, any>): number {
+  const score = (t: Record<string, any>) =>
+    (t.isVerified ? 10 : 0) +
+    (t.bio ? 2 : 0) +
+    (Array.isArray(t.subjects) && t.subjects.length > 0 ? 2 : 0) +
+    (t.university ? 1 : 0) +
+    (t.district ? 1 : 0) +
+    (Number(t.rating) || 0);
+  return score(b) - score(a);
+}
+
+/**
+ * Public Verified Tutors Directory Endpoint
+ * - Allows unauthenticated guests to browse verified tutors without touching Firestore rules directly
+ * - Projects ONLY explicitly allowlisted public fields (never phone, email, WhatsApp, exact address, NID, photos, or GPS)
+ */
+app.get("/api/public/tutors", async (req, res) => {
+  try {
+    const requestedLimit = Number(req.query.limit);
+    const limitCount =
+      Number.isFinite(requestedLimit) && requestedLimit > 0
+        ? Math.min(Math.floor(requestedLimit), 180)
+        : 150;
+
+    const now = Date.now();
+    if (publicTutorsCache && publicTutorsCache.expiresAt > now) {
+      return res.status(200).json({
+        tutors: publicTutorsCache.tutors.slice(0, limitCount),
+      });
+    }
+
+    const rows = await firestoreQueryVerifiedPublicTutors(180);
+    const publicTutors = rows
+      .map((row) => ({ ...row.data, id: row.id }))
+      .filter((raw) => isTutorEligibleForHome(raw))
+      .map((raw) => pickPublicTutorFields(raw, raw.id))
+      .filter((t): t is Record<string, any> => Boolean(t))
+      .sort(rankPublicTutors);
+
+    publicTutorsCache = {
+      tutors: publicTutors,
+      expiresAt: now + PUBLIC_TUTORS_CACHE_TTL_MS,
+    };
+
+    return res.status(200).json({
+      tutors: publicTutors.slice(0, limitCount),
+    });
+  } catch (error: any) {
+    console.error("[Public Tutors API] Error loading verified tutors:", error?.message || error);
+    if (publicTutorsCache && publicTutorsCache.tutors.length > 0) {
+      return res.status(200).json({ tutors: publicTutorsCache.tutors });
+    }
+    return res.status(503).json({
+      error: "Unable to load verified tutors right now. Please try again shortly.",
+    });
+  }
+});
+
+/**
+ * Public Verified Tutor Profile Endpoint
+ * - Returns strictly allowlisted public tutor metadata + anonymized public reviews
+ * - Never leaks contact channels, identity documents, private profile photo URLs, or student PII
+ */
+app.get("/api/public/tutors/:tutorId", async (req, res) => {
+  try {
+    const tutorId = String(req.params.tutorId || "").trim();
+    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(tutorId)) {
+      return res.status(400).json({ error: "Invalid tutor identifier" });
+    }
+
+    const docSnap = await firestoreGetPublicTutorById(tutorId);
+    if (!docSnap) {
+      return res.status(404).json({ error: "not_found" });
+    }
+
+    const raw: Record<string, any> = { ...docSnap.data, id: docSnap.id };
+    const role = String(raw.role || "").toLowerCase();
+    if (role !== "tutor" && role !== "teacher") {
+      return res.status(404).json({ error: "not_found" });
+    }
+    if (raw.isBlocked === true || !isTutorVerified(raw)) {
+      return res.status(404).json({ error: "unavailable", pendingApproval: true });
+    }
+
+    const publicTutor = pickPublicTutorFields(raw, docSnap.id);
+    if (!publicTutor) {
+      return res.status(404).json({ error: "not_found" });
+    }
+
+    const reviewRows = await firestoreQueryPublicTutorReviews(tutorId, 30).catch(() => []);
+    const reviews = reviewRows
+      .map((row) => sanitizePublicReview(row.data, row.id))
+      .filter((r): r is Record<string, any> => Boolean(r))
+      .sort((a, b) =>
+        String(b.endTime || b.scheduledTime || "").localeCompare(
+          String(a.endTime || a.scheduledTime || "")
+        )
+      );
+
+    return res.status(200).json({ tutor: publicTutor, reviews });
+  } catch (error: any) {
+    console.error("[Public Tutor Profile API] Error:", error?.message || error);
+    return res.status(503).json({
+      error: "Unable to load tutor profile right now. Please try again shortly.",
+    });
+  }
+});
 
 /**
  * Authenticated Private Tutor Photo Proxy

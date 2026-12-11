@@ -260,26 +260,20 @@ export default function TutorDirectoryLanding() {
     setLoading(true);
     setError(null);
     try {
-      const { getDocs, collection, query, where, limit } = await import('firebase/firestore');
-      const { db } = await import('../lib/firebase');
-      const snap = await getDocs(
-        query(
-          collection(db, 'users'),
-          where('role', '==', 'tutor'),
-          where('isVerified', '==', true),
-          limit(150)
-        )
-      );
-      const list = snap.docs
-        .map((docSnap) => {
-          const raw = { id: docSnap.id, ...(docSnap.data() as any) };
-          return sanitizeTutorProfileForViewer(raw, null, []).tutor;
-        })
-        .filter((t): t is Record<string, any> => Boolean(t && isTutorEligibleForHome(t)));
+      const res = await fetch('/api/public/tutors?limit=150', {
+        headers: { Accept: 'application/json' },
+      });
+      if (!res.ok) {
+        throw new Error(`Public tutors request failed (${res.status})`);
+      }
+      const payload = await res.json();
+      const rawList: Record<string, any>[] = Array.isArray(payload?.tutors) ? payload.tutors : [];
+      const list = rawList
+        .map((raw) => sanitizeTutorProfileForViewer(raw, null, []).tutor)
+        .filter((t): t is NonNullable<typeof t> => Boolean(t && isTutorEligibleForHome(t)));
       setTutors(list);
-    } catch (err) {
-      console.error('Failed to load directory tutors:', err);
-      setError('Unable to load verified tutors right now. Please try again.');
+    } catch {
+      setError('Unable to load verified tutors right now. Please try again in a moment.');
     } finally {
       setLoading(false);
     }
@@ -422,12 +416,15 @@ export default function TutorDirectoryLanding() {
               <p className="text-sm font-semibold">Loading verified tutors...</p>
             </div>
           ) : error ? (
-            <div className="bg-white dark:bg-[#111A2E] rounded-3xl p-8 border border-rose-200 dark:border-rose-900/50 text-center space-y-3">
-              <p className="text-sm font-semibold text-rose-600 dark:text-rose-400">{error}</p>
+            <div className="bg-white dark:bg-[#111A2E] rounded-3xl p-8 border border-slate-200/80 dark:border-slate-800 text-center space-y-3">
+              <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">{error}</p>
+              <p lang="bn" className="font-bn text-xs text-slate-500 dark:text-slate-400">
+                এই মুহূর্তে শিক্ষকদের তালিকা লোড করা যায়নি। অনুগ্রহ করে পুনরায় চেষ্টা করুন।
+              </p>
               <button
                 type="button"
                 onClick={loadTutors}
-                className="inline-flex items-center gap-2 min-h-[44px] px-4 py-2 rounded-xl bg-[#0D5BFF] text-white text-xs font-bold cursor-pointer"
+                className="inline-flex items-center gap-2 min-h-[44px] px-4 py-2 rounded-xl bg-[#0D5BFF] hover:bg-blue-700 text-white text-xs font-bold cursor-pointer transition-colors"
               >
                 <RefreshCw className="w-4 h-4" />
                 <span>Retry</span>

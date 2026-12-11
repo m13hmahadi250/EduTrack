@@ -4,6 +4,7 @@ import { useAppStore } from '../store';
 import SEOHead from '../components/SEOHead';
 import ApplicationStatusTracker from '../components/ApplicationStatusTracker';
 import ProfileCompletionGate from '../components/ProfileCompletionGate';
+import GuestSignInModal from '../components/GuestSignInModal';
 import {
   calculateProfileCompletion,
   evaluateRoleMarketplaceAccess,
@@ -305,9 +306,11 @@ export default function TuitionDetail() {
     }
   };
 
+  const [guestApplyModalOpen, setGuestApplyModalOpen] = useState(false);
+
   const handleApply = () => {
     if (!currentUser) {
-      navigate('/signup?role=tutor');
+      setGuestApplyModalOpen(true);
     } else if (currentUser.role === 'tutor') {
       if (!tutorMarketplaceAccess.allowed) {
         handleNavigateToMissingTutorField(tutorMarketplaceAccess.primaryMissingFieldId);
@@ -925,6 +928,13 @@ export default function TuitionDetail() {
         )}
 
       </main>
+
+      <GuestSignInModal
+        isOpen={guestApplyModalOpen}
+        onClose={() => setGuestApplyModalOpen(false)}
+        action="apply"
+        redirectTo={`/tuitions/${id || ''}`}
+      />
     </div>
   );
 }

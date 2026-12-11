@@ -577,8 +577,19 @@ interface FirestoreErrorInfo {
 }
 
 function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null) {
+  const errCode = String((error as any)?.code || '').toLowerCase();
+  const errMsg = error instanceof Error ? error.message : String(error);
+  const isPermissionError =
+    errCode.includes('permission-denied') ||
+    errMsg.toLowerCase().includes('missing or insufficient permissions');
+
+  // Expected transient teardown when unauthenticated / logging out
+  if (!auth.currentUser && isPermissionError && (operationType === OperationType.LIST || operationType === OperationType.GET)) {
+    return;
+  }
+
   const errInfo: FirestoreErrorInfo = {
-    error: error instanceof Error ? error.message : String(error),
+    error: errMsg,
     authInfo: {
       userId: auth.currentUser?.uid,
       email: auth.currentUser?.email,

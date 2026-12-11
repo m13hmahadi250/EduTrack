@@ -28,6 +28,7 @@ import {
 } from '../../shared/profileCompletion';
 import { isTutorVerified } from '../../shared/tutorListing';
 import ProfileCompletionGate from '../components/ProfileCompletionGate';
+import GuestSignInModal, { GuestProtectedAction } from '../components/GuestSignInModal';
 import {
   ArrowLeft,
   Mail,
@@ -159,13 +160,96 @@ export default function TeacherProfile() {
     let unsubscribe: (() => void) | null = null;
     let cancelled = false;
 
-    const subscribeTutor = async () => {
+    const loadPublicTutorProfile = async () => {
       try {
-        const [{ doc, onSnapshot }, { db }] = await Promise.all([
+        const res = await fetch(`/api/public/tutors/${encodeURIComponent(id)}`, {
+          headers: { Accept: 'application/json' },
+        });
+        if (cancelled) return;
+        if (res.status === 404) {
+          const errPayload = await res.json().catch(() => ({}));
+          setTutor(null);
+          setIsPendingApprovalUnavailable(Boolean(errPayload?.pendingApproval));
+          setContactUnlocked(false);
+          setPhotoUnlocked(false);
+          setReviews([]);
+          setReviewsLoading(false);
+          setLoading(false);
+          return;
+        }
+        if (!res.ok) {
+          throw new Error(`Public tutor profile returned ${res.status}`);
+        }
+        const payload = await res.json();
+        if (cancelled) return;
+        const rawPublic = payload?.tutor;
+        if (!rawPublic) {
+          setTutor(null);
+          setContactUnlocked(false);
+          setPhotoUnlocked(false);
+          setLoading(false);
+          return;
+        }
+        setIsPendingApprovalUnavailable(false);
+        const {
+          tutor: safeTutor,
+          contactUnlocked: unlocked,
+          photoUnlocked: canViewPhoto,
+        } = sanitizeTutorProfileForViewer(rawPublic, viewerContext, storeSessions);
+        setTutor(safeTutor);
+        setContactUnlocked(unlocked);
+        setPhotoUnlocked(canViewPhoto);
+        if (Array.isArray(payload?.reviews)) {
+          setReviews(
+            payload.reviews.map((rev: any) => ({
+              id: rev.id,
+              subject: rev.subject,
+              rating: rev.rating,
+              feedback: rev.feedback,
+              scheduledTime: rev.scheduledTime,
+              endTime: rev.endTime,
+              studentName: rev.studentName || 'Verified Student',
+              studentImage: undefined,
+            }))
+          );
+          setReviewsLoading(false);
+        }
+        setLoading(false);
+      } catch {
+        if (!cancelled) {
+          setLoading(false);
+          setReviewsLoading(false);
+        }
+      }
+    };
+
+    const needsAuthorizedFirestoreDoc = Boolean(
+      currentUser &&
+        (currentUser.role === 'admin' ||
+          currentUser.id === id ||
+          shouldUnlockContact)
+    );
+
+    if (!needsAuthorizedFirestoreDoc) {
+      loadPublicTutorProfile();
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    const subscribeAuthorizedTutor = async () => {
+      try {
+        const [{ doc, onSnapshot }, { db, auth }] = await Promise.all([
           import('firebase/firestore'),
           import('../lib/firebase'),
         ]);
         if (cancelled) return;
+
+        // Avoid unauthenticated Firestore reads during auth initialization or logout
+        if (!auth.currentUser || auth.currentUser.uid !== currentUser?.id) {
+          await loadPublicTutorProfile();
+          return;
+        }
 
         const docRef = doc(db, 'users', id);
         unsubscribe = onSnapshot(
@@ -213,18 +297,20 @@ export default function TeacherProfile() {
             setPhotoUnlocked(canViewPhoto);
             setLoading(false);
           },
-          (error) => {
-            console.error('Error listening to tutor document:', error);
-            if (!cancelled) setLoading(false);
+          () => {
+            if (!cancelled) {
+              loadPublicTutorProfile();
+            }
           }
         );
-      } catch (err) {
-        console.error('Failed to subscribe tutor profile:', err);
-        if (!cancelled) setLoading(false);
+      } catch {
+        if (!cancelled) {
+          loadPublicTutorProfile();
+        }
       }
     };
 
-    subscribeTutor();
+    subscribeAuthorizedTutor();
 
     return () => {
       cancelled = true;
@@ -232,10 +318,20 @@ export default function TeacherProfile() {
     };
   }, [id, currentUser?.id, currentUser?.role, shouldUnlockContact]);
 
-  // Real-time Firestore listener for verified student reviews
+  // Real-time Firestore listener for verified student reviews (signed-in authorized users only; guests use /api/public/tutors/:id)
   useEffect(() => {
     if (!id) {
       setReviewsLoading(false);
+      return;
+    }
+
+    const needsAuthorizedReviewStream = Boolean(
+      currentUser &&
+        (currentUser.role === 'admin' ||
+          currentUser.id === id ||
+          shouldUnlockContact)
+    );
+    if (!needsAuthorizedReviewStream) {
       return;
     }
 
@@ -245,12 +341,16 @@ export default function TeacherProfile() {
     const subscribeReviews = async () => {
       setReviewsLoading(true);
       try {
-        const [{ collection, query, where, limit, onSnapshot }, { db }] =
+        const [{ collection, query, where, limit, onSnapshot }, { db, auth }] =
           await Promise.all([
             import('firebase/firestore'),
             import('../lib/firebase'),
           ]);
         if (cancelled) return;
+        if (!auth.currentUser || auth.currentUser.uid !== currentUser?.id) {
+          setReviewsLoading(false);
+          return;
+        }
 
         const q = query(
           collection(db, 'sessions'),
@@ -292,13 +392,11 @@ export default function TeacherProfile() {
               setReviewsLoading(false);
             }
           },
-          (error) => {
-            console.error('Error listening to reviews:', error);
+          () => {
             if (!cancelled) setReviewsLoading(false);
           }
         );
-      } catch (err) {
-        console.error('Failed to subscribe reviews:', err);
+      } catch {
         if (!cancelled) setReviewsLoading(false);
       }
     };
@@ -309,7 +407,7 @@ export default function TeacherProfile() {
       cancelled = true;
       if (unsubscribe) unsubscribe();
     };
-  }, [id]);
+  }, [id, currentUser?.id, currentUser?.role, shouldUnlockContact]);
 
   // Pre-fill first available tutor subject & slot when modal opens
   useEffect(() => {
@@ -350,10 +448,24 @@ export default function TeacherProfile() {
     }
   };
 
+  const [guestPrompt, setGuestPrompt] = useState<{
+    open: boolean;
+    action: GuestProtectedAction;
+    redirectTo: string;
+  }>({
+    open: false,
+    action: 'general',
+    redirectTo: `/teachers/${id || ''}`,
+  });
+
   const handleShortlistToggle = async () => {
     if (!id) return;
     if (!currentUser) {
-      navigate(loginRedirectUrl);
+      setGuestPrompt({
+        open: true,
+        action: 'favorite',
+        redirectTo: `/teachers/${id}`,
+      });
       return;
     }
     setIsTogglingShortlist(true);
@@ -366,7 +478,11 @@ export default function TeacherProfile() {
 
   const handleOpenBookingModal = () => {
     if (!currentUser) {
-      navigate(loginRedirectUrl);
+      setGuestPrompt({
+        open: true,
+        action: 'booking',
+        redirectTo: `/teachers/${id || ''}`,
+      });
       return;
     }
     if (currentUser.role !== 'student') {
@@ -455,7 +571,11 @@ export default function TeacherProfile() {
 
   const initDirectChat = () => {
     if (!currentUser) {
-      navigate(`/login?redirect=${encodeURIComponent(`/messages?tId=${tutor?.id || id}`)}`);
+      setGuestPrompt({
+        open: true,
+        action: 'message',
+        redirectTo: `/messages?tId=${tutor?.id || id}`,
+      });
       return;
     }
     navigate(`/messages?tId=${tutor?.id || id}`);
@@ -665,7 +785,7 @@ export default function TeacherProfile() {
           </button>
 
           <div className="flex items-center gap-2">
-            {currentUser && !isOwner && (
+            {!isOwner && (
               <button
                 type="button"
                 onClick={handleShortlistToggle}
@@ -1591,6 +1711,14 @@ export default function TeacherProfile() {
           </div>
         )}
       </AnimatePresence>
+
+      <GuestSignInModal
+        isOpen={guestPrompt.open}
+        onClose={() => setGuestPrompt((prev) => ({ ...prev, open: false }))}
+        action={guestPrompt.action}
+        redirectTo={guestPrompt.redirectTo}
+        tutorName={tutor?.name}
+      />
     </div>
   );
 }
