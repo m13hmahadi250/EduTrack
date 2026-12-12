@@ -85,6 +85,7 @@ export default function TeacherProfile() {
   const navigate = useNavigate();
 
   const currentUser = useAppStore((state) => state.currentUser);
+  const storeUsers = useAppStore((state) => state.users);
   const storeSessions = useAppStore((state) => state.sessions);
   const studentProfiles = useAppStore((state) => state.studentProfiles);
   const bookSession = useAppStore((state) => state.bookSession);
@@ -191,12 +192,18 @@ export default function TeacherProfile() {
           setLoading(false);
           return;
         }
+        const matchedPeer = storeUsers.find((u) => u.id === id);
+        const mergedSource =
+          shouldUnlockContact && matchedPeer
+            ? { ...rawPublic, ...matchedPeer }
+            : rawPublic;
+
         setIsPendingApprovalUnavailable(false);
         const {
           tutor: safeTutor,
           contactUnlocked: unlocked,
           photoUnlocked: canViewPhoto,
-        } = sanitizeTutorProfileForViewer(rawPublic, viewerContext, storeSessions);
+        } = sanitizeTutorProfileForViewer(mergedSource, viewerContext, storeSessions);
         setTutor(safeTutor);
         setContactUnlocked(unlocked);
         setPhotoUnlocked(canViewPhoto);
@@ -207,8 +214,7 @@ export default function TeacherProfile() {
               subject: rev.subject,
               rating: rev.rating,
               feedback: rev.feedback,
-              scheduledTime: rev.scheduledTime,
-              endTime: rev.endTime,
+              createdAt: rev.createdAt,
               studentName: rev.studentName || 'Verified Student',
               studentImage: undefined,
             }))
@@ -216,6 +222,37 @@ export default function TeacherProfile() {
           setReviewsLoading(false);
         }
         setLoading(false);
+
+        // If student has an unlocked booking, enrich contact/photo/live GPS from server-authorized peers endpoint
+        if (shouldUnlockContact && currentUser?.id) {
+          try {
+            const { auth } = await import('../lib/firebase');
+            if (auth.currentUser?.uid === currentUser.id) {
+              const idToken = await auth.currentUser.getIdToken();
+              const peersRes = await fetch('/api/users/peers', {
+                headers: { Authorization: `Bearer ${idToken}`, Accept: 'application/json' },
+              });
+              if (!cancelled && peersRes.ok) {
+                const peersPayload = await peersRes.json().catch(() => ({}));
+                const peerRecord = Array.isArray(peersPayload?.peers)
+                  ? peersPayload.peers.find((p: any) => p.id === id)
+                  : null;
+                if (peerRecord) {
+                  const {
+                    tutor: enrichedTutor,
+                    contactUnlocked: peerUnlocked,
+                    photoUnlocked: peerPhotoUnlocked,
+                  } = sanitizeTutorProfileForViewer({ ...rawPublic, ...peerRecord }, viewerContext, storeSessions);
+                  setTutor(enrichedTutor);
+                  setContactUnlocked(peerUnlocked);
+                  setPhotoUnlocked(peerPhotoUnlocked);
+                }
+              }
+            }
+          } catch {
+            // Non-blocking enrichment fallback
+          }
+        }
       } catch {
         if (!cancelled) {
           setLoading(false);
@@ -226,9 +263,7 @@ export default function TeacherProfile() {
 
     const needsAuthorizedFirestoreDoc = Boolean(
       currentUser &&
-        (currentUser.role === 'admin' ||
-          currentUser.id === id ||
-          shouldUnlockContact)
+        (currentUser.role === 'admin' || currentUser.id === id)
     );
 
     if (!needsAuthorizedFirestoreDoc) {
@@ -319,7 +354,7 @@ export default function TeacherProfile() {
     };
   }, [id, currentUser?.id, currentUser?.role, shouldUnlockContact]);
 
-  // Real-time Firestore listener for verified student reviews (signed-in authorized users only; guests use /api/public/tutors/:id)
+  // Real-time Firestore listener for verified student reviews (owner/admin only; guests & students use /api/public/tutors/:id)
   useEffect(() => {
     if (!id) {
       setReviewsLoading(false);
@@ -328,9 +363,7 @@ export default function TeacherProfile() {
 
     const needsAuthorizedReviewStream = Boolean(
       currentUser &&
-        (currentUser.role === 'admin' ||
-          currentUser.id === id ||
-          shouldUnlockContact)
+        (currentUser.role === 'admin' || currentUser.id === id)
     );
     if (!needsAuthorizedReviewStream) {
       return;
@@ -372,8 +405,8 @@ export default function TeacherProfile() {
             });
 
             ratedSessions.sort((a, b) =>
-              String(b.endTime || b.scheduledTime || '').localeCompare(
-                String(a.endTime || a.scheduledTime || '')
+              String(b.createdAt || b.endTime || b.scheduledTime || '').localeCompare(
+                String(a.createdAt || a.endTime || a.scheduledTime || '')
               )
             );
 
@@ -382,8 +415,7 @@ export default function TeacherProfile() {
               subject: sess.subject,
               rating: sess.rating,
               feedback: sess.feedback,
-              scheduledTime: sess.scheduledTime,
-              endTime: sess.endTime,
+              createdAt: sess.createdAt || sess.endTime,
               studentName: sess.studentDisplayName || 'Verified Student',
               studentImage: undefined,
             }));
@@ -408,7 +440,7 @@ export default function TeacherProfile() {
       cancelled = true;
       if (unsubscribe) unsubscribe();
     };
-  }, [id, currentUser?.id, currentUser?.role, shouldUnlockContact]);
+  }, [id, currentUser?.id, currentUser?.role]);
 
   // Pre-fill first available tutor subject & slot when modal opens
   useEffect(() => {

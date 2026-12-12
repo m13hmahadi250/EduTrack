@@ -36,7 +36,9 @@ import { reverseGeocodeLocation } from './utils/geocoding';
 import {
   CONFIRMED_PHOTO_STATUSES,
   hasActiveOrPendingBooking,
+  pickPublicTutorFields,
   resolveTutorHasProfilePhoto,
+  sanitizePublicReview,
   sanitizeTutorProfileForViewer,
   TutorPrivacySettings,
 } from '../shared/tutorPrivacy';
@@ -191,7 +193,8 @@ async function retryOnTransientFirestoreError<T>(operation: () => Promise<T>, ma
 
 async function claimUniquePhoneServerFirst(
   rawPhone: string,
-  previousPhone?: string
+  previousPhone?: string,
+  options?: { atomicUserUpdate?: boolean }
 ): Promise<{ local11: string; e164: string; registryKey: string }> {
   const norm = normalizeBdPhoneDetails(rawPhone);
   if (!norm.valid) {
@@ -260,11 +263,8 @@ async function claimUniquePhoneServerFirst(
 
   // Fallback atomic client-side Firestore verification & claim via /phone_registry/{registryKey}
   try {
-    const existingUsersSnap = await getDocs(
-      query(collection(db, 'users'), where('phone', 'in', norm.queryVariants), limit(5))
-    );
-    const foreignMatch = existingUsersSnap.docs.find((d) => d.id !== fbUser.uid);
-    if (foreignMatch) {
+    const existingClaimSnap = await getDoc(doc(db, 'phone_registry', norm.registryKey));
+    if (existingClaimSnap.exists() && existingClaimSnap.data()?.uid !== fbUser.uid) {
       throw new AuthApiError(PHONE_CONFLICT_ERROR_MESSAGE, {
         code: 'PHONE_ALREADY_IN_USE',
         status: 409,
@@ -278,12 +278,25 @@ async function claimUniquePhoneServerFirst(
   }
 
   try {
-    await setDoc(doc(db, 'phone_registry', norm.registryKey), {
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'phone_registry', norm.registryKey), {
       phone: norm.local11,
       e164: norm.e164,
       uid: fbUser.uid,
       updatedAt: new Date().toISOString(),
     });
+    if (options?.atomicUserUpdate) {
+      batch.update(doc(db, 'users', fbUser.uid), {
+        phone: norm.local11,
+      });
+    }
+    if (previousPhone) {
+      const prevNorm = normalizeBdPhoneDetails(previousPhone);
+      if (prevNorm.valid && prevNorm.registryKey !== norm.registryKey) {
+        batch.delete(doc(db, 'phone_registry', prevNorm.registryKey));
+      }
+    }
+    await batch.commit();
   } catch (claimErr: any) {
     const code = String(claimErr?.code || '').toLowerCase();
     if (code === 'permission-denied' || code === 'already-exists') {
@@ -296,18 +309,55 @@ async function claimUniquePhoneServerFirst(
     throw claimErr;
   }
 
-  if (previousPhone) {
-    const prevNorm = normalizeBdPhoneDetails(previousPhone);
-    if (prevNorm.valid && prevNorm.registryKey !== norm.registryKey) {
-      await deleteDoc(doc(db, 'phone_registry', prevNorm.registryKey)).catch(() => {});
-    }
-  }
-
   return {
     local11: norm.local11,
     e164: norm.e164,
     registryKey: norm.registryKey,
   };
+}
+
+async function syncPublicTutorProjectionClient(
+  tutorId: string,
+  tutorSnapshot?: Partial<User> | null,
+  isAdminFallback = false
+): Promise<void> {
+  if (!tutorId) return;
+  try {
+    const fbUser = auth.currentUser;
+    if (fbUser) {
+      const idToken = await fbUser.getIdToken();
+      const res = await fetch('/api/public-projections/sync', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({ type: 'tutor', tutorId }),
+      });
+      if (res.ok) return;
+    }
+  } catch {
+    // Non-blocking: fall through to admin direct sync if allowed
+  }
+
+  if (isAdminFallback && tutorSnapshot) {
+    try {
+      const shouldList =
+        tutorSnapshot.role === 'tutor' &&
+        tutorSnapshot.isVerified === true &&
+        tutorSnapshot.isBlocked !== true;
+      if (shouldList) {
+        const pubDoc = pickPublicTutorFields({ id: tutorId, ...tutorSnapshot });
+        if (pubDoc) {
+          await setDoc(doc(db, 'public_tutors', tutorId), pubDoc);
+          return;
+        }
+      }
+      await deleteDoc(doc(db, 'public_tutors', tutorId)).catch(() => {});
+    } catch {
+      // Best-effort non-blocking projection sync
+    }
+  }
 }
 
 async function assertAllowedEmailViaPolicy(email: string): Promise<void> {
@@ -459,8 +509,8 @@ export interface Referral {
   refereeEmail: string;
   refereeRole: 'student' | 'tutor';
   status: 'pending' | 'joined' | 'rewarded';
-  rewardType: 'badge_points' | 'service_discount' | 'none';
-  rewardValue: number;
+  rewardType?: 'badge_points' | 'service_discount' | 'none';
+  rewardValue?: number;
   createdAt: string;
   rewardedAt?: string;
 }
@@ -623,7 +673,12 @@ interface AppState {
   cancelGoogleOnboarding: () => Promise<void>;
   loginAsDemo: (role: Role) => Promise<void>;
   logout: () => Promise<void>;
-  signup: (userData: Partial<User>, password: string, referredByCode?: string) => Promise<void>;
+  signup: (
+    userData: Partial<User>,
+    password: string,
+    referredByCode?: string,
+    otpProof?: { verificationToken?: string; challengeId?: string }
+  ) => Promise<void>;
   updateUser: (id: string, data: Partial<User>) => Promise<void>;
   deleteUser: (id: string) => Promise<void>;
   updateLocation: (id: string, lat: number, lng: number) => Promise<void>;
@@ -1666,114 +1721,63 @@ export const useAppStore = create<AppState>((set, get) => {
 
     processReferralSignUp: async (refereeId: string, refereeName: string, refereeEmail: string, refereeRole: 'student' | 'tutor', referrerCodeOrId: string) => {
       if (!referrerCodeOrId) return;
-      
+
       try {
-        let referrerUser: User | null = null;
-        
-        const directDoc = await getDoc(doc(db, 'users', referrerCodeOrId));
-        if (directDoc.exists()) {
-          referrerUser = { id: directDoc.id, ...directDoc.data() } as User;
-        } else {
-          const cleanCode = referrerCodeOrId.trim();
-          const usersQuery = query(collection(db, 'users'), where('referralCode', '==', cleanCode), limit(1));
-          const usersSnap = await getDocs(usersQuery);
-          if (!usersSnap.empty) {
-            referrerUser = { id: usersSnap.docs[0].id, ...usersSnap.docs[0].data() } as User;
-          } else if (/^EDU-[A-Z0-9]+-[A-Z0-9]{4}$/i.test(cleanCode)) {
-            const boundedUsersSnap = await getDocs(query(collection(db, 'users'), limit(120)));
-            for (const d of boundedUsersSnap.docs) {
-              const u = d.data() as User;
-              const generatedCode = `EDU-${u.name ? u.name.split(' ')[0].toUpperCase() : 'USER'}-${d.id.substring(0, 4).toUpperCase()}`;
-              if (generatedCode === cleanCode.toUpperCase()) {
-                referrerUser = { id: d.id, ...u } as User;
-                break;
-              }
-            }
-          }
-        }
-        
-        if (!referrerUser) {
-          console.warn("No referrer found matching:", referrerCodeOrId);
+        const fbUser = auth.currentUser;
+        if (!fbUser) return;
+        const idToken = await fbUser.getIdToken();
+        const res = await fetch('/api/referrals/resolve-referrer', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({ referrerCodeOrId }),
+        });
+        const { data } = await parseApiResponse(res);
+        const referrerUser = data?.referrer as { id: string; name: string; role: 'student' | 'tutor' } | null;
+
+        if (!res.ok || !referrerUser || !referrerUser.id) {
+          console.warn('No referrer found matching:', referrerCodeOrId);
           return;
         }
-        
+
         if (referrerUser.id === refereeId) {
-          console.warn("Self referral is not allowed");
+          console.warn('Self referral is not allowed');
           return;
         }
 
         const cleanEmail = refereeEmail.trim().toLowerCase();
-        const existingInvitesQuery = query(
-          collection(db, 'referrals'),
-          where('referrerId', '==', referrerUser.id),
-          where('refereeEmail', '==', cleanEmail)
-        );
-        const invitesSnap = await getDocs(existingInvitesQuery);
-        
-        let referralId = `ref_join_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
-        let referralData: Referral;
-        
-        const rewardType = referrerUser.role === 'tutor' ? 'badge_points' : 'service_discount';
-        const rewardValue = referrerUser.role === 'tutor' ? 15 : 1;
-        
-        if (!invitesSnap.empty) {
-          const inviteDoc = invitesSnap.docs[0];
-          referralId = inviteDoc.id;
-          const originalData = inviteDoc.data() as Referral;
-          
-          referralData = {
-            ...originalData,
-            refereeId,
-            status: 'rewarded',
-            rewardType,
-            rewardValue,
-            rewardedAt: new Date().toISOString()
-          };
-        } else {
-          referralData = {
-            id: referralId,
-            referrerId: referrerUser.id,
-            referrerName: referrerUser.name,
-            referrerRole: referrerUser.role as 'student' | 'tutor',
-            refereeId,
-            refereeName,
-            refereeEmail: cleanEmail,
-            refereeRole,
-            status: 'rewarded',
-            rewardType,
-            rewardValue,
-            createdAt: new Date().toISOString(),
-            rewardedAt: new Date().toISOString()
-          };
-        }
-        
+        const referralId = `ref_join_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`;
+
+        const referralData: Referral = {
+          id: referralId,
+          referrerId: referrerUser.id,
+          referrerName: referrerUser.name || 'EduTrack Member',
+          referrerRole: referrerUser.role === 'tutor' ? 'tutor' : 'student',
+          refereeId,
+          refereeName,
+          refereeEmail: cleanEmail,
+          refereeRole,
+          status: 'joined',
+          createdAt: new Date().toISOString(),
+        };
+
         await setDoc(doc(db, 'referrals', referralId), referralData);
-        
-        if (referrerUser.role === 'tutor') {
-          const currentPoints = referrerUser.referralPoints || 0;
-          await updateDoc(doc(db, 'users', referrerUser.id), {
-            referralPoints: currentPoints + rewardValue
-          });
-        } else if (referrerUser.role === 'student') {
-          const currentDiscounts = referrerUser.serviceDiscounts || 0;
-          await updateDoc(doc(db, 'users', referrerUser.id), {
-            serviceDiscounts: currentDiscounts + rewardValue
-          });
-        }
-        
-        const rewardMessage = referrerUser.role === 'tutor' 
-          ? `Congrats! Your friend ${refereeName} joined EduTrack. You've been rewarded with ${rewardValue} Featured Tutor points!`
-          : `Congrats! Your friend ${refereeName} joined EduTrack. You've earned a 10% Service Discount coupon code!`;
-          
+
+        const rewardMessage =
+          referrerUser.role === 'tutor'
+            ? `Your friend ${refereeName} joined EduTrack using your referral! Once verified, Featured Tutor points will be credited.`
+            : `Your friend ${refereeName} joined EduTrack using your referral!`;
+
         await get().sendNotification(
           referrerUser.id,
-          'Referral Reward Earned! 🎉',
+          'Referral Joined! 🎉',
           rewardMessage,
           'success'
         );
-        
       } catch (error) {
-        console.error("Error processing referral signup:", error);
+        console.error('Error processing referral signup:', error);
       }
     },
 
@@ -2355,24 +2359,52 @@ export const useAppStore = create<AppState>((set, get) => {
       });
     },
 
-    signup: async (userData, password, referredByCode) => {
+    signup: async (userData, password, referredByCode, otpProof) => {
       return runWithAuthFlowGuard({ isSignup: true }, async () => {
         set({ isLoading: true });
         try {
           const cleanEmail = String(userData.email || '').trim().toLowerCase().slice(0, 128);
           await assertAllowedEmailViaPolicy(cleanEmail);
 
-          // Enforce strong password policy (8-15 chars, preserves whitespace, rejects weak/common patterns)
+          // Enforce strong password policy (>= 15 chars, preserves whitespace, rejects weak/common patterns)
           const pwEval = evaluatePasswordStrength(password, {
             email: cleanEmail,
             name: userData.name,
             phone: userData.phone,
           });
           if (!pwEval.valid) {
-            throw new AuthApiError(pwEval.error || 'Please choose a stronger password (8–15 characters).', {
+            throw new AuthApiError(pwEval.error || 'Please choose a stronger password (at least 15 characters).', {
               code: pwEval.code || 'PASSWORD_COMMON_OR_WEAK',
               isFormattedUserMessage: true,
             });
+          }
+
+          // Server-side password validation before creating Firebase Auth account
+          try {
+            const valRes = await fetch('/api/auth/validate-password', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                password,
+                email: cleanEmail,
+                name: userData.name,
+                phone: userData.phone,
+              }),
+            });
+            const { data: valData, status: valStatus } = await parseApiResponse(valRes);
+            if (valStatus === 400 || valData?.valid === false) {
+              throw new AuthApiError(
+                valData?.error || 'Please choose a stronger password (at least 15 characters).',
+                {
+                  code: valData?.code || 'PASSWORD_COMMON_OR_WEAK',
+                  status: 400,
+                  isFormattedUserMessage: true,
+                }
+              );
+            }
+          } catch (valErr: any) {
+            if (valErr instanceof AuthApiError) throw valErr;
+            // Ignore transient network errors if offline
           }
 
           const rawPhoneInput = String(userData.phone || '').trim();
@@ -2430,7 +2462,7 @@ export const useAppStore = create<AppState>((set, get) => {
                   throw signinErr;
                 }
               } else if (code === 'auth/weak-password' || errStr.includes('weak-password')) {
-                throw new AuthApiError('Please choose a stronger password with at least 8 characters.', {
+                throw new AuthApiError('Please choose a stronger password with at least 15 characters.', {
                   code: 'auth/weak-password',
                   isFormattedUserMessage: true,
                 });
@@ -2442,6 +2474,30 @@ export const useAppStore = create<AppState>((set, get) => {
               } else {
                 throw authErr;
               }
+            }
+          }
+
+          // Sync Brevo 6-digit OTP verification onto Firebase Auth email_verified claim before Firestore writes
+          if (auth.currentUser && !auth.currentUser.emailVerified && otpProof?.verificationToken && otpProof?.challengeId) {
+            try {
+              const idToken = await auth.currentUser.getIdToken();
+              const confirmRes = await fetch('/api/auth/confirm-email-verified', {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  Authorization: `Bearer ${idToken}`,
+                },
+                body: JSON.stringify({
+                  verificationToken: otpProof.verificationToken,
+                  challengeId: otpProof.challengeId,
+                }),
+              });
+              if (confirmRes.ok) {
+                await auth.currentUser.reload().catch(() => {});
+                await auth.currentUser.getIdToken(true);
+              }
+            } catch (confirmErr) {
+              console.warn('Non-fatal email_verified sync skipped:', confirmErr);
             }
           }
 
@@ -2738,7 +2794,9 @@ export const useAppStore = create<AppState>((set, get) => {
             const prevNorm = normalizeBdPhoneDetails(baseUser?.phone);
             const isSelfUpdate = current?.id === id;
             if (isSelfUpdate && (!prevNorm.valid || prevNorm.registryKey !== phoneNorm.registryKey)) {
-              await claimUniquePhoneServerFirst(phoneNorm.local11, baseUser?.phone);
+              await claimUniquePhoneServerFirst(phoneNorm.local11, baseUser?.phone, {
+                atomicUserUpdate: true,
+              });
             }
           }
         }
@@ -2899,6 +2957,19 @@ export const useAppStore = create<AppState>((set, get) => {
                 : u
             )
           });
+        }
+        if (isTargetTutor) {
+          const mergedForProjection = normalizeUserProfileFields({
+            ...(baseUser || {}),
+            ...payloadToWrite,
+            ...(Object.prototype.hasOwnProperty.call(privateMediaUpdates, 'profileImage')
+              ? {
+                  hasProfilePhoto: publicPayload.hasProfilePhoto,
+                  photoVersion: publicPayload.photoVersion,
+                }
+              : {}),
+          } as User);
+          syncPublicTutorProjectionClient(id, mergedForProjection, current?.role === 'admin').catch(() => {});
         }
       } catch (error) {
         handleFirestoreError(error, OperationType.UPDATE, `users/${id}`);
@@ -3438,10 +3509,12 @@ export const useAppStore = create<AppState>((set, get) => {
         }
 
         // Immediately sync local users state so sequential/bulk calls never read stale statuses
+        const mergedUpdatedUser = user ? ({ ...user, ...localUpdateData } as User) : ({ id, role: 'tutor', ...localUpdateData } as User);
         set((state) => ({
           users: state.users.map((u) => (u.id === id ? { ...u, ...localUpdateData } : u)),
           currentUser: state.currentUser?.id === id ? { ...state.currentUser, ...localUpdateData } : state.currentUser,
         }));
+        syncPublicTutorProjectionClient(id, mergedUpdatedUser, true).catch(() => {});
 
         const typeLabel =
           localUpdateData.verificationMethod === 'manual_admin' && !hasAnyDoc
@@ -3529,6 +3602,7 @@ export const useAppStore = create<AppState>((set, get) => {
           users: state.users.map((u) => (u.id === id ? { ...u, ...localPatch } : u)),
           currentUser: state.currentUser?.id === id ? { ...state.currentUser, ...localPatch } : state.currentUser,
         }));
+        syncPublicTutorProjectionClient(id, user ? { ...user, ...localPatch } : { id, role: 'tutor', ...localPatch }, true).catch(() => {});
 
         await get().sendNotification(
           id,
@@ -3616,6 +3690,7 @@ export const useAppStore = create<AppState>((set, get) => {
           users: state.users.map((u) => (u.id === id ? { ...u, ...localPatch } : u)),
           currentUser: state.currentUser?.id === id ? { ...state.currentUser, ...localPatch } : state.currentUser,
         }));
+        syncPublicTutorProjectionClient(id, user ? { ...user, ...localPatch } : { id, role: 'tutor', ...localPatch }, true).catch(() => {});
 
         await get().sendNotification(
           id,
@@ -4258,30 +4333,53 @@ export const useAppStore = create<AppState>((set, get) => {
         const safeRating = Math.min(5, Math.max(1, Math.round(Number(rating) || 0)));
         if (safeRating < 1 || safeRating > 5) return;
 
-        const studentDisplayName = current.name || 'Verified Student';
+        const cleanFeedback = String(feedback || '').slice(0, 1000);
+        const fbUser = auth.currentUser;
+        if (fbUser) {
+          try {
+            const idToken = await fbUser.getIdToken();
+            const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/rate`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${idToken}`,
+              },
+              body: JSON.stringify({
+                rating: safeRating,
+                feedback: cleanFeedback,
+              }),
+            });
+            const { data } = await parseApiResponse(res);
+            if (res.ok && data?.success) {
+              set((state) => ({
+                sessions: state.sessions.map((s) =>
+                  s.id === sessionId ? { ...s, rating: safeRating, feedback: cleanFeedback } : s
+                ),
+              }));
+              return;
+            }
+          } catch {
+            // Fall through to client session/public_reviews update only if server unreachable
+          }
+        }
 
-        // Update session with rating and anonymized/display name for public review rendering
+        // Fallback: update session + sanitized public_reviews doc without mutating /users/{tutorId}
         await updateDoc(doc(db, 'sessions', sessionId), {
           rating: safeRating,
-          feedback: String(feedback || '').slice(0, 1000),
-          studentDisplayName,
+          feedback: cleanFeedback,
+          studentDisplayName: 'Verified Student',
         });
 
-        // Update tutor rating stats
-        const tutorRef = doc(db, 'users', session.tutorId);
-        const tutor = get().users.find(u => u.id === session.tutorId);
-
-        if (tutor) {
-          const newRatingSum = (tutor.ratingSum || 0) + safeRating;
-          const newTotalRatings = (tutor.totalRatings || 0) + 1;
-          const newAverageRating = newRatingSum / newTotalRatings;
-
-          await updateDoc(tutorRef, {
-            rating: newAverageRating,
-            ratingSum: newRatingSum,
-            totalRatings: newTotalRatings
-          });
-        }
+        const publicReview = sanitizePublicReview({
+          id: sessionId,
+          tutorId: session.tutorId,
+          studentName: current.name,
+          rating: safeRating,
+          feedback: cleanFeedback,
+          subject: session.subject,
+          createdAt: new Date().toISOString(),
+        });
+        await setDoc(doc(db, 'public_reviews', sessionId), publicReview).catch(() => {});
       } catch (error) {
         handleFirestoreError(error, OperationType.UPDATE, `sessions/${sessionId}`);
       }
@@ -4516,7 +4614,7 @@ export const useAppStore = create<AppState>((set, get) => {
         throw new Error(ADMIN_PREVIEW_BLOCKED_MESSAGE);
       }
       const id = `with_${Date.now()}`;
-      
+
       // Real-world validations
       if (withdrawalData.amount < 500) {
         throw new Error('Minimum withdrawal amount is ৳500');
@@ -4527,18 +4625,60 @@ export const useAppStore = create<AppState>((set, get) => {
         throw new Error('Insufficient balance for this request');
       }
 
-      try {
-        // DEDUCT from balance immediately to lock funds
-        await updateDoc(doc(db, 'users', withdrawalData.tutorId), {
-          balance: increment(-withdrawalData.amount)
-        });
+      const fbUser = auth.currentUser;
+      let handledByServer = false;
+      if (fbUser) {
+        try {
+          const idToken = await fbUser.getIdToken();
+          const res = await fetch('/api/withdrawals/request', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${idToken}`,
+            },
+            body: JSON.stringify({
+              amount: withdrawalData.amount,
+              paymentMethod: withdrawalData.paymentMethod,
+              bKashNumber: withdrawalData.bKashNumber,
+            }),
+          });
+          const { data, status } = await parseApiResponse(res);
+          if (status === 400 || status === 401 || status === 403 || status === 404 || status === 409) {
+            throw new Error(data?.error || 'Could not process withdrawal request.');
+          }
+          if (res.ok && data?.success) {
+            handledByServer = true;
+            if (typeof data.balance === 'number') {
+              set({ currentUser: { ...tutor, balance: data.balance } });
+            }
+          }
+        } catch (apiErr: any) {
+          if (
+            apiErr instanceof Error &&
+            !apiErr.message.toLowerCase().includes('fetch') &&
+            !apiErr.message.toLowerCase().includes('network')
+          ) {
+            throw apiErr;
+          }
+        }
+      }
 
-        await setDoc(doc(db, 'withdrawals', id), {
-          ...withdrawalData,
-          id,
-          status: 'pending',
-          timestamp: new Date().toISOString()
-        });
+      try {
+        if (!handledByServer) {
+          // Atomic client-side transaction matching Firestore rules lastWithdrawalId invariant
+          const batch = writeBatch(db);
+          batch.update(doc(db, 'users', withdrawalData.tutorId), {
+            balance: increment(-withdrawalData.amount),
+            lastWithdrawalId: id,
+          });
+          batch.set(doc(db, 'withdrawals', id), {
+            ...withdrawalData,
+            id,
+            status: 'pending',
+            timestamp: new Date().toISOString(),
+          });
+          await batch.commit();
+        }
 
         // Notify Admin
         const admin = get().users.find(u => u.role === 'admin');
@@ -4559,10 +4699,15 @@ export const useAppStore = create<AppState>((set, get) => {
         get().showAdminPreviewNotice();
         return;
       }
+      const cleanContent = String(msgData.content || '').trim();
+      if (!cleanContent) {
+        throw new Error('Message content cannot be empty.');
+      }
       const id = `msg_${Date.now()}`;
       try {
         await setDoc(doc(db, 'messages', id), {
           ...msgData,
+          content: cleanContent,
           id,
           participants: [msgData.senderId, msgData.receiverId],
           timestamp: new Date().toISOString(),
@@ -4612,6 +4757,29 @@ export const useAppStore = create<AppState>((set, get) => {
         n.message === message
       );
       if (duplicate) return;
+
+      const current = get().currentUser;
+      const fbUser = auth.currentUser;
+      if (userId !== current?.id && current?.role !== 'admin' && fbUser) {
+        try {
+          const idToken = await fbUser.getIdToken();
+          const res = await fetch('/api/notifications/dispatch-in-app', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${idToken}`,
+            },
+            body: JSON.stringify({ userId, title, message, type }),
+          });
+          if (res.ok) return;
+          if (res.status === 403 || res.status === 400) {
+            console.warn('In-app notification dispatch rejected:', res.status);
+            return;
+          }
+        } catch (apiErr) {
+          console.warn('Non-blocking backend notification dispatch error, falling back:', apiErr);
+        }
+      }
 
       const id = `notif_${Date.now()}`;
       try {
@@ -5168,26 +5336,96 @@ function setupListeners(uid: string, role: Role, set: any, get: any) {
     activeUnsubscribes.push(unsubStudentProfiles);
   }
 
-  // 2. Listen to other users based on the role to speed up loading and reduce bandwidth/PII exposure
-  let usersQuery;
-  if (role === 'student') {
-    // Students only need to discover tutors and admins
-    usersQuery = query(collection(db, 'users'), where('role', 'in', ['tutor', 'admin']), limit(350));
-  } else if (role === 'tutor') {
-    // Tutors only need to see students and admins (for sessions/messaging/billing)
-    usersQuery = query(collection(db, 'users'), where('role', 'in', ['student', 'admin']), limit(350));
-  } else {
-    // Admins manage everyone
-    usersQuery = query(collection(db, 'users'), limit(600));
-  }
+  // 2. Listen to verified public tutors (for students/tutors) or full users collection (admin only)
+  let publicTutorsList: User[] = [];
+  let authorizedPeersList: User[] = [];
+  let lastPeersFetchKey = '';
+  let peersFetchInFlight = false;
 
-  const unsubUsers = onSnapshot(usersQuery, (snapshot) => {
-    rawUsersList = snapshot.docs.map((docSnap) => ({ id: docSnap.id, ...docSnap.data() } as User));
+  const mergeAndSyncNonAdminUsers = () => {
+    const mergedById = new Map<string, User>();
+    for (const pubTutor of publicTutorsList) {
+      if (pubTutor && pubTutor.id) {
+        mergedById.set(pubTutor.id, pubTutor);
+      }
+    }
+    for (const peer of authorizedPeersList) {
+      if (!peer || !peer.id) continue;
+      const existing = mergedById.get(peer.id);
+      mergedById.set(peer.id, existing ? ({ ...existing, ...peer } as User) : peer);
+    }
+    rawUsersList = Array.from(mergedById.values());
     syncUsersWithSessions();
-  }, (error) => {
-    handleFirestoreError(error, OperationType.LIST, 'users');
-  });
-  activeUnsubscribes.push(unsubUsers);
+  };
+
+  const refreshAuthorizedPeers = async (force = false) => {
+    if (role === 'admin') return;
+    const currentSessions: Session[] = get().sessions || [];
+    const currentMessages: Message[] = get().messages || [];
+    const peerKey = [
+      uid,
+      ...currentSessions.map((s) => `${s.id}:${s.status}`).sort(),
+      ...Array.from(
+        new Set(
+          currentMessages.flatMap((m) => [m.senderId, m.receiverId]).filter((id) => id && id !== uid)
+        )
+      ).sort(),
+    ].join('|');
+
+    if (!force && (peersFetchInFlight || peerKey === lastPeersFetchKey)) {
+      return;
+    }
+    const fbUser = auth.currentUser;
+    if (!fbUser || fbUser.uid !== uid) return;
+
+    peersFetchInFlight = true;
+    lastPeersFetchKey = peerKey;
+    try {
+      const idToken = await fbUser.getIdToken();
+      const res = await fetch('/api/users/peers', {
+        headers: {
+          Authorization: `Bearer ${idToken}`,
+          Accept: 'application/json',
+        },
+      });
+      if (res.ok) {
+        const data = await res.json().catch(() => ({}));
+        if (Array.isArray(data?.peers)) {
+          authorizedPeersList = data.peers.filter((p: any) => p && p.id) as User[];
+          mergeAndSyncNonAdminUsers();
+        }
+      }
+    } catch {
+      // Non-blocking peer hydration
+    } finally {
+      peersFetchInFlight = false;
+    }
+  };
+
+  if (role === 'admin') {
+    const usersQuery = query(collection(db, 'users'), limit(600));
+    const unsubUsers = onSnapshot(usersQuery, (snapshot) => {
+      rawUsersList = snapshot.docs.map((docSnap) => ({ id: docSnap.id, ...docSnap.data() } as User));
+      syncUsersWithSessions();
+    }, (error) => {
+      handleFirestoreError(error, OperationType.LIST, 'users');
+    });
+    activeUnsubscribes.push(unsubUsers);
+  } else {
+    const publicTutorsQuery = query(
+      collection(db, 'public_tutors'),
+      where('isVerified', '==', true),
+      limit(250)
+    );
+    const unsubPublicTutors = onSnapshot(publicTutorsQuery, (snapshot) => {
+      publicTutorsList = snapshot.docs.map((docSnap) => ({ id: docSnap.id, ...docSnap.data() } as User));
+      mergeAndSyncNonAdminUsers();
+    }, (error) => {
+      handleFirestoreError(error, OperationType.LIST, 'public_tutors');
+    });
+    activeUnsubscribes.push(unsubPublicTutors);
+    refreshAuthorizedPeers(true).catch(() => {});
+  }
 
   // Listen to relevant payments
   let paymentsQuery = query(collection(db, 'payments'), limit(400));
@@ -5227,6 +5465,9 @@ function setupListeners(uid: string, role: Role, set: any, get: any) {
     previousConfirmedTutorIds = nextConfirmedTutorIds;
     set({ sessions });
     syncUsersWithSessions();
+    if (role !== 'admin') {
+      refreshAuthorizedPeers(false).catch(() => {});
+    }
   }, (error) => {
     handleFirestoreError(error, OperationType.LIST, 'sessions');
   });
@@ -5271,6 +5512,9 @@ function setupListeners(uid: string, role: Role, set: any, get: any) {
     const messages = snapshot.docs.map(doc => normalizeMessageRecord({ id: doc.id, ...doc.data() }));
     set({ messages });
     persistOfflineData(uid, get());
+    if (role !== 'admin') {
+      refreshAuthorizedPeers(false).catch(() => {});
+    }
   }, (error) => {
     handleFirestoreError(error, OperationType.LIST, 'messages');
   });

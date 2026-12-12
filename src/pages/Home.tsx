@@ -14,7 +14,12 @@ import GuestSignInModal from '../components/GuestSignInModal';
 import ModalPortal from '../components/ModalPortal';
 import { prefetchPage } from '../utils/prefetch';
 import { useBackHandler } from '../utils/mobileWebView';
-import { sanitizeTutorProfileForViewer } from '../../shared/tutorPrivacy';
+import {
+  sanitizeTutorProfileForViewer,
+  anonymizeReviewerName,
+  redactPublicFreeText,
+  sanitizeLegacyReviewRecord,
+} from '../../shared/tutorPrivacy';
 import {
   filterPublicTutors,
   formatInstitutionWithLocation,
@@ -1875,10 +1880,11 @@ const RealUserSuccessStories = () => {
         unsubscribe = onSnapshot(q, (snapshot) => {
           const list: any[] = [];
           snapshot.forEach((docSnap) => {
-            list.push({
-              id: docSnap.id,
-              ...docSnap.data()
-            });
+            const rawData = docSnap.data();
+            const sanitized = sanitizeLegacyReviewRecord(rawData, docSnap.id);
+            if (sanitized) {
+              list.push(sanitized);
+            }
           });
 
           // Sort or ensure we have at least 3 reviews on home screen using fallbacks if list is too small
@@ -1887,9 +1893,10 @@ const RealUserSuccessStories = () => {
             const currentAuthors = finalStories.map(s => s.author);
             for (const fallback of DEFAULT_FALLBACK_STORIES) {
               if (finalStories.length >= 3) break;
-              if (!currentAuthors.includes(fallback.author)) {
+              const safeFallback = sanitizeLegacyReviewRecord(fallback, fallback.id) || fallback;
+              if (!currentAuthors.includes(safeFallback.author)) {
                 finalStories.push({
-                  ...fallback,
+                  ...safeFallback,
                   isFallback: true,
                   featured: true,
                   showOnHomePage: true
@@ -1965,26 +1972,14 @@ const RealUserSuccessStories = () => {
         await deleteDoc(doc(db, 'reviews', d.id));
       }
 
-      // Save/Update all currently managed stories to the reviews collection
+      // Save/Update all currently managed stories to the reviews collection (strictly anonymized, no student avatars)
       for (const story of newCustomStories) {
         const id = story.id || `custom_${Date.now()}_${Math.random().toString(36).substr(2, 5)}`;
         const ref = doc(db, 'reviews', id);
-        
-        await setDoc(ref, {
-          id,
-          quote: story.quote || "",
-          author: story.author || "",
-          role: story.role || "",
-          location: story.location || "",
-          rating: Number(story.rating) || 5,
-          avatar: story.avatar || "",
-          badge: story.badge || "none",
-          featured: story.featured !== false,
-          showOnHomePage: story.showOnHomePage !== false,
-          isRealSession: story.isRealSession || false,
-          isRealTutor: story.isRealTutor || false,
-          createdAt: story.createdAt || new Date().toISOString()
-        }, { merge: true });
+        const cleanRecord = sanitizeLegacyReviewRecord(story, id);
+        if (cleanRecord) {
+          await setDoc(ref, cleanRecord, { merge: true });
+        }
       }
 
       setIsSaving(false);
@@ -2235,18 +2230,16 @@ const AdminTestimonialManager = ({
           for (const sDoc of sessionsSnap.docs) {
             const sData = sDoc.data();
             
-            // Get student info
+            // Get anonymized student label (never store full name or private photo URL in public testimonials)
             let studentName = 'Verified Student';
-            let studentImage = '';
             let studentDistrict = '';
             if (sData.studentId) {
               try {
                 const studentSnap = await getDoc(doc(db, 'users', sData.studentId));
                 if (studentSnap.exists()) {
                   const sUser = studentSnap.data();
-                  studentName = sUser.name || 'Verified Student';
-                  studentImage = sUser.profileImage || '';
-                  studentDistrict = sUser.district || sUser.area || '';
+                  studentName = anonymizeReviewerName(sUser.name || 'Verified Student');
+                  studentDistrict = redactPublicFreeText(sUser.district || sUser.area || '', 80);
                 }
               } catch (studentErr) {
                 console.warn("Error fetching student info:", studentErr);
@@ -2255,12 +2248,15 @@ const AdminTestimonialManager = ({
 
             candidates.push({
               id: sDoc.id,
-              quote: sData.feedback || `Highly structured session. The tutoring was exceptionally clear and professional for ${sData.subject || 'academics'}.`,
+              quote: redactPublicFreeText(
+                sData.feedback || `Highly structured session. The tutoring was exceptionally clear and professional for ${sData.subject || 'academics'}.`,
+                600
+              ),
               author: studentName,
-              role: sData.subject ? `Student / Parent (${sData.subject})` : 'Student Guardian',
+              role: sData.subject ? `Student / Parent (${redactPublicFreeText(sData.subject, 80)})` : 'Student Guardian',
               location: studentDistrict || 'Dhaka',
               rating: sData.rating || 5,
-              avatar: studentImage || "",
+              avatar: "",
               badge: 'verified_match',
               isRealSession: true,
               featured: true,

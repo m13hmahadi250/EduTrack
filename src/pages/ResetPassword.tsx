@@ -135,7 +135,7 @@ export default function ResetPassword() {
     // Preserve exact password characters (never .trim() passwords)
     const pwEval = evaluatePasswordStrength(newPassword, { email: verifiedEmail });
     if (!pwEval.valid) {
-      setFormError(pwEval.error || 'Please choose a stronger password (8–15 characters).');
+      setFormError(pwEval.error || 'Please choose a stronger password (at least 15 characters).');
       return;
     }
 
@@ -171,7 +171,7 @@ export default function ResetPassword() {
           } else if (fbCode === 'auth/invalid-action-code') {
             throw new Error('This password reset link is invalid or has already been used.');
           } else if (fbCode === 'auth/weak-password') {
-            throw new Error('Password is too weak. Please use 8–15 characters with uppercase, lowercase, numbers, symbols, or a passphrase.');
+            throw new Error('Password is too weak. Please use at least 15 characters with uppercase, lowercase, numbers, symbols, or a passphrase.');
           } else if (fbCode === 'auth/user-disabled') {
             throw new Error('This account has been deactivated. Please contact support for assistance.');
           } else {
@@ -437,7 +437,7 @@ export default function ResetPassword() {
                   <input
                     type={showPassword ? 'text' : 'password'}
                     required
-                    maxLength={15}
+                    maxLength={128}
                     autoComplete="new-password"
                     value={newPassword}
                     onChange={(e) => {
@@ -445,7 +445,7 @@ export default function ResetPassword() {
                       setFormError('');
                     }}
                     onFocus={(e) => scrollFieldIntoView(e.currentTarget)}
-                    placeholder="Enter new password (8–15 chars)"
+                    placeholder="Enter new password (min 15 chars)"
                     className="w-full pl-11 pr-12 py-3.5 bg-white dark:bg-slate-900 border-2 border-slate-300 dark:border-slate-600 focus:border-[#0D5BFF] dark:focus:border-[#0D5BFF] rounded-xl text-sm font-semibold text-slate-900 dark:text-white placeholder-slate-500 dark:placeholder-slate-400 focus:outline-none focus:ring-4 focus:ring-blue-500/15 transition-all"
                   />
                   <Lock className="w-4 h-4 text-slate-400 absolute left-4 top-1/2 -translate-y-1/2" />
@@ -491,7 +491,7 @@ export default function ResetPassword() {
                   <input
                     type={showConfirmPassword ? 'text' : 'password'}
                     required
-                    maxLength={15}
+                    maxLength={128}
                     autoComplete="new-password"
                     value={confirmPassword}
                     onChange={(e) => {

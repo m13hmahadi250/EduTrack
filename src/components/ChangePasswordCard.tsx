@@ -58,7 +58,7 @@ export default function ChangePasswordCard({
       phone: userPhone,
     });
     if (!pwEval.valid) {
-      setError(pwEval.error || 'Please choose a stronger password (8–15 characters).');
+      setError(pwEval.error || 'Please choose a stronger password (at least 15 characters).');
       return;
     }
 
@@ -127,7 +127,7 @@ export default function ChangePasswordCard({
               Account Password &amp; Security
             </h3>
             <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">
-              Use 8–15 characters or a secure passphrase. Common and predictable passwords are automatically blocked.
+              Use at least 15 characters or a secure multi-word passphrase. Common and predictable passwords are automatically blocked.
             </p>
           </div>
         </div>
@@ -193,20 +193,20 @@ export default function ChangePasswordCard({
             {/* New Password */}
             <div className="space-y-1.5">
               <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
-                New Password (8–15 chars) *
+                New Password (Min 15 chars) *
               </label>
               <div className="relative">
                 <input
                   type={showNew ? 'text' : 'password'}
                   autoComplete="new-password"
-                  maxLength={15}
+                  maxLength={128}
                   value={newPassword}
                   onChange={(e) => {
                     setNewPassword(e.target.value);
                     setError('');
                     setSuccess('');
                   }}
-                  placeholder="8–15 strong chars or passphrase"
+                  placeholder="Min 15 chars or strong passphrase"
                   className="w-full min-h-[44px] pl-10 pr-11 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-sm font-medium text-[#0B132B] dark:text-white focus:outline-none focus:border-[#0D5BFF]"
                 />
                 <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -230,7 +230,7 @@ export default function ChangePasswordCard({
                 <input
                   type={showConfirm ? 'text' : 'password'}
                   autoComplete="new-password"
-                  maxLength={15}
+                  maxLength={128}
                   value={confirmPassword}
                   onChange={(e) => {
                     setConfirmPassword(e.target.value);

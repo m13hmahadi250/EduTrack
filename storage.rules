@@ -6,8 +6,12 @@ service firebase.storage {
       allow read, write: if false;
     }
 
+    function isVerifiedUser() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
     function isSuperAdmin() {
-      return request.auth != null && (
+      return isVerifiedUser() && (
         request.auth.token.email == 'edutrackbangladesh@gmail.com' ||
         request.auth.token.email == 'm13hmahadi.personal@gmail.com'
       );
@@ -35,17 +39,18 @@ service firebase.storage {
     match /profiles/{userId}/{allPaths=**} {
       // Private tutor/user photos: owner or super-admin only (public/authorized access goes through authenticated media proxy)
       allow read: if isOwnerOrAdmin(userId);
-      allow create, update: if request.auth != null
-        && request.auth.uid == userId
+      allow create, update: if isVerifiedUser()
+        && (request.auth.uid == userId || isSuperAdmin())
         && request.resource.size < 2 * 1024 * 1024
         && isSafeImage();
-      allow delete: if isOwnerOrAdmin(userId);
+      allow delete: if isVerifiedUser() && isOwnerOrAdmin(userId);
     }
 
     match /documents/{userId}/{allPaths=**} {
       // Private academic/verification documents: owner and super-admin only
       allow read: if isOwnerOrAdmin(userId);
-      allow create, update: if isOwnerOrAdmin(userId)
+      allow create, update: if isVerifiedUser()
+        && isOwnerOrAdmin(userId)
         && request.resource.size < 5 * 1024 * 1024
         && isSafeDocOrImage();
       allow delete: if isSuperAdmin();
@@ -54,10 +59,21 @@ service firebase.storage {
     match /nids/{userId}/{allPaths=**} {
       // Sensitive NID data: owner and super-admin only, strict size & MIME checks combined in one rule
       allow read: if isOwnerOrAdmin(userId);
-      allow create, update: if isOwnerOrAdmin(userId)
+      allow create, update: if isVerifiedUser()
+        && isOwnerOrAdmin(userId)
         && request.resource.size < 5 * 1024 * 1024
         && isSafeDocOrImage();
       allow delete: if isSuperAdmin();
+    }
+
+    match /homework/{userId}/{allPaths=**} {
+      // Homework files uploaded by verified tutors/students
+      allow read: if request.auth != null;
+      allow create, update: if isVerifiedUser()
+        && isOwnerOrAdmin(userId)
+        && request.resource.size < 5 * 1024 * 1024
+        && isSafeDocOrImage();
+      allow delete: if isVerifiedUser() && isOwnerOrAdmin(userId);
     }
   }
 }

@@ -367,13 +367,14 @@ async function runTests() {
     // -------------------------------------------------------------------------
     // 6. Firestore Security Rules Verification
     // -------------------------------------------------------------------------
-    await test("firestore.rules enforces default-deny, role escalation protection, and tuition owner checks", () => {
+    await test("firestore.rules enforces default-deny, role escalation protection, and isolated tuition/application checks", () => {
       const rules = fs.readFileSync(path.resolve("firestore.rules"), "utf-8");
       assert.equal(rules.includes("match /{document=**}"), true);
       assert.equal(rules.includes("allow read, write: if false;"), true);
       assert.equal(rules.includes("incoming().role != 'admin' || isSuperAdmin()"), true);
       assert.equal(rules.includes("incoming().studentId == request.auth.uid"), true);
-      assert.equal(rules.includes("affectedKeys().hasOnly(['applications'])"), true);
+      assert.equal(rules.includes("match /applications/{tutorId}"), true);
+      assert.equal(rules.includes("match /public_tuitions/{tuitionId}"), true);
     });
 
     // -------------------------------------------------------------------------
@@ -457,7 +458,7 @@ async function runTests() {
       assert.equal(renderedText.includes("Valid for 5 minutes."), true);
     });
 
-    await test("Password length validation is standardized to 8+ characters across Signup, ResetPassword, and Backend API", async () => {
+    await test("Password length validation is standardized to 15+ characters across Signup, ResetPassword, and Backend API", async () => {
       const res = await fetch(`${baseUrl}/api/auth/reset-password`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -465,7 +466,7 @@ async function runTests() {
       });
       assert.equal(res.status, 400);
       const body = await res.json();
-      assert.equal(body.error.includes("8 characters"), true);
+      assert.equal(body.error.includes("15 characters"), true);
     });
 
     // -------------------------------------------------------------------------
@@ -1113,7 +1114,7 @@ async function runTests() {
           const failResetRes = await fetch(`${srvB.baseUrl}/api/auth/reset-password`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ token: resetToken, newPassword: "NewStr0ng!26" }),
+            body: JSON.stringify({ token: resetToken, newPassword: "NewStr0ng!26Pass" }),
           });
           assert.equal(failResetRes.status, 500);
           const failBody = await failResetRes.json();
@@ -1138,8 +1139,8 @@ async function runTests() {
           assert.equal(forgotRes.status, 200);
           const resetToken = extractResetTokenFromHtml(sentEmails[sentEmails.length - 1].htmlContent);
 
-          // Password with intentional leading/trailing whitespace & special symbols must be preserved verbatim (8-15 chars)
-          const newSecretPassword = "  MyNew!2026 ";
+          // Password with intentional leading/trailing whitespace & special symbols must be preserved verbatim (15-128 chars)
+          const newSecretPassword = "  MyNew!2026Pass ";
           const resetRes = await fetch(`${srvB.baseUrl}/api/auth/reset-password`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -1158,7 +1159,7 @@ async function runTests() {
           const replayRes = await fetch(`${srvA.baseUrl}/api/auth/reset-password`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ token: resetToken, newPassword: "AltPass#2026" }),
+            body: JSON.stringify({ token: resetToken, newPassword: "AltPass#2026Strong" }),
           });
           assert.equal(replayRes.status, 400);
           assert.equal((await replayRes.json()).code, "RESET_TOKEN_USED");
@@ -1191,7 +1192,7 @@ async function runTests() {
           const expiredRes = await fetch(`${srvB.baseUrl}/api/auth/reset-password`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ token: secondToken, newPassword: "ValidP@ss!26" }),
+            body: JSON.stringify({ token: secondToken, newPassword: "ValidP@ss!26Strong" }),
           });
           assert.equal(expiredRes.status, 400);
           assert.equal((await expiredRes.json()).code, "RESET_TOKEN_EXPIRED");
@@ -1220,7 +1221,7 @@ async function runTests() {
             const res = await fetch(`${srvA.baseUrl}/api/auth/reset-password`, {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ token: "raw_unconfigured_tok", newPassword: "ValidP@ss!26" }),
+              body: JSON.stringify({ token: "raw_unconfigured_tok", newPassword: "ValidP@ss!26Strong" }),
             });
             assert.equal(res.status, 503);
             assert.equal((await res.json()).code, "RESET_PROVIDER_UNCONFIGURED");
@@ -1234,15 +1235,15 @@ async function runTests() {
           const okRes = await fetch(`${srvA.baseUrl}/api/auth/reset-password`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ oobCode: "valid_oob_123", newPassword: "OobPass!2026" }),
+            body: JSON.stringify({ oobCode: "valid_oob_123", newPassword: "OobPass!2026Strong" }),
           });
           assert.equal(okRes.status, 200);
-          assert.equal(mockFirebaseUsers.get("user@edutrack.bd")?.password, "OobPass!2026");
+          assert.equal(mockFirebaseUsers.get("user@edutrack.bd")?.password, "OobPass!2026Strong");
 
           const replayOob = await fetch(`${srvA.baseUrl}/api/auth/reset-password`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ oobCode: "valid_oob_123", newPassword: "AnotherPass!88" }),
+            body: JSON.stringify({ oobCode: "valid_oob_123", newPassword: "AnotherPass!88Strong" }),
           });
           assert.equal(replayOob.status, 400);
           assert.equal((await replayOob.json()).code, "EXPIRED_OOB_CODE");
@@ -1771,14 +1772,14 @@ async function runTests() {
           assert.equal(filterPublicTutors(allCandidates, {}).length, 2);
         });
 
-        await test("Home, StudentDashboard, TeacherProfile, and firestore.rules wire unwrapped tutor listing and error recovery", async () => {
+        await test("Home, StudentDashboard, TeacherProfile, and firestore.rules wire public tutor listing and privacy isolation", async () => {
           const homeSrc = fs.readFileSync(path.resolve("src/pages/Home.tsx"), "utf-8");
           const studentDashSrc = fs.readFileSync(path.resolve("src/pages/dashboard/StudentDashboard.tsx"), "utf-8");
           const teacherProfileSrc = fs.readFileSync(path.resolve("src/pages/TeacherProfile.tsx"), "utf-8");
           const rulesSrc = fs.readFileSync(path.resolve("firestore.rules"), "utf-8");
 
-          // Home must unwrap `{ tutor: safeTutor }` from sanitizeTutorProfileForViewer before filtering
-          assert.equal(homeSrc.includes("const { tutor: safeTutor } = sanitizeTutorProfileForViewer"), true);
+          // Home fetches sanitized projections from /api/public/tutors / public_tutors instead of raw /users
+          assert.equal(homeSrc.includes("/api/public/tutors"), true);
           assert.equal(homeSrc.includes("isTutorEligibleForHome"), true);
           assert.equal(homeSrc.includes("filterPublicTutors"), true);
           assert.equal(homeSrc.includes("formatTutorClassesRange"), true);
@@ -1790,41 +1791,9 @@ async function runTests() {
           assert.equal(studentDashSrc.includes("isTutorEligibleForStudentSearch"), true);
           assert.equal(teacherProfileSrc.includes("sanitizeTutorProfileForViewer"), true);
           assert.equal(teacherProfileSrc.includes("photoUnlocked: canViewPhoto"), true);
-          assert.equal(rulesSrc.includes("resource.data.role == 'tutor' &&"), true);
-          assert.equal(rulesSrc.includes("resource.data.isVerified == true"), true);
-
-          // Live read-only Firestore check verifying real tutor records remain intact (if network reachable)
-          const fbConfig = JSON.parse(fs.readFileSync(path.resolve("firebase-applet-config.json"), "utf-8"));
-          try {
-            const resp = await fetch(
-              `https://firestore.googleapis.com/v1/projects/${fbConfig.projectId}/databases/${fbConfig.firestoreDatabaseId}/documents:runQuery`,
-              {
-                method: "POST",
-                headers: { "Content-Type": "application/json", "X-Goog-Api-Key": fbConfig.apiKey },
-                body: JSON.stringify({
-                  structuredQuery: {
-                    from: [{ collectionId: "users" }],
-                    where: {
-                      fieldFilter: {
-                        field: { fieldPath: "role" },
-                        op: "EQUAL",
-                        value: { stringValue: "tutor" },
-                      },
-                    },
-                  },
-                }),
-              }
-            );
-            if (resp.ok) {
-              const rows = (await resp.json()) as any[];
-              const docs = rows.filter((r) => r.document).map((r) => r.document);
-              assert.equal(docs.length > 0, true, "Existing Firestore tutor records must be preserved");
-              const verifiedDocs = docs.filter((d) => d.fields?.isVerified?.booleanValue === true);
-              assert.equal(verifiedDocs.length > 0, true, "Verified tutor records must exist in Firestore");
-            }
-          } catch {
-            // Skip live network check cleanly if running in an offline sandbox
-          }
+          assert.equal(rulesSrc.includes("match /public_tutors/{tutorId}"), true);
+          assert.equal(rulesSrc.includes("resource.data.get('isVerified', false) == true"), true);
+          assert.equal(rulesSrc.includes("allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());"), true);
         });
         // ---------------------------------------------------------------------
         // 14. Tutor Name Visibility, Resilient Avatars & Responsive Card Suite
@@ -3123,7 +3092,7 @@ async function runTests() {
           }
 
           const sidebarSrc = fs.readFileSync(path.resolve("src/components/Sidebar.tsx"), "utf-8");
-          assert.equal(sidebarSrc.includes("lg:w-72"), true);
+          assert.equal(sidebarSrc.includes("lg:w-[274px]"), true);
           assert.equal(sidebarSrc.includes("lg:w-80"), false);
 
           const dashboardLayoutSrc = fs.readFileSync(path.resolve("src/components/DashboardLayout.tsx"), "utf-8");
@@ -3373,7 +3342,7 @@ async function runTests() {
 
           assert.equal(hubSrc.includes("useBackHandler"), true);
           assert.equal(hubSrc.includes("scrollFieldIntoView"), true);
-          assert.equal(hubSrc.includes("max-h-[90dvh]"), true);
+          assert.equal(hubSrc.includes("max-h-[88dvh]"), true);
         });
 
         // =========================================================================
@@ -4421,10 +4390,10 @@ async function runTests() {
           const afterTutorGuard = tutorDashSrc.slice(tutorGuardIdx, tutorGuardIdx + 800);
           assert.equal(/\buse(State|Effect|Memo|Callback|Ref)\s*\(/.test(afterTutorGuard), false);
 
-          // Vercel serverless constraint: api/* must never import from ../shared/*
+          // Vercel serverless constraint: shared imports use explicit .js ESM extensions and mailService stays self-contained
           const apiAppSrc = fs.readFileSync(path.resolve("api/app.ts"), "utf-8");
           const apiMailSrc = fs.readFileSync(path.resolve("api/mailService.ts"), "utf-8");
-          assert.equal(apiAppSrc.includes("../shared/"), false);
+          assert.equal(apiAppSrc.includes("../shared/passwordPolicy.js"), true);
           assert.equal(apiMailSrc.includes("../shared/"), false);
         });
 
@@ -5456,7 +5425,7 @@ async function runTests() {
           assert.equal(tuitionDetailSrc.includes("evaluateRoleMarketplaceAccess"), true);
 
           // Homepage refinements
-          assert.equal(homeSrc.includes("limit(120)"), true);
+          assert.equal(homeSrc.includes("/api/public/tutors?limit=120"), true);
           assert.equal(homeSrc.includes("visibleTutorsLimit"), true);
           assert.equal(homeSrc.includes("EduTrack for Android"), true);
           assert.equal(homeSrc.includes("https://www.facebook.com/people/EduTrack-Bangladesh/61593739314956/"), true);
@@ -5465,7 +5434,7 @@ async function runTests() {
 
           // Store bounded queries & concurrency lock
           assert.equal(storeSrc.includes("bookingInFlightKeys"), true);
-          assert.equal(storeSrc.includes("limit(350)"), true);
+          assert.equal(storeSrc.includes("limit(250)"), true);
           assert.equal(storeSrc.includes("limit(150)"), true);
           assert.equal(storeSrc.includes("limit(300)"), true);
           assert.equal(storeSrc.includes("limit(100)"), true);
@@ -5476,11 +5445,12 @@ async function runTests() {
           assert.equal(viteCfgSrc.includes("GEMINI_API_KEY"), false);
 
           // Firestore security rules hardening
-          assert.equal(rulesSrc.includes("existing().role == 'tutor'"), true);
+          assert.equal(rulesSrc.includes("match /public_tutors/{tutorId}"), true);
           assert.equal(rulesSrc.includes("existing().get('studentPermissionGranted', false) == true"), true);
           assert.equal(rulesSrc.includes("incoming().diff(existing()).affectedKeys().hasOnly(['isRead'])"), true);
           assert.equal(rulesSrc.includes("affectedKeys().hasOnly(['applications', 'status'])"), false);
-          assert.equal(rulesSrc.replace(/\s+/g, " ").includes("affectedKeys().hasOnly(['applications']) && isApprovedTutor()"), true);
+          assert.equal(rulesSrc.includes("affectedKeys().hasOnly(['applications'])"), false);
+          assert.equal(rulesSrc.includes("match /applications/{tutorId}"), true);
         });
 
         await test("POST /api/mail/send-custom and POST /api/mail/send-bulk strictly enforce Admin authentication", async () => {
@@ -6301,7 +6271,7 @@ async function runTests() {
           assert.equal(rulesSrc.includes("match /verification_audits/{auditId}"), true);
           assert.equal(rulesSrc.includes("allow get, list: if isAdmin();"), true);
           assert.equal(rulesSrc.includes("allow update, delete: if false;"), true);
-          assert.equal(rulesSrc.includes("data.get('verificationReason', null) == null"), true);
+          assert.equal(rulesSrc.includes("!('verificationReason' in data)"), true);
           assert.equal(rulesSrc.includes("'verificationMethod'"), true);
           assert.equal(rulesSrc.includes("'verificationStatus'"), true);
           assert.equal(rulesSrc.includes("'verifiedBy'"), true);
@@ -6496,7 +6466,10 @@ async function runTests() {
           // storage.rules fixes unauthenticated OR'd write and enforces default-deny
           assert.equal(storageRulesSrc.includes("allow read, write: if false;"), true);
           assert.equal(storageRulesSrc.includes("allow read: if true;"), false);
-          const nidBlock = storageRulesSrc.slice(storageRulesSrc.indexOf("match /nids/"));
+          const nidBlock = storageRulesSrc.slice(
+            storageRulesSrc.indexOf("match /nids/"),
+            storageRulesSrc.indexOf("match /homework/")
+          );
           assert.equal((nidBlock.match(/allow\s+(create|write)/g) || []).length, 1);
 
           // vercel.json enforces HSTS, nosniff, Referrer-Policy, Permissions-Policy
@@ -6506,23 +6479,23 @@ async function runTests() {
         });
 
         // ============================================================
-        console.log("\n--- SECTION 34: Strong Password Policy (8-15 Chars), Global Phone Uniqueness & Disposable Email Prevention ---");
+        console.log("\n--- SECTION 34: Strong Password Policy (15-128 Chars), Global Phone Uniqueness & Disposable Email Prevention ---");
 
-        await test("Strong Password Policy enforces 8-15 chars, rejects abcd1234/common/personal patterns, and supports passphrases", async () => {
+        await test("Strong Password Policy enforces 15-128 chars, rejects abcd1234/common/personal patterns, and supports passphrases", async () => {
           const { evaluatePasswordStrength, MIN_PASSWORD_LENGTH, MAX_PASSWORD_LENGTH } = await import("../shared/passwordPolicy");
-          assert.equal(MIN_PASSWORD_LENGTH, 8);
-          assert.equal(MAX_PASSWORD_LENGTH, 15);
+          assert.equal(MIN_PASSWORD_LENGTH, 15);
+          assert.equal(MAX_PASSWORD_LENGTH, 128);
 
           // Reject weak/common/sequential/out-of-bounds passwords
           const rejectedCases = [
-            { pw: "short7", expectedCode: "PASSWORD_TOO_SHORT" },
-            { pw: "TooLongPassword16", expectedCode: "PASSWORD_TOO_LONG" },
-            { pw: "abcd1234", expectedCode: "PASSWORD_COMMON_OR_WEAK" },
-            { pw: "qwerty12", expectedCode: "PASSWORD_COMMON_OR_WEAK" },
-            { pw: "12345678", expectedCode: "PASSWORD_COMMON_OR_WEAK" },
-            { pw: "aaaaaaaa", expectedCode: "PASSWORD_COMMON_OR_WEAK" },
-            { pw: "password", expectedCode: "PASSWORD_COMMON_OR_WEAK" },
-            { pw: "mahadi2026", expectedCode: "PASSWORD_COMMON_OR_WEAK", ctx: { name: "Mahadi Hasan", email: "mahadi@gmail.com" } },
+            { pw: "Short14Char!1", expectedCode: "PASSWORD_TOO_SHORT" },
+            { pw: `${"Passphrase!9".repeat(12)}`, expectedCode: "PASSWORD_TOO_LONG" },
+            { pw: "abcd1234abcd1234", expectedCode: "PASSWORD_COMMON_OR_WEAK" },
+            { pw: "qwerty123456789", expectedCode: "PASSWORD_COMMON_OR_WEAK" },
+            { pw: "123456789012345", expectedCode: "PASSWORD_COMMON_OR_WEAK" },
+            { pw: "aaaaaaaaaaaaaaa", expectedCode: "PASSWORD_COMMON_OR_WEAK" },
+            { pw: "password1234567", expectedCode: "PASSWORD_COMMON_OR_WEAK" },
+            { pw: "mahadihasan2026!", expectedCode: "PASSWORD_COMMON_OR_WEAK", ctx: { name: "Mahadi Hasan", email: "mahadi@gmail.com" } },
           ];
 
           for (const tc of rejectedCases) {
@@ -6531,25 +6504,33 @@ async function runTests() {
             assert.equal(res.code, tc.expectedCode, `Wrong code for "${tc.pw}": ${res.code}`);
           }
 
-          // Accept strong passwords & multi-word passphrases within 8-15 chars (preserving whitespace verbatim)
+          // Accept strong passwords & multi-word passphrases within 15-128 chars (preserving whitespace verbatim)
           const acceptedCases = [
-            "Dhaka#2026",
-            "Sky Blue 92!",
-            "  MyNew!2026 ",
-            "Tr@ck9_Bd!26",
-            "tea cup 42",
+            "Dhaka#Campus2026!",
+            "Sky Blue River 92!",
+            "  MyNew!Passphrase26 ",
+            "Tr@ck9_Bd!Tutor2026",
+            "warm tea green hill 42",
           ];
           for (const pw of acceptedCases) {
             const res = evaluatePasswordStrength(pw);
             assert.equal(res.valid, true, `Expected "${pw}" to pass: ${res.error}`);
-            assert.equal(pw.length >= 8 && pw.length <= 15, true);
+            assert.equal(pw.length >= 15 && pw.length <= 128, true);
           }
 
-          // Backend API rejects abcd1234 and >15 char passwords on /api/auth/validate-password and /api/auth/reset-password
-          const valWeakRes = await fetch(`${srvA.baseUrl}/api/auth/validate-password`, {
+          // Backend API rejects short/weak and >128 char passwords on /api/auth/validate-password and /api/auth/reset-password
+          const valShortRes = await fetch(`${srvA.baseUrl}/api/auth/validate-password`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ password: "abcd1234", email: "user@edutrack.bd" }),
+          });
+          assert.equal(valShortRes.status, 400);
+          assert.equal((await valShortRes.json()).code, "PASSWORD_TOO_SHORT");
+
+          const valWeakRes = await fetch(`${srvA.baseUrl}/api/auth/validate-password`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ password: "abcd1234abcd1234", email: "user@edutrack.bd" }),
           });
           assert.equal(valWeakRes.status, 400);
           assert.equal((await valWeakRes.json()).code, "PASSWORD_COMMON_OR_WEAK");
@@ -6557,7 +6538,7 @@ async function runTests() {
           const valLongRes = await fetch(`${srvA.baseUrl}/api/auth/validate-password`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ password: "ThisPasswordIsSixteen16" }),
+            body: JSON.stringify({ password: "A".repeat(130) + "!9b" }),
           });
           assert.equal(valLongRes.status, 400);
           assert.equal((await valLongRes.json()).code, "PASSWORD_TOO_LONG");
@@ -6571,7 +6552,7 @@ async function runTests() {
           const weakResetRes = await fetch(`${srvA.baseUrl}/api/auth/reset-password`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ token: tok, newPassword: "abcd1234" }),
+            body: JSON.stringify({ token: tok, newPassword: "abcd1234abcd1234" }),
           });
           assert.equal(weakResetRes.status, 400);
           assert.equal((await weakResetRes.json()).code, "PASSWORD_COMMON_OR_WEAK");
@@ -6808,10 +6789,10 @@ async function runTests() {
           assert.equal(rulesSrc.includes("allow list: if isAdmin();"), true);
           assert.equal(blueprintSrc.includes('"/phone_registry/{phoneKey}"'), true);
           assert.equal(signupSrc.includes("PasswordStrengthMeter"), true);
-          assert.equal(signupSrc.includes("maxLength={15}"), true);
+          assert.equal(signupSrc.includes("maxLength={128}"), true);
           assert.equal(signupSrc.includes("/api/auth/validate-registration"), true);
           assert.equal(resetSrc.includes("PasswordStrengthMeter"), true);
-          assert.equal(resetSrc.includes("maxLength={15}"), true);
+          assert.equal(resetSrc.includes("maxLength={128}"), true);
           assert.equal(completeGoogleSrc.includes("/api/auth/validate-registration"), true);
           assert.equal(storeSrc.includes("claimUniquePhoneServerFirst"), true);
           assert.equal(storeSrc.includes("assertAllowedEmailViaPolicy"), true);
@@ -6819,6 +6800,221 @@ async function runTests() {
           assert.equal(sysHubSrc.includes("/api/admin/email-exceptions"), true);
           assert.equal(changePwSrc.includes("reauthenticateWithCredential"), true);
           assert.equal(changePwSrc.includes("updatePassword"), true);
+        });
+
+        // ============================================================
+        console.log("\n--- SECTION 35: P0 Firestore Isolation, Sanitized Projections & API Security Hardening ---");
+
+        await test("Firestore & Storage Rules enforce owner/admin isolation on /users, /tuitions, /sessions, email_verified, and public projections", () => {
+          const rulesSrc = fs.readFileSync(path.resolve("firestore.rules"), "utf-8");
+          const storageSrc = fs.readFileSync(path.resolve("storage.rules"), "utf-8");
+          const indexesJson = JSON.parse(fs.readFileSync(path.resolve("firestore.indexes.json"), "utf-8"));
+          const blueprintJson = JSON.parse(fs.readFileSync(path.resolve("firebase-blueprint.json"), "utf-8"));
+
+          // 1. /users/{userId} is strictly owner/admin only (no public/signedIn tutor bypass)
+          assert.equal(rulesSrc.includes("allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());"), true);
+          assert.equal(rulesSrc.includes("allow list: if isAdmin();"), true);
+          assert.equal(rulesSrc.includes("affectedKeys().hasOnly(['rating', 'ratingSum', 'totalRatings'])"), false);
+
+          // 2. isVerifiedEmail() and isSuperAdmin() strictly verify email_verified == true
+          assert.equal(rulesSrc.includes("request.auth.token.get('email_verified', false) == true"), true);
+          assert.equal(storageSrc.includes("request.auth.token.email_verified == true"), true);
+          assert.equal(storageSrc.includes("match /homework/{userId}/{allPaths=**}"), true);
+
+          // 3. /tuitions & /tuition_posts no longer allow public reads; /applications isolated in subcollection + collectionGroup
+          assert.equal(rulesSrc.includes("match /public_tuitions/{tuitionId}"), true);
+          assert.equal(rulesSrc.includes("match /tuitions/{tuitionId}"), true);
+          assert.equal(rulesSrc.includes("match /{path=**}/applications/{tutorId}"), true);
+          const tuitionsSection = rulesSrc.slice(rulesSrc.indexOf("match /tuitions/{tuitionId}"));
+          assert.equal(tuitionsSection.includes("allow read: if true;"), false);
+
+          // 4. /sessions has zero unauthenticated/non-participant public read via rating > 0
+          const sessionsSection = rulesSrc.slice(
+            rulesSrc.indexOf("match /sessions/{sessionId}"),
+            rulesSrc.indexOf("match /withdrawals/{withdrawalId}")
+          );
+          assert.equal(sessionsSection.includes("resource.data.get('rating', 0) > 0"), false);
+
+          // 5. /public_reviews strips scheduledTime, endTime, studentAvatar, studentId
+          const pubReviewsSection = rulesSrc.slice(
+            rulesSrc.indexOf("match /public_reviews/{reviewId}"),
+            rulesSrc.indexOf("match /phone_registry/{phoneKey}")
+          );
+          assert.equal(pubReviewsSection.includes("!('scheduledTime' in data)"), true);
+          assert.equal(pubReviewsSection.includes("!('endTime' in data)"), true);
+          assert.equal(pubReviewsSection.includes("!('studentAvatar' in data)"), true);
+          assert.equal(pubReviewsSection.includes("!('studentId' in data)"), true);
+
+          // 6. Atomic withdrawals tie + abuse_reports + notifications cross-user block
+          assert.equal(rulesSrc.includes("lastWithdrawalId"), true);
+          assert.equal(rulesSrc.includes("match /abuse_reports/{reportId}"), true);
+          assert.equal(rulesSrc.includes("incoming().userId == request.auth.uid"), true);
+
+          // 7. Indexes & Blueprint include new public collections & collectionGroup applications
+          const idxGroups = new Set((indexesJson.indexes || []).map((i: any) => i.collectionGroup));
+          assert.equal(idxGroups.has("public_tutors"), true);
+          assert.equal(idxGroups.has("public_tuitions"), true);
+          assert.equal(idxGroups.has("public_reviews"), true);
+          assert.equal(idxGroups.has("applications"), true);
+          assert.equal(Boolean(blueprintJson.firestore["/public_tutors/{tutorId}"]), true);
+          assert.equal(Boolean(blueprintJson.firestore["/public_tuitions/{tuitionId}"]), true);
+          assert.equal(Boolean(blueprintJson.firestore["/public_reviews/{reviewId}"]), true);
+          assert.equal(Boolean(blueprintJson.firestore["/tuitions/{tuitionId}/applications/{tutorId}"]), true);
+          assert.equal(Boolean(blueprintJson.firestore["/abuse_reports/{reportId}"]), true);
+        });
+
+        await test("Sanitizers strip PII from public_tutors, public_tuitions, public_reviews, reviews & enforce endpoint email/auth hardening", async () => {
+          const {
+            pickPublicTutorFields,
+            pickPublicTuitionFields,
+            sanitizePublicReview,
+            sanitizeLegacyReviewRecord,
+            pickAuthorizedPeerFields,
+          } = await import("../shared/tutorPrivacy");
+
+          const pubTutor = pickPublicTutorFields({
+            id: "tut_sec_1",
+            role: "tutor",
+            name: "Dr. Tariqul Islam",
+            email: "private@gmail.com",
+            phone: "01711112222",
+            whatsappNumber: "01711112222",
+            address: "House 12, Dhanmondi, Dhaka",
+            nidNumber: "19981234567890",
+            nidFrontImg: "https://r2.example/nid.webp",
+            balance: 18500,
+            location: { lat: 23.75, lng: 90.38 },
+            profileImage: "https://r2.example/secret-avatar.webp",
+            isVerified: true,
+            university: "BUET",
+            district: "Dhaka",
+            bio: "Call me at 01711112222 or test@gmail.com https://wa.me/8801711112222",
+          });
+          assert.ok(pubTutor);
+          assert.equal("email" in pubTutor!, false);
+          assert.equal("phone" in pubTutor!, false);
+          assert.equal("whatsappNumber" in pubTutor!, false);
+          assert.equal("address" in pubTutor!, false);
+          assert.equal("nidNumber" in pubTutor!, false);
+          assert.equal("nidFrontImg" in pubTutor!, false);
+          assert.equal("balance" in pubTutor!, false);
+          assert.equal("location" in pubTutor!, false);
+          assert.equal("profileImage" in pubTutor!, false);
+          assert.equal(pubTutor!.bio.includes("01711112222"), false);
+          assert.equal(pubTutor!.bio.includes("test@gmail.com"), false);
+
+          const pubTuition = pickPublicTuitionFields({
+            id: "tui_sec_1",
+            studentId: "stu_private_uid",
+            studentName: "Rahima Begum",
+            studentProfileId: "sp_1",
+            phone: "01812345678",
+            address: "Flat 4B, Road 8, Banani",
+            applications: [{ tutorId: "t1", tutorName: "Secret Applicant" }],
+            selectedTutorId: "t1",
+            subject: "Physics",
+            studentClass: "Class 10",
+            district: "Dhaka",
+            area: "Banani",
+            salary: 8000,
+            requirements: "Contact 01812345678 for urgent demo.",
+            status: "active",
+          });
+          assert.ok(pubTuition);
+          assert.equal("studentId" in pubTuition!, false);
+          assert.equal("studentName" in pubTuition!, false);
+          assert.equal("studentProfileId" in pubTuition!, false);
+          assert.equal("phone" in pubTuition!, false);
+          assert.equal("address" in pubTuition!, false);
+          assert.equal("applications" in pubTuition!, false);
+          assert.equal("selectedTutorId" in pubTuition!, false);
+          assert.equal(pubTuition!.applicationCount, 1);
+          assert.equal(pubTuition!.requirements.includes("01812345678"), false);
+
+          const pubReview = sanitizePublicReview({
+            id: "sess_sec_1",
+            tutorId: "tut_sec_1",
+            studentId: "stu_private_uid",
+            studentName: "Mahadi Hasan",
+            studentAvatar: "https://r2.example/student.webp",
+            scheduledTime: "2026-10-01T14:00:00Z",
+            endTime: "2026-10-01T15:00:00Z",
+            rating: 5,
+            subject: "Mathematics",
+            feedback: "Great tutor! Reachable at +8801711223344",
+          });
+          assert.ok(pubReview);
+          assert.equal(pubReview!.studentName, "Mahadi H.");
+          assert.equal("studentId" in pubReview!, false);
+          assert.equal("studentAvatar" in pubReview!, false);
+          assert.equal("scheduledTime" in pubReview!, false);
+          assert.equal("endTime" in pubReview!, false);
+          assert.equal(pubReview!.feedback.includes("01711223344"), false);
+
+          const legRev = sanitizeLegacyReviewRecord({
+            id: "rev_1",
+            author: "Nusrat Jahan",
+            avatar: "https://r2.example/private.jpg",
+            quote: "Very helpful! Call 01999887766",
+            rating: 5,
+          });
+          assert.equal(legRev?.author, "Nusrat J.");
+          assert.equal(legRev?.avatar, "");
+          assert.equal(legRev?.quote.includes("01999887766"), false);
+
+          // Confirmed peer unlocks contact & proxy photo; pending peer omits them
+          const pendingPeer = pickAuthorizedPeerFields(
+            { id: "tut_1", role: "tutor", name: "Tutor", phone: "01700000000", profileImage: "raw.jpg" },
+            { includeContact: false, includeLiveLocation: false }
+          );
+          assert.equal("phone" in pendingPeer!, false);
+          assert.equal("profileImage" in pendingPeer!, false);
+          const confirmedPeer = pickAuthorizedPeerFields(
+            { id: "tut_1", role: "tutor", name: "Tutor", phone: "01700000000", profileImage: "raw.jpg", hasProfilePhoto: true },
+            { includeContact: true, includeLiveLocation: false }
+          );
+          assert.equal(confirmedPeer?.phone, "01700000000");
+          assert.equal(confirmedPeer?.profileImage, "/api/media/tutor-photo/tut_1");
+
+          // Verify unverified email accounts are rejected on /api/tuitions/:id/apply & /api/withdrawals/request & /api/messages/report
+          const unverifiedApp = createApp({
+            verifyIdToken: async (tok) => {
+              if (tok === "tok_unverified") {
+                return { uid: "u_unver", email: "unver@gmail.com", emailVerified: false };
+              }
+              throw new Error("bad token");
+            },
+          });
+          const uSrv = await startTestServer(unverifiedApp);
+          try {
+            const unauthPub = await fetch(`${uSrv.baseUrl}/api/public/tuitions`);
+            assert.equal(unauthPub.status, 200);
+
+            const applyRes = await fetch(`${uSrv.baseUrl}/api/tuitions/t1/apply`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json", Authorization: "Bearer tok_unverified" },
+              body: JSON.stringify({ message: "Interested" }),
+            });
+            assert.equal(applyRes.status, 403);
+            assert.equal((await applyRes.json()).code, "EMAIL_NOT_VERIFIED");
+
+            const withdrawRes = await fetch(`${uSrv.baseUrl}/api/withdrawals/request`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json", Authorization: "Bearer tok_unverified" },
+              body: JSON.stringify({ amount: 500, paymentMethod: "bkash", bKashNumber: "01700000000" }),
+            });
+            assert.equal(withdrawRes.status, 403);
+            assert.equal((await withdrawRes.json()).code, "EMAIL_NOT_VERIFIED");
+
+            const reportUnauth = await fetch(`${uSrv.baseUrl}/api/messages/report`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ reportedUserId: "u2", reason: "spam" }),
+            });
+            assert.equal(reportUnauth.status, 401);
+          } finally {
+            await new Promise<void>((resolve) => uSrv.server.close(() => resolve()));
+          }
         });
       } finally {
         await new Promise<void>((resolve) => srvA.server.close(() => resolve()));

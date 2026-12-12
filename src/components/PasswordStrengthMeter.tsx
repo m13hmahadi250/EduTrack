@@ -79,7 +79,7 @@ export default function PasswordStrengthMeter({
                 : 'text-rose-600 dark:text-rose-400'
           }`}
         >
-          {rawLength}/{MAX_PASSWORD_LENGTH} chars
+          {rawLength} / {MIN_PASSWORD_LENGTH}+ chars
         </span>
       </div>
 
@@ -117,7 +117,7 @@ export default function PasswordStrengthMeter({
             ) : (
               <X className="w-3.5 h-3.5 text-slate-400 shrink-0" />
             )}
-            <span>8–15 characters</span>
+            <span>At least {MIN_PASSWORD_LENGTH} characters</span>
           </div>
 
           <div

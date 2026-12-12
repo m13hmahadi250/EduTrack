@@ -32,6 +32,9 @@ import {
   AuthWhatsAppSupportCard,
   AuthTrustFooter,
 } from '../components/AuthWhatsAppSupportCard';
+import OtpVerificationModal from '../components/OtpVerificationModal';
+import { auth } from '../lib/firebase';
+import { signOut } from 'firebase/auth';
 
 export default function Login() {
   const location = useLocation();
@@ -61,8 +64,28 @@ export default function Login() {
   const [resetSuccess, setResetSuccess] = useState('');
   const [resetCountdown, setResetCountdown] = useState<number | null>(null);
 
+  // Unverified email OTP enforcement modal states
+  const [showVerifyOtpModal, setShowVerifyOtpModal] = useState(false);
+  const [verifyOtpEmail, setVerifyOtpEmail] = useState('');
+  const [verifyChallengeId, setVerifyChallengeId] = useState('');
+  const [verifyChallengeToken, setVerifyChallengeToken] = useState('');
+  const [verifyExpiresAtMs, setVerifyExpiresAtMs] = useState<number | undefined>(undefined);
+  const [verifyServerOffsetMs, setVerifyServerOffsetMs] = useState(0);
+  const [verifyResendTimer, setVerifyResendTimer] = useState(55);
+  const [verifyOtpLoading, setVerifyOtpLoading] = useState(false);
+  const [verifyOtpError, setVerifyOtpError] = useState('');
+  const [verifyOtpSuccess, setVerifyOtpSuccess] = useState('');
+
   useBackHandler(showInvalidCredPopup, () => setShowInvalidCredPopup(false), 'login-invalid-popup');
   useBackHandler(showForgotPassword, () => setShowForgotPassword(false), 'login-forgot-modal');
+
+  useEffect(() => {
+    if (!showVerifyOtpModal || verifyResendTimer <= 0) return;
+    const t = setInterval(() => {
+      setVerifyResendTimer((prev) => (prev > 1 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(t);
+  }, [showVerifyOtpModal, verifyResendTimer]);
 
   // Auto-close forgot password popup in 3s when reset email is sent
   useEffect(() => {
@@ -137,6 +160,49 @@ export default function Login() {
       setError('');
       try {
         await login(trimmedEmail, password);
+
+        const fbUser = auth.currentUser;
+        const currentProfile = useAppStore.getState().currentUser;
+        const superAdminEmails = new Set([
+          'edutrackbangladesh@gmail.com',
+          'm13hmahadi.personal@gmail.com',
+        ]);
+        const normalizedUserEmail = String(fbUser?.email || trimmedEmail).trim().toLowerCase();
+        if (
+          fbUser &&
+          !fbUser.emailVerified &&
+          currentProfile?.role !== 'admin' &&
+          !superAdminEmails.has(normalizedUserEmail)
+        ) {
+          const targetEmail = fbUser.email || trimmedEmail;
+          setVerifyOtpEmail(targetEmail);
+          setVerifyOtpError('');
+          setVerifyOtpSuccess('');
+          try {
+            const sendRes = await fetch('/api/auth/send-otp', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                email: targetEmail,
+                name: currentProfile?.name || targetEmail.split('@')[0],
+              }),
+            });
+            const { data: otpData } = await parseApiResponse(sendRes);
+            if (otpData?.challengeId) setVerifyChallengeId(String(otpData.challengeId));
+            if (otpData?.challengeToken) setVerifyChallengeToken(String(otpData.challengeToken));
+            if (typeof otpData?.expiresAt === 'number') setVerifyExpiresAtMs(otpData.expiresAt);
+            if (typeof otpData?.serverNow === 'number') setVerifyServerOffsetMs(otpData.serverNow - Date.now());
+            if (typeof otpData?.retryAfterSeconds === 'number') {
+              setVerifyResendTimer(otpData.retryAfterSeconds);
+            } else {
+              setVerifyResendTimer(Number(otpData?.resendCooldownSeconds) || 55);
+            }
+          } catch {
+            // Allow user to tap resend inside modal if auto-send hit transient network issue
+          }
+          setShowVerifyOtpModal(true);
+          return;
+        }
 
         setLoginSuccess(true);
         await new Promise((resolve) => setTimeout(resolve, 420));
@@ -247,6 +313,98 @@ export default function Login() {
       forgotResetInFlightRef.current = false;
       setResetLoading(false);
     }
+  };
+
+  const handleSendLoginVerificationOtp = async () => {
+    if (!verifyOtpEmail) return;
+    setVerifyOtpError('');
+    setVerifyOtpLoading(true);
+    try {
+      const sendRes = await fetch('/api/auth/send-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: verifyOtpEmail,
+          name: useAppStore.getState().currentUser?.name || verifyOtpEmail.split('@')[0],
+        }),
+      });
+      const { data: otpData, status } = await parseApiResponse(sendRes);
+      if (otpData?.challengeId) setVerifyChallengeId(String(otpData.challengeId));
+      if (otpData?.challengeToken) setVerifyChallengeToken(String(otpData.challengeToken));
+      if (typeof otpData?.expiresAt === 'number') setVerifyExpiresAtMs(otpData.expiresAt);
+      if (typeof otpData?.serverNow === 'number') setVerifyServerOffsetMs(otpData.serverNow - Date.now());
+      if (!sendRes.ok && otpData?.code !== 'OTP_RATE_LIMITED') {
+        throw createApiError(otpData, status, 'Could not resend 6-digit verification code.');
+      }
+      setVerifyResendTimer(
+        Number(otpData?.retryAfterSeconds || otpData?.resendCooldownSeconds) || 55
+      );
+      setVerifyOtpSuccess(`A fresh 6-digit verification code was sent to ${verifyOtpEmail}.`);
+    } catch (err: any) {
+      setVerifyOtpError(formatUserFriendlyError(err, 'otp'));
+    } finally {
+      setVerifyOtpLoading(false);
+    }
+  };
+
+  const handleVerifyLoginOtp = async (code: string) => {
+    const fbUser = auth.currentUser;
+    if (!fbUser || !verifyOtpEmail) {
+      throw new Error('Session expired. Please sign in again.');
+    }
+    setVerifyOtpError('');
+    setVerifyOtpLoading(true);
+    try {
+      const verifyRes = await fetch('/api/auth/verify-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: verifyOtpEmail,
+          otp: code,
+          ...(verifyChallengeId ? { challengeId: verifyChallengeId } : {}),
+          ...(verifyChallengeToken ? { challengeToken: verifyChallengeToken } : {}),
+        }),
+      });
+      const { data: verifyData, status } = await parseApiResponse(verifyRes);
+      if (!verifyRes.ok || !verifyData?.success) {
+        throw createApiError(verifyData, status, 'Invalid or expired 6-digit verification code.');
+      }
+
+      const idToken = await fbUser.getIdToken();
+      const confirmRes = await fetch('/api/auth/confirm-email-verified', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({
+          verificationToken: verifyData.verificationToken,
+          challengeId: verifyData.challengeId || verifyChallengeId,
+        }),
+      });
+      const { data: confirmData, status: confirmStatus } = await parseApiResponse(confirmRes);
+      if (!confirmRes.ok || !confirmData?.success) {
+        throw createApiError(confirmData, confirmStatus, 'Unable to confirm verified email status.');
+      }
+
+      await fbUser.reload().catch(() => {});
+      await fbUser.getIdToken(true);
+      setVerifyOtpSuccess('Email verified! Taking you to your dashboard...');
+    } catch (err: any) {
+      const msg = formatUserFriendlyError(err, 'otp');
+      setVerifyOtpError(msg);
+      throw new Error(msg);
+    } finally {
+      setVerifyOtpLoading(false);
+    }
+  };
+
+  const handleCompleteLoginOtpVerification = () => {
+    setShowVerifyOtpModal(false);
+    setLoginSuccess(true);
+    loginTransitionActiveRef.current = false;
+    const finalDest = consumePostLoginDestination(redirectUrl || '/dashboard');
+    navigate(finalDest, { replace: true });
   };
 
   return (
@@ -852,6 +1010,28 @@ export default function Login() {
         )}
         </AnimatePresence>
       </motion.div>
+
+      <OtpVerificationModal
+        isOpen={showVerifyOtpModal}
+        email={verifyOtpEmail}
+        expiresAtMs={verifyExpiresAtMs}
+        serverOffsetMs={verifyServerOffsetMs}
+        challengeId={verifyChallengeId}
+        errorMsg={verifyOtpError}
+        successMsg={verifyOtpSuccess}
+        loading={verifyOtpLoading}
+        resendTimer={verifyResendTimer}
+        onClose={() => {
+          setShowVerifyOtpModal(false);
+          loginTransitionActiveRef.current = false;
+          signOut(auth).catch(() => {});
+          useAppStore.setState({ currentUser: null });
+          setError('Email verification is required before accessing your dashboard.');
+        }}
+        onVerify={handleVerifyLoginOtp}
+        onComplete={handleCompleteLoginOtpVerification}
+        onResend={handleSendLoginVerificationOtp}
+      />
     </motion.div>
   );
 }

@@ -95,11 +95,10 @@ async function fetchLiveDataFromFirestore(): Promise<{
       ? getFirestore(fbApp, config.firestoreDatabaseId)
       : getFirestore(fbApp);
 
-    // 1. Fetch strictly verified, non-blocked, publicly visible tutors
+    // 1. Fetch strictly verified, non-blocked, publicly visible tutors from public_tutors
     try {
       const qTutors = query(
-        collection(db, "users"),
-        where("role", "==", "tutor"),
+        collection(db, "public_tutors"),
         where("isVerified", "==", true),
         limit(300)
       );
@@ -123,12 +122,12 @@ async function fetchLiveDataFromFirestore(): Promise<{
         }
       });
     } catch (e) {
-      console.warn("Sitemap tutor fetch warning:", e);
+      console.warn("Sitemap public_tutors fetch warning:", e);
     }
 
-    // 2. Fetch active real tuition circulars (never emit closed or fake seed items)
+    // 2. Fetch active real tuition circulars from public_tuitions (never emit closed or seed items)
     try {
-      const qTuitions = query(collection(db, "tuitions"), limit(150));
+      const qTuitions = query(collection(db, "public_tuitions"), limit(150));
       const tSnap = await getDocs(qTuitions);
       tSnap.forEach((docSnap) => {
         const data = docSnap.data();
@@ -145,7 +144,7 @@ async function fetchLiveDataFromFirestore(): Promise<{
         }
       });
     } catch (e) {
-      console.warn("Sitemap tuition fetch warning:", e);
+      console.warn("Sitemap public_tuitions fetch warning:", e);
     }
   } catch (err) {
     console.error("Failed to fetch live sitemap data:", err);

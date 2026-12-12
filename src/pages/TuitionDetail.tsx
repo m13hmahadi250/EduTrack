@@ -31,8 +31,9 @@ import {
   Check,
 } from 'lucide-react';
 import { motion } from 'motion/react';
-import { doc, getDoc, updateDoc, arrayUnion } from 'firebase/firestore';
-import { db } from '../lib/firebase';
+import { collection, doc, getDoc, getDocs, setDoc, updateDoc } from 'firebase/firestore';
+import { auth, db } from '../lib/firebase';
+import { pickPublicTuitionFields } from '../../shared/tutorPrivacy';
 
 interface TuitionData {
   id: string;
@@ -208,6 +209,7 @@ export default function TuitionDetail() {
   };
 
   useEffect(() => {
+    let cancelled = false;
     async function loadTuition() {
       if (!id) {
         setLoading(false);
@@ -221,83 +223,147 @@ export default function TuitionDetail() {
         return;
       }
 
-      // 2. Fetch from Firestore (tuitions or tuition_posts)
-      try {
-        const docRef = doc(db, 'tuitions', id);
-        const snap = await getDoc(docRef);
-        if (snap.exists()) {
-          const data = snap.data();
-          setTuition({
-            id: snap.id,
-            studentId: data.studentId,
-            title: data.title || `${data.subject} Tuition in ${data.district}`,
-            subject: data.subject || 'Academic Subjects',
-            studentClass: data.studentClass || 'Standard Class',
-            district: data.district || 'Dhaka',
-            area: data.area,
-            salary: data.salary,
-            daysPerWeek: data.daysPerWeek,
-            genderPreference: data.genderPreference,
-            requirements: data.requirements || data.notes,
-            status: data.status || 'active',
-            createdAt: data.createdAt,
-            applications: data.applications || []
-          });
-          setLoading(false);
-          return;
-        }
+      let resolvedTuition: TuitionData | null = null;
 
-        // Secondary fallback to tuition_posts
-        const postRef = doc(db, 'tuition_posts', id);
-        const postSnap = await getDoc(postRef);
-        if (postSnap.exists()) {
-          const data = postSnap.data();
-          setTuition({
-            id: postSnap.id,
-            studentId: data.studentId,
-            title: data.title || `${data.subject} Tuition in ${data.district}`,
-            subject: data.subject || 'Academic Subjects',
-            studentClass: data.studentClass || 'Standard Class',
-            district: data.district || 'Dhaka',
-            area: data.area,
-            salary: data.salary,
-            daysPerWeek: data.daysPerWeek,
-            genderPreference: data.genderPreference,
-            requirements: data.requirements || data.notes,
-            status: data.status || 'active',
-            createdAt: data.createdAt,
-            applications: data.applications || []
-          });
-          setLoading(false);
-          return;
+      // 2. Fetch sanitized public projection via API first, then `public_tuitions/{id}`
+      try {
+        const res = await fetch(`/api/public/tuitions/${encodeURIComponent(id)}`, {
+          headers: { Accept: 'application/json' },
+        });
+        if (res.ok) {
+          const payload = await res.json().catch(() => ({}));
+          if (payload?.tuition) {
+            const d = payload.tuition;
+            resolvedTuition = {
+              id: d.id || id,
+              title: d.title || `${d.subject} Tuition in ${d.district}`,
+              subject: d.subject || 'Academic Subjects',
+              studentClass: d.studentClass || 'Standard Class',
+              district: d.district || 'Dhaka',
+              area: d.area,
+              salary: d.salary,
+              daysPerWeek: d.daysPerWeek,
+              genderPreference: d.genderPreference,
+              requirements: d.requirements,
+              status: d.status || 'active',
+              createdAt: d.createdAt,
+              applications: [],
+            };
+          }
         }
-      } catch (err) {
-        console.warn('Error fetching tuition document:', err);
+      } catch {
+        // Fall through to direct public_tuitions read
       }
 
-      // Fallback dynamic generator from ID if not found in db
-      const formattedTitle = id
-        .replace(/^tuition-/, '')
-        .split('-')
-        .map(w => w.charAt(0).toUpperCase() + w.slice(1))
-        .join(' ');
+      if (!resolvedTuition) {
+        try {
+          const pubSnap = await getDoc(doc(db, 'public_tuitions', id));
+          if (pubSnap.exists()) {
+            const data = pubSnap.data();
+            resolvedTuition = {
+              id: pubSnap.id,
+              title: data.title || `${data.subject} Tuition in ${data.district}`,
+              subject: data.subject || 'Academic Subjects',
+              studentClass: data.studentClass || 'Standard Class',
+              district: data.district || 'Dhaka',
+              area: data.area,
+              salary: data.salary,
+              daysPerWeek: data.daysPerWeek,
+              genderPreference: data.genderPreference,
+              requirements: data.requirements || data.notes,
+              status: data.status || 'active',
+              createdAt: data.createdAt,
+              applications: [],
+            };
+          }
+        } catch {
+          // Non-blocking fallback
+        }
+      }
 
-      setTuition({
-        id,
-        title: `${formattedTitle} Tuition Circular`,
-        subject: 'Academic Curriculums',
-        studentClass: 'School & College',
-        district: 'Dhaka',
-        salary: 7000,
-        daysPerWeek: 3,
-        status: 'active',
-        requirements: 'Verified tutor needed with background in relevant curriculum.'
-      });
-      setLoading(false);
+      // 3. Authenticated enrichment: owner/admin loads full private `tuitions/{id}` + `/applications` subcollection; tutor loads own application subdoc
+      if (currentUser?.id && auth.currentUser?.uid === currentUser.id) {
+        try {
+          const privSnap = await getDoc(doc(db, 'tuitions', id)).catch(() => null);
+          if (privSnap?.exists()) {
+            const data = privSnap.data();
+            const legacyApps = Array.isArray(data.applications) ? data.applications : [];
+            const subSnap = await getDocs(collection(db, 'tuitions', id, 'applications')).catch(() => null);
+            const appMap = new Map<string, any>();
+            for (const la of legacyApps) {
+              if (la?.tutorId) appMap.set(String(la.tutorId), la);
+            }
+            if (subSnap) {
+              subSnap.docs.forEach((d) => {
+                const subData = d.data();
+                appMap.set(String(subData?.tutorId || d.id), { ...subData, id: d.id });
+              });
+            }
+            resolvedTuition = {
+              id: privSnap.id,
+              studentId: data.studentId,
+              title: data.title || `${data.subject} Tuition in ${data.district}`,
+              subject: data.subject || 'Academic Subjects',
+              studentClass: data.studentClass || 'Standard Class',
+              district: data.district || 'Dhaka',
+              area: data.area,
+              salary: data.salary,
+              daysPerWeek: data.daysPerWeek,
+              genderPreference: data.genderPreference,
+              requirements: data.requirements || data.notes,
+              status: data.status || 'active',
+              createdAt: data.createdAt,
+              applications: Array.from(appMap.values()),
+            };
+          } else if (currentUser.role === 'tutor') {
+            const myAppSnap = await getDoc(doc(db, 'tuitions', id, 'applications', currentUser.id)).catch(() => null);
+            if (myAppSnap?.exists() && resolvedTuition) {
+              const appData = myAppSnap.data();
+              resolvedTuition.applications = [
+                {
+                  ...(appData as any),
+                  tutorId: appData?.tutorId || currentUser.id,
+                  createdAt: appData?.createdAt || appData?.appliedAt || new Date().toISOString(),
+                },
+              ];
+            }
+          }
+        } catch {
+          // Non-blocking permission-safe fallback
+        }
+      }
+
+      if (!cancelled) {
+        if (resolvedTuition) {
+          setTuition(resolvedTuition);
+        } else {
+          const formattedTitle = id
+            .replace(/^tuition-/, '')
+            .split('-')
+            .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+            .join(' ');
+
+          setTuition({
+            id,
+            title: `${formattedTitle} Tuition Circular`,
+            subject: 'Academic Curriculums',
+            studentClass: 'School & College',
+            district: 'Dhaka',
+            salary: 7000,
+            daysPerWeek: 3,
+            status: 'active',
+            requirements: 'Verified tutor needed with background in relevant curriculum.',
+          });
+        }
+        setLoading(false);
+      }
     }
 
     loadTuition();
-  }, [id]);
+    return () => {
+      cancelled = true;
+    };
+  }, [id, currentUser?.id, currentUser?.role]);
 
   const handleShare = () => {
     if (navigator.clipboard) {
@@ -345,6 +411,7 @@ export default function TuitionDetail() {
     setSubmittingApp(true);
     setAppStatusMsg(null);
     try {
+      const nowIso = new Date().toISOString();
       const newApp = {
         tutorId: currentUser.id,
         tutorName: currentUser.name,
@@ -354,19 +421,50 @@ export default function TuitionDetail() {
         proposedRate: Number(proposedRate) || tuition.salary || 0,
         message: applyMessage.trim(),
         status: 'submitted',
-        createdAt: new Date().toISOString(),
+        createdAt: nowIso,
       };
 
       if (!SEED_DIRECTORY[tuition.id]) {
-        const docRef = doc(db, 'tuitions', tuition.id);
-        await updateDoc(docRef, {
-          applications: arrayUnion(newApp),
-        }).catch(async () => {
-          const postRef = doc(db, 'tuition_posts', tuition.id);
-          await updateDoc(postRef, {
-            applications: arrayUnion(newApp),
+        let submittedViaApi = false;
+        if (auth.currentUser) {
+          try {
+            const idToken = await auth.currentUser.getIdToken();
+            const res = await fetch(`/api/tuitions/${encodeURIComponent(tuition.id)}/apply`, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${idToken}`,
+              },
+              body: JSON.stringify({
+                proposedRate: newApp.proposedRate,
+                message: newApp.message,
+              }),
+            });
+            if (res.ok) {
+              submittedViaApi = true;
+            } else if (res.status === 400 || res.status === 401 || res.status === 403 || res.status === 404) {
+              const errJson = await res.json().catch(() => ({}));
+              throw new Error(errJson?.error || 'Could not submit application.');
+            }
+          } catch (apiErr: any) {
+            if (
+              apiErr instanceof Error &&
+              !apiErr.message.toLowerCase().includes('fetch') &&
+              !apiErr.message.toLowerCase().includes('network')
+            ) {
+              throw apiErr;
+            }
+          }
+        }
+
+        if (!submittedViaApi) {
+          await setDoc(doc(db, 'tuitions', tuition.id, 'applications', currentUser.id), {
+            ...newApp,
+            id: currentUser.id,
+            tuitionId: tuition.id,
+            appliedAt: nowIso,
           });
-        });
+        }
 
         sendWorkflowEmailNotification({
           eventType: 'tuition_application_received',
@@ -420,19 +518,53 @@ export default function TuitionDetail() {
         app.tutorId === targetTutorId ? { ...app, status: 'selected' } : app
       );
       if (!SEED_DIRECTORY[tuitionId]) {
-        const docRef = doc(db, 'tuitions', tuitionId);
-        await updateDoc(docRef, {
-          applications: updatedApps,
-          status: 'assigned',
-          selectedTutorId: targetTutorId,
-          ...(targetApp?.tutorName ? { selectedTutorName: targetApp.tutorName } : {}),
-        }).catch(async () => {
-          const postRef = doc(db, 'tuition_posts', tuitionId);
-          await updateDoc(postRef, {
-            applications: updatedApps,
+        const nowIso = new Date().toISOString();
+        let handledByApi = false;
+        if (auth.currentUser) {
+          try {
+            const idToken = await auth.currentUser.getIdToken();
+            const res = await fetch(
+              `/api/tuitions/${encodeURIComponent(tuitionId)}/applications/${encodeURIComponent(targetTutorId)}/status`,
+              {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  Authorization: `Bearer ${idToken}`,
+                },
+                body: JSON.stringify({ status: 'selected' }),
+              }
+            );
+            if (res.ok) handledByApi = true;
+          } catch {
+            // Fall back to direct subcollection write
+          }
+        }
+
+        if (!handledByApi) {
+          await setDoc(
+            doc(db, 'tuitions', tuitionId, 'applications', targetTutorId),
+            {
+              ...(targetApp || {}),
+              id: targetTutorId,
+              tuitionId,
+              tutorId: targetTutorId,
+              status: 'selected',
+              updatedAt: nowIso,
+            },
+            { merge: true }
+          );
+          const docPayload: Record<string, any> = {
             status: 'assigned',
-          });
-        });
+            selectedTutorId: targetTutorId,
+            ...(targetApp?.tutorName ? { selectedTutorName: targetApp.tutorName } : {}),
+            updatedAt: nowIso,
+          };
+          await updateDoc(doc(db, 'tuitions', tuitionId), docPayload);
+          const pubProj = pickPublicTuitionFields({ ...tuition, ...docPayload }, tuitionId);
+          if (pubProj) {
+            await setDoc(doc(db, 'public_tuitions', tuitionId), pubProj).catch(() => {});
+          }
+        }
 
         try {
           await bookSession({

@@ -460,7 +460,7 @@ export default function Signup() {
           phone: formData.phone,
         });
         if (!pwEval.valid) {
-          errs.password = pwEval.error || 'Please choose a stronger password (8–15 characters)';
+          errs.password = pwEval.error || 'Please choose a stronger password (at least 15 characters or a passphrase)';
         }
       }
     }
@@ -580,7 +580,7 @@ export default function Signup() {
         phone: formData.phone,
       });
       if (!pwEval.valid) {
-        errorMsg = pwEval.error || 'Please choose a stronger password (8–15 characters)';
+        errorMsg = pwEval.error || 'Please choose a stronger password (at least 15 characters or a passphrase)';
       }
     }
 
@@ -641,7 +641,7 @@ export default function Signup() {
     const normalizedEmail = trimmedEmail.toLowerCase();
 
     // Backend authoritative pre-flight validation:
-    // enforces disposable email + MX check, 8-15 strong password policy, and global phone uniqueness BEFORE sending OTP
+    // enforces disposable email + MX check, 15+ char strong password policy, and global phone uniqueness BEFORE sending OTP
     signupSubmitInFlightRef.current = true;
     setLoading(true);
     try {
@@ -928,7 +928,10 @@ export default function Signup() {
             (!activeChallengeId || persistedChallenge.challengeId === activeChallengeId))
       );
 
-      if (!alreadyVerifiedForThisChallenge) {
+      let resolvedChallengeId = activeChallengeId || 'verified';
+      let resolvedVerificationToken = persistedChallenge?.verificationToken || '';
+
+      if (!alreadyVerifiedForThisChallenge || !resolvedVerificationToken) {
         const verifyRes = await fetch('/api/auth/verify-otp', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -954,7 +957,9 @@ export default function Signup() {
           throw createApiError(verifyData, verifyStatus, 'Invalid or expired 6-digit OTP code.');
         }
 
-        const resolvedChallengeId = verifyData.challengeId || activeChallengeId || 'verified';
+        resolvedChallengeId = verifyData.challengeId || activeChallengeId || 'verified';
+        resolvedVerificationToken =
+          typeof verifyData.verificationToken === 'string' ? verifyData.verificationToken : '';
         verifiedChallengeRef.current = {
           email: normalizedEmail,
           challengeId: resolvedChallengeId,
@@ -964,8 +969,7 @@ export default function Signup() {
             ...persistedChallenge,
             challengeId: resolvedChallengeId,
             verified: true,
-            verificationToken:
-              typeof verifyData.verificationToken === 'string' ? verifyData.verificationToken : undefined,
+            verificationToken: resolvedVerificationToken || undefined,
           });
         }
       }
@@ -981,7 +985,11 @@ export default function Signup() {
         emailOverride: trimmedEmail,
       });
 
-      await signup(payload, password, referralCodeInput);
+      const otpProof =
+        resolvedVerificationToken && resolvedChallengeId
+          ? { verificationToken: resolvedVerificationToken, challengeId: resolvedChallengeId }
+          : undefined;
+      await signup(payload, password, referralCodeInput, otpProof);
       try {
         sessionStorage.removeItem(SIGNUP_DRAFT_KEY);
         writePersistedOtpChallenge(null);
@@ -1544,16 +1552,16 @@ export default function Signup() {
 
                     <div className="sm:col-span-2">
                       <Input
-                        label="Create Password (8–15 chars)"
+                        label="Create Password (Min 15 chars)"
                         type="password"
                         name="password"
                         required
-                        maxLength={15}
+                        maxLength={128}
                         autoComplete="new-password"
                         onChange={handleInputChange}
                         onBlur={handleBlur}
                         error={touched.password ? errors.password : undefined}
-                        placeholder="8–15 chars or multi-word passphrase"
+                        placeholder="At least 15 chars or multi-word passphrase"
                         value={formData.password || ''}
                         accentColor={accentColor}
                       />

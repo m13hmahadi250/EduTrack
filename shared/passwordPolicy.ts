@@ -1,5 +1,5 @@
-export const MIN_PASSWORD_LENGTH = 8;
-export const MAX_PASSWORD_LENGTH = 15;
+export const MIN_PASSWORD_LENGTH = 15;
+export const MAX_PASSWORD_LENGTH = 128;
 
 export type PasswordStrengthTier =
   | 'empty'
@@ -44,7 +44,7 @@ export interface PasswordEvaluationResult {
 }
 
 /**
- * Curated list of common, predictable, and compromised passwords (8-15 chars and stems)
+ * Curated list of common, predictable, and compromised passwords (including 15+ char stems)
  * explicitly rejected on both frontend and backend.
  */
 const COMPROMISED_EXACT_SET = new Set<string>([
@@ -55,6 +55,8 @@ const COMPROMISED_EXACT_SET = new Set<string>([
   '12345678',
   '123456789',
   '1234567890',
+  '123456789012345',
+  '012345678901234',
   '01234567',
   '012345678',
   '0123456789',
@@ -74,13 +76,17 @@ const COMPROMISED_EXACT_SET = new Set<string>([
   'abcdefgh',
   'abcdefg1',
   'abcdefgh1',
+  'abcdefghijklmno',
   'password',
   'password1',
   'password12',
   'password123',
   'password1234',
+  'password1234567',
+  'password12345678',
   'password@1',
   'password@123',
+  'password@123456',
   'passw0rd',
   'p@ssword',
   'p@ssw0rd',
@@ -91,24 +97,30 @@ const COMPROMISED_EXACT_SET = new Set<string>([
   'qwerty1234',
   'qwertyui',
   'qwertyuiop',
+  'qwertyuiop12345',
   'asdfghjk',
   'asdfghjkl',
+  'asdfghjkl123456',
   'asdf1234',
   'zxcvbnm1',
   'zxcvbnm123',
   '1q2w3e4r',
   '1q2w3e4r5t',
+  '1q2w3e4r5t6y7u8i',
   '1qaz2wsx',
   'zaq12wsx',
   'qazwsxedc',
   'letmein1',
   'letmein123',
+  'letmein12345678',
   'welcome1',
   'welcome12',
   'welcome123',
+  'welcome12345678',
   'iloveyou',
   'iloveyou1',
   'iloveyou123',
+  'iloveyou1234567',
   'sunshine',
   'sunshine1',
   'princess',
@@ -131,6 +143,7 @@ const COMPROMISED_EXACT_SET = new Set<string>([
   'admin1234',
   'admin@123',
   'administrator',
+  'administrator123',
   'root1234',
   'user1234',
   'test1234',
@@ -138,13 +151,19 @@ const COMPROMISED_EXACT_SET = new Set<string>([
   'bangladesh',
   'bangladesh1',
   'bangladesh123',
+  'bangladesh12345',
+  'bangladesh123456',
+  'bangladesh@1234',
   'dhaka123',
   'dhaka1234',
   'dhaka@123',
+  'dhaka1234567890',
   'edutrack',
   'edutrack1',
   'edutrack123',
   'edutrackbd',
+  'edutrackbd12345',
+  'edutrack@123456',
   'student123',
   'tutor123',
   'teacher123',
@@ -169,7 +188,9 @@ const COMPROMISED_ROOT_WORDS = [
   'iloveyou',
   'bangladesh',
   'edutrack',
+  'edutrackbd',
   'admin123',
+  'administrator',
   'test123',
   'dhaka123',
   'student123',
@@ -229,11 +250,11 @@ function hasKeyboardWalk(input: string, minRun = 4): boolean {
 
 function isRepeatedPattern(input: string): boolean {
   if (!input) return false;
-  // Same char 4+ times (e.g. aaaa1111, 1111aaaa)
+  // Same char 4+ times (e.g. aaaa1111, aaaaaaaaaaaaaaa)
   if (/(.)\1{3,}/.test(input)) return true;
   // Short repeating motif (e.g. abababab, 12121212, abcabcab)
   for (let period = 1; period <= Math.floor(input.length / 2); period++) {
-    if (period > 4) break;
+    if (period > 5) break;
     const motif = input.slice(0, period);
     const repeated = motif.repeat(Math.ceil(input.length / period)).slice(0, input.length);
     if (repeated.toLowerCase() === input.toLowerCase()) return true;
@@ -298,14 +319,14 @@ function isPredictableOrCompromised(password: string, context?: PasswordUserCont
     };
   }
 
-  if (COMPROMISED_EXACT_SET.has(alphaNumCore) && password.length <= 12) {
+  if (COMPROMISED_EXACT_SET.has(alphaNumCore)) {
     return {
       bad: true,
       reason: 'This password is based on a commonly compromised pattern. Please choose a more unique combination.',
     };
   }
 
-  // Root word + trivial numeric suffix/prefix (e.g. "password99!", "qwerty2024", "abcd1234!")
+  // Root word + trivial numeric suffix/prefix (e.g. "password123456!", "bangladesh2026!")
   const withoutTrailingDigitsOrSymbols = lower.replace(/[^a-z]+$/g, '');
   if (
     withoutTrailingDigitsOrSymbols.length >= 5 &&
@@ -320,7 +341,7 @@ function isPredictableOrCompromised(password: string, context?: PasswordUserCont
   if (isRepeatedPattern(password)) {
     return {
       bad: true,
-      reason: 'Avoid repeated characters or repeating patterns (e.g., "aaaa1111" or "12121212").',
+      reason: 'Avoid repeated characters or repeating patterns (e.g., "aaaa..." or "121212...").',
     };
   }
 
@@ -350,6 +371,7 @@ function isPredictableOrCompromised(password: string, context?: PasswordUserCont
 
 /**
  * Evaluates password strength against EduTrack Bangladesh's strong password & passphrase policy.
+ * Minimum 15 characters for password-based accounts; supports multi-word passphrases up to 128 characters.
  * IMPORTANT: Never .trim() passwords — preserves exact characters including intentional whitespace.
  */
 export function evaluatePasswordStrength(
@@ -364,14 +386,15 @@ export function evaluatePasswordStrength(
   const hasSpecial = /[^A-Za-z0-9\s]/.test(raw);
   const hasSpace = /\s/.test(raw);
 
-  // Detect passphrases: multiple distinct words separated by spaces or separators within 8-15 chars
+  // Detect passphrases: 3+ distinct words separated by spaces/separators, or 2+ words at >= 15 chars
   const wordTokens = raw
     .trim()
     .split(/[\s\-_.!@#$%^&*]+/)
     .map((w) => w.trim())
     .filter((w) => w.length >= 2);
-  const isPassphrase = (wordTokens.length >= 2 && (hasSpace || wordTokens.length >= 3)) ||
-    (wordTokens.length >= 2 && raw.length >= 11);
+  const isPassphrase =
+    (wordTokens.length >= 3 && (hasSpace || wordTokens.length >= 4)) ||
+    (wordTokens.length >= 2 && hasSpace && raw.length >= MIN_PASSWORD_LENGTH);
 
   const minLength = raw.length >= MIN_PASSWORD_LENGTH;
   const maxLength = raw.length <= MAX_PASSWORD_LENGTH;
@@ -405,12 +428,12 @@ export function evaluatePasswordStrength(
     return {
       valid: false,
       code: 'PASSWORD_TOO_SHORT',
-      error: `Password must be at least 8 characters long (${MIN_PASSWORD_LENGTH}–${MAX_PASSWORD_LENGTH} characters allowed).`,
+      error: `Password must be at least ${MIN_PASSWORD_LENGTH} characters long (strong password or multi-word passphrase).`,
       score: 1,
-      percentage: 15,
+      percentage: Math.min(35, Math.max(10, Math.round((raw.length / MIN_PASSWORD_LENGTH) * 35))),
       tier: 'too_short',
-      label: 'Too Short (Min 8)',
-      labelBn: 'খুব ছোট (কমপক্ষে ৮ অক্ষর)',
+      label: `Too Short (Min ${MIN_PASSWORD_LENGTH})`,
+      labelBn: `খুব ছোট (কমপক্ষে ${MIN_PASSWORD_LENGTH} অক্ষর)`,
       isPassphrase,
       checks: {
         lengthInRange: false,
@@ -433,8 +456,8 @@ export function evaluatePasswordStrength(
       score: 1,
       percentage: 25,
       tier: 'too_long',
-      label: 'Too Long (Max 15)',
-      labelBn: 'খুব বড় (সর্বোচ্চ ১৫ অক্ষর)',
+      label: `Too Long (Max ${MAX_PASSWORD_LENGTH})`,
+      labelBn: `খুব বড় (সর্বোচ্চ ${MAX_PASSWORD_LENGTH} অক্ষর)`,
       isPassphrase,
       checks: {
         lengthInRange: false,
@@ -459,7 +482,7 @@ export function evaluatePasswordStrength(
     return {
       valid: false,
       code: 'PASSWORD_COMMON_OR_WEAK',
-      error: predictability.reason || 'This password is too predictable. Please choose a stronger password.',
+      error: predictability.reason || 'This password is too predictable. Please choose a stronger password or passphrase.',
       score: 1,
       percentage: 20,
       tier: 'compromised',
@@ -480,19 +503,19 @@ export function evaluatePasswordStrength(
   }
 
   // Require sufficient entropy & diversity:
-  // - Passphrase (2+ distinct words, >= 6 unique chars, length 8-15) -> supported cleanly
-  // - Or strong password: at least 3 character classes, OR (length >= 10 with >= 2 classes & >= 6 unique chars)
+  // - Multi-word passphrase (>= 15 chars, >= 3 distinct words or 2+ words with spaces, >= 8 unique chars)
+  // - Or strong password (>= 15 chars, >= 3 character classes & >= 7 unique chars, OR >= 20 chars with >= 2 classes & >= 8 unique chars)
   const meetsComplexity =
-    (isPassphrase && uniqueChars >= 6 && wordTokens.join('').length >= 6) ||
-    classCount >= 3 ||
-    (raw.length >= 10 && classCount >= 2 && uniqueChars >= 6);
+    (isPassphrase && uniqueChars >= 8 && wordTokens.join('').length >= 10) ||
+    (classCount >= 3 && uniqueChars >= 7) ||
+    (raw.length >= 20 && classCount >= 2 && uniqueChars >= 8);
 
-  if (!meetsComplexity || uniqueChars < 5) {
+  if (!meetsComplexity || uniqueChars < 6) {
     return {
       valid: false,
       code: 'PASSWORD_COMMON_OR_WEAK',
       error:
-        'Password is too weak. Combine uppercase & lowercase letters, numbers, symbols, or use a multi-word passphrase (8–15 characters).',
+        `Password is too weak. Use at least ${MIN_PASSWORD_LENGTH} characters combining uppercase & lowercase letters, numbers, symbols, or a multi-word passphrase.`,
       score: 1,
       percentage: 35,
       tier: 'weak',
@@ -512,19 +535,19 @@ export function evaluatePasswordStrength(
     };
   }
 
-  // Calculate polished score (2..4) for valid strong passwords & passphrases
+  // Calculate polished score (2..4) for valid strong 15+ char passwords & passphrases
   let points = 0;
-  if (raw.length >= 10) points += 1;
-  if (raw.length >= 12) points += 1;
+  if (raw.length >= 16) points += 1;
+  if (raw.length >= 20) points += 1;
   if (classCount >= 3) points += 1;
-  if (classCount >= 4 || (isPassphrase && uniqueChars >= 8)) points += 1;
-  if (uniqueChars >= 9) points += 1;
+  if (classCount >= 4 || (isPassphrase && uniqueChars >= 10)) points += 1;
+  if (uniqueChars >= 11) points += 1;
 
   if (points <= 1) {
     return {
       valid: true,
       score: 2,
-      percentage: 60,
+      percentage: 65,
       tier: 'fair',
       label: isPassphrase ? 'Fair Passphrase' : 'Fair',
       labelBn: 'মোটামুটি শক্তিশালী',

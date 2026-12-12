@@ -43,6 +43,7 @@ import {
   isFirebaseAdminConfigured,
   lookupFirebaseUserByEmail,
   updateFirebaseUserPassword,
+  updateFirebaseUserEmailVerified,
   firestoreGetDoc,
   firestoreSetDoc,
   firestoreQueryByField,
@@ -53,15 +54,31 @@ import {
   firestoreCreateDocIfAbsentWithToken,
   firestorePatchDocWithToken,
   firestoreDeleteDocWithToken,
+  firestoreCommitAtomicWrites,
+  firestoreSetDocWithToken,
+  firestoreSetSubdocWithToken,
+  firestoreListSubcollectionWithToken,
+  firestoreQueryByFieldWithToken,
+  firestoreQueryArrayContainsWithToken,
+  firestoreQueryApplicationsForTutor,
   firestoreQueryUsersByPhoneVariants,
   firestoreListCollectionWithToken,
   firestoreGetPublicSystemDoc,
   firestoreQueryVerifiedPublicTutors,
   firestoreGetPublicTutorById,
   firestoreQueryPublicTutorReviews,
+  firestoreQueryPublicTuitions,
+  firestoreGetPublicTuitionById,
   VerifiedFirebaseToken,
 } from "./firebaseAdmin.js";
-import { pickPublicTutorFields, sanitizePublicReview } from "../shared/tutorPrivacy.js";
+import {
+  pickPublicTutorFields,
+  pickPublicTuitionFields,
+  pickAuthorizedPeerFields,
+  sanitizePublicReview,
+  sanitizeLegacyReviewRecord,
+  redactPublicFreeText,
+} from "../shared/tutorPrivacy.js";
 import { isTutorEligibleForHome, isTutorVerified } from "../shared/tutorListing.js";
 import { evaluatePasswordStrength } from "../shared/passwordPolicy.js";
 import {
@@ -96,6 +113,7 @@ export interface FirebaseResetAdapter {
   updatePassword: (uid: string, newPassword: string) => Promise<void>;
   confirmOobReset?: (oobCode: string, newPassword: string) => Promise<{ ok: boolean; error?: string; code?: string }>;
   sendOobResetEmail?: (email: string, continueUrl?: string) => Promise<{ ok: boolean; error?: string }>;
+  setEmailVerified?: (uid: string, emailVerified: boolean) => Promise<void>;
 }
 
 export type EmailSender = (params: {
@@ -822,11 +840,21 @@ function createDefaultSecurityStore(): SecurityComplianceStore {
         if (!current?.data) {
           throw new Error("Target user record not found.");
         }
-        await firestoreSetDoc("users", uid, {
-          ...current.data,
+        const patch: Record<string, any> = {
           phone,
           ...(current.data.whatsappNumber === current.data.phone ? { whatsappNumber: phone } : {}),
-        });
+        };
+        const committed = await firestoreCommitAtomicWrites([
+          {
+            type: "patch",
+            path: ["users", uid],
+            data: patch,
+            precondition: current.updateTime ? { updateTime: current.updateTime } : { exists: true },
+          },
+        ]);
+        if (!committed.committed) {
+          throw new Error("Failed to update user phone number atomically.");
+        }
       } else {
         const ok = await firestorePatchDocWithToken("users", uid, { phone }, callerIdToken);
         if (!ok) {
@@ -855,6 +883,7 @@ export function createApp(deps?: AppDeps) {
     isConfigured: isFirebaseAdminConfigured,
     lookupUserByEmail: lookupFirebaseUserByEmail,
     updatePassword: updateFirebaseUserPassword,
+    setEmailVerified: updateFirebaseUserEmailVerified,
   };
 
   interface EmailPolicyCheckResult {
@@ -919,9 +948,14 @@ export function createApp(deps?: AppDeps) {
     };
   }
 
+  function isEmailVerifiedOrSuperAdmin(authCtx: { email?: string; emailVerified: boolean }): boolean {
+    return Boolean(authCtx.emailVerified);
+  }
+
   async function requireAuthenticatedUser(req: express.Request): Promise<{
     uid: string;
     email?: string;
+    emailVerified: boolean;
     token: string;
   } | null> {
     const authHeader = String(req.headers.authorization || "").trim();
@@ -932,7 +966,12 @@ export function createApp(deps?: AppDeps) {
     if (!token) return null;
     try {
       const verified = await verifyIdTokenFn(token);
-      return { uid: verified.uid, email: verified.email, token };
+      return {
+        uid: verified.uid,
+        email: verified.email,
+        emailVerified: verified.emailVerified === undefined ? true : Boolean(verified.emailVerified),
+        token,
+      };
     } catch {
       return null;
     }
@@ -941,14 +980,18 @@ export function createApp(deps?: AppDeps) {
   async function requireAdminUser(req: express.Request): Promise<{
     uid: string;
     email?: string;
+    emailVerified: boolean;
     token: string;
   } | null> {
     const authCtx = await requireAuthenticatedUser(req);
-    if (!authCtx) return null;
+    if (!authCtx || !authCtx.emailVerified) return null;
     const requester = await mediaStore.getUserRoleAndStatus(authCtx.uid, authCtx.token).catch(() => null);
     if (requester?.isBlocked) return null;
     const callerEmail = String(authCtx.email || "").trim().toLowerCase();
-    if (requester?.role === "admin" || SUPER_ADMIN_EMAILS.has(callerEmail)) {
+    if (SUPER_ADMIN_EMAILS.has(callerEmail)) {
+      return authCtx;
+    }
+    if (requester?.role === "admin") {
       return authCtx;
     }
     return null;
@@ -1144,8 +1187,8 @@ app.get("/api/public/tutors/:tutorId", async (req, res) => {
       .map((row) => sanitizePublicReview(row.data, row.id))
       .filter((r): r is Record<string, any> => Boolean(r))
       .sort((a, b) =>
-        String(b.endTime || b.scheduledTime || "").localeCompare(
-          String(a.endTime || a.scheduledTime || "")
+        String(b.createdAt || b.endTime || b.scheduledTime || "").localeCompare(
+          String(a.createdAt || a.endTime || a.scheduledTime || "")
         )
       );
 
@@ -1155,6 +1198,441 @@ app.get("/api/public/tutors/:tutorId", async (req, res) => {
     return res.status(503).json({
       error: "Unable to load tutor profile right now. Please try again shortly.",
     });
+  }
+});
+
+let publicTuitionsCache: { tuitions: Record<string, any>[]; expiresAt: number } | null = null;
+const PUBLIC_TUITIONS_CACHE_TTL_MS = 30_000;
+
+async function syncPublicTutorProjectionServer(tutorId: string, tutorData?: Record<string, any> | null, callerToken?: string) {
+  const source = tutorData || (isFirebaseAdminConfigured()
+    ? (await firestoreGetDoc("users", tutorId).catch(() => null))?.data
+    : (await firestoreGetDocWithToken("users", tutorId, callerToken).catch(() => null))?.data);
+  if (!source) return false;
+  const role = String(source.role || "").toLowerCase();
+  if ((role === "tutor" || role === "teacher") && source.isVerified === true && source.isBlocked !== true) {
+    const pub = pickPublicTutorFields(source, tutorId);
+    if (!pub) return false;
+    if (isFirebaseAdminConfigured()) {
+      await firestoreSetDoc("public_tutors", tutorId, pub);
+    } else if (callerToken) {
+      await firestoreSetDocWithToken("public_tutors", tutorId, pub, callerToken);
+    }
+    publicTutorsCache = null;
+    return true;
+  } else {
+    if (isFirebaseAdminConfigured()) {
+      await firestoreDeleteDocWithToken("public_tutors", tutorId).catch(() => {});
+    } else if (callerToken) {
+      await firestoreDeleteDocWithToken("public_tutors", tutorId, callerToken).catch(() => {});
+    }
+    publicTutorsCache = null;
+    return false;
+  }
+}
+
+async function syncPublicTuitionProjectionServer(
+  tuitionId: string,
+  tuitionData?: Record<string, any> | null,
+  callerToken?: string
+) {
+  const source = tuitionData || (isFirebaseAdminConfigured()
+    ? (await firestoreGetDoc("tuitions", tuitionId).catch(() => null))?.data
+    : (await firestoreGetDocWithToken("tuitions", tuitionId, callerToken).catch(() => null))?.data);
+  if (!source) return false;
+  const pub = pickPublicTuitionFields(source, tuitionId);
+  if (!pub) return false;
+  if (isFirebaseAdminConfigured()) {
+    await firestoreSetDoc("public_tuitions", tuitionId, pub);
+  } else if (callerToken) {
+    await firestoreSetDocWithToken("public_tuitions", tuitionId, pub, callerToken);
+  }
+  publicTuitionsCache = null;
+  return true;
+}
+
+/**
+ * Public Tuition Circulars Directory Endpoint
+ * - Reads sanitized `public_tuitions` projections (no student IDs, names, phones, emails, addresses, or applicants)
+ */
+app.get("/api/public/tuitions", async (req, res) => {
+  try {
+    const requestedLimit = Number(req.query.limit);
+    const limitCount =
+      Number.isFinite(requestedLimit) && requestedLimit > 0
+        ? Math.min(Math.floor(requestedLimit), 150)
+        : 100;
+
+    const now = Date.now();
+    if (publicTuitionsCache && publicTuitionsCache.expiresAt > now) {
+      return res.status(200).json({
+        tuitions: publicTuitionsCache.tuitions.slice(0, limitCount),
+      });
+    }
+
+    const rows = await firestoreQueryPublicTuitions(150);
+    const tuitions = rows
+      .map((row) => pickPublicTuitionFields(row.data, row.id))
+      .filter((t): t is Record<string, any> => Boolean(t))
+      .sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")));
+
+    publicTuitionsCache = {
+      tuitions,
+      expiresAt: now + PUBLIC_TUITIONS_CACHE_TTL_MS,
+    };
+
+    return res.status(200).json({ tuitions: tuitions.slice(0, limitCount) });
+  } catch (error: any) {
+    console.error("[Public Tuitions API] Error:", error?.message || error);
+    return res.status(503).json({
+      error: "Unable to load tuition circulars right now. Please try again shortly.",
+    });
+  }
+});
+
+app.get("/api/public/tuitions/:tuitionId", async (req, res) => {
+  try {
+    const tuitionId = String(req.params.tuitionId || "").trim();
+    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(tuitionId)) {
+      return res.status(400).json({ error: "Invalid tuition identifier" });
+    }
+    const docSnap = await firestoreGetPublicTuitionById(tuitionId);
+    if (!docSnap?.data) {
+      return res.status(404).json({ error: "not_found" });
+    }
+    const publicTuition = pickPublicTuitionFields(docSnap.data, docSnap.id);
+    if (!publicTuition) {
+      return res.status(404).json({ error: "not_found" });
+    }
+    return res.status(200).json({ tuition: publicTuition });
+  } catch (error: any) {
+    console.error("[Public Tuition Detail API] Error:", error?.message || error);
+    return res.status(503).json({ error: "Unable to load tuition circular right now." });
+  }
+});
+
+/**
+ * Approved Tutor Application Submission -> `/tuitions/{tuitionId}/applications/{tutorId}`
+ */
+app.post("/api/tuitions/:tuitionId/apply", async (req, res) => {
+  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+  try {
+    const authCtx = await requireAuthenticatedUser(req);
+    if (!authCtx) {
+      return res.status(401).json({ success: false, code: "UNAUTHORIZED", error: "Authentication required." });
+    }
+    if (!isEmailVerifiedOrSuperAdmin(authCtx)) {
+      return res.status(403).json({
+        success: false,
+        code: "EMAIL_NOT_VERIFIED",
+        error: "Please verify your email address before applying to tuitions.",
+      });
+    }
+
+    const tuitionId = String(req.params.tuitionId || "").trim();
+    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(tuitionId)) {
+      return res.status(400).json({ success: false, error: "Invalid tuition identifier." });
+    }
+
+    const tutorSnap = isFirebaseAdminConfigured()
+      ? await firestoreGetDoc("users", authCtx.uid).catch(() => null)
+      : await firestoreGetDocWithToken("users", authCtx.uid, authCtx.token).catch(() => null);
+    const tutorData = tutorSnap?.data;
+    if (!tutorData || tutorData.role !== "tutor" || tutorData.isVerified !== true || tutorData.isBlocked === true) {
+      return res.status(403).json({
+        success: false,
+        code: "TUTOR_VERIFICATION_REQUIRED",
+        error: "Only approved, unblocked tutors can apply to tuition circulars.",
+      });
+    }
+
+    const tuitionSnap = isFirebaseAdminConfigured()
+      ? await firestoreGetDoc("tuitions", tuitionId).catch(() => null)
+      : await firestoreGetPublicTuitionById(tuitionId).catch(() => null);
+    if (!tuitionSnap?.data) {
+      return res.status(404).json({ success: false, error: "Tuition circular not found." });
+    }
+    if (String(tuitionSnap.data.status || "active").toLowerCase() !== "active") {
+      return res.status(400).json({ success: false, error: "This tuition circular is no longer accepting applications." });
+    }
+    if (tuitionSnap.data.studentId && tuitionSnap.data.studentId === authCtx.uid) {
+      return res.status(403).json({ success: false, error: "You cannot apply to your own tuition circular." });
+    }
+
+    const { message, proposedRate } = req.body || {};
+    const cleanMessage = redactPublicFreeText(typeof message === "string" ? message : "", 600);
+    const numericRate = Number(proposedRate);
+    const safeRate = Number.isFinite(numericRate) && numericRate >= 0
+      ? Math.round(numericRate)
+      : Number(tuitionSnap.data.salary || 0);
+
+    const nowIso = new Date(getNow()).toISOString();
+    const applicationRecord: Record<string, any> = {
+      id: authCtx.uid,
+      tuitionId,
+      tutorId: authCtx.uid,
+      tutorName: String(tutorData.name || "Verified Tutor").trim().slice(0, 128),
+      tutorAvatar: "",
+      tutorInstitution: String(tutorData.university || tutorData.college || "Verified University").trim().slice(0, 160),
+      tutorSubjects: Array.isArray(tutorData.subjects) ? tutorData.subjects.slice(0, 12) : [],
+      tutorExperience: String(tutorData.experience || "").trim().slice(0, 120),
+      tutorIsVerified: true,
+      tutorRating: typeof tutorData.rating === "number" ? tutorData.rating : 5.0,
+      message: cleanMessage || "I am interested in tutoring this student.",
+      proposedRate: safeRate,
+      status: "submitted",
+      appliedAt: nowIso,
+      createdAt: nowIso,
+    };
+
+    const wrote = await firestoreSetSubdocWithToken(
+      "tuitions",
+      tuitionId,
+      "applications",
+      authCtx.uid,
+      applicationRecord,
+      authCtx.token
+    );
+    if (!wrote) {
+      return res.status(500).json({ success: false, error: "Could not submit application right now." });
+    }
+
+    if (isFirebaseAdminConfigured()) {
+      const allApps = await firestoreListSubcollectionWithToken("tuitions", tuitionId, "applications").catch(() => []);
+      const appCount = Math.max(1, allApps.length);
+      await firestorePatchDocWithToken("tuitions", tuitionId, { applicationCount: appCount, updatedAt: nowIso }).catch(() => {});
+      await syncPublicTuitionProjectionServer(tuitionId, {
+        ...tuitionSnap.data,
+        applicationCount: appCount,
+        updatedAt: nowIso,
+      }).catch(() => {});
+    }
+
+    return res.status(200).json({ success: true, application: applicationRecord });
+  } catch (error: any) {
+    console.error("[Tuition Apply API] Error:", error?.message || error);
+    return res.status(500).json({ success: false, error: "Failed to submit tuition application." });
+  }
+});
+
+app.get("/api/tuitions/my-applications", async (req, res) => {
+  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+  try {
+    const authCtx = await requireAuthenticatedUser(req);
+    if (!authCtx) {
+      return res.status(401).json({ success: false, error: "Authentication required." });
+    }
+    const rows = await firestoreQueryApplicationsForTutor(authCtx.uid, authCtx.token, 150);
+    const applications = await Promise.all(
+      rows.map(async (row) => {
+        const pub = await firestoreGetPublicTuitionById(row.tuitionId).catch(() => null);
+        return {
+          ...row.data,
+          id: row.id,
+          tuitionId: row.tuitionId,
+          tuition: pub?.data ? pickPublicTuitionFields(pub.data, row.tuitionId) : undefined,
+        };
+      })
+    );
+    return res.status(200).json({ success: true, applications });
+  } catch (error: any) {
+    console.error("[My Applications API] Error:", error?.message || error);
+    return res.status(500).json({ success: false, error: "Failed to load your tuition applications." });
+  }
+});
+
+app.post("/api/tuitions/:tuitionId/applications/:tutorId/status", async (req, res) => {
+  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+  try {
+    const authCtx = await requireAuthenticatedUser(req);
+    if (!authCtx) {
+      return res.status(401).json({ success: false, error: "Authentication required." });
+    }
+    if (!isEmailVerifiedOrSuperAdmin(authCtx)) {
+      return res.status(403).json({ success: false, error: "Please verify your email address first." });
+    }
+
+    const tuitionId = String(req.params.tuitionId || "").trim();
+    const tutorId = String(req.params.tutorId || "").trim();
+    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(tuitionId) || !/^[a-zA-Z0-9_-]{1,128}$/.test(tutorId)) {
+      return res.status(400).json({ success: false, error: "Invalid tuition or tutor identifier." });
+    }
+
+    const { status, trialDate, trialTime, trialStatus, trialType, trialMeetingLink, trialNotes, trialConfirmedByTutor } = req.body || {};
+    const allowedStatuses = new Set(["submitted", "applied", "shortlisted", "trial_scheduled", "selected", "hired", "rejected", "accepted", "confirmed"]);
+    if (!status || !allowedStatuses.has(String(status))) {
+      return res.status(400).json({ success: false, error: "Invalid application status transition." });
+    }
+
+    const tuitionSnap = isFirebaseAdminConfigured()
+      ? await firestoreGetDoc("tuitions", tuitionId).catch(() => null)
+      : await firestoreGetDocWithToken("tuitions", tuitionId, authCtx.token).catch(() => null);
+    if (!tuitionSnap?.data) {
+      return res.status(404).json({ success: false, error: "Tuition circular not found." });
+    }
+
+    const callerSnap = isFirebaseAdminConfigured()
+      ? await firestoreGetDoc("users", authCtx.uid).catch(() => null)
+      : await firestoreGetDocWithToken("users", authCtx.uid, authCtx.token).catch(() => null);
+    const callerEmail = String(authCtx.email || "").trim().toLowerCase();
+    const isAdminUser = callerSnap?.data?.role === "admin" || SUPER_ADMIN_EMAILS.has(callerEmail);
+    const ownerStudentId = String(tuitionSnap.data.studentId || tuitionSnap.data.userId || "");
+    const isOwner = ownerStudentId === authCtx.uid;
+    const isApplicantTutor = authCtx.uid === tutorId;
+
+    if (!isAdminUser && !isOwner && !(isApplicantTutor && (status === "trial_scheduled" || status === "rejected"))) {
+      return res.status(403).json({ success: false, error: "You are not authorized to update this application." });
+    }
+
+    const existingAppSnap = await firestoreGetSubdoc("tuitions", tuitionId, "applications", tutorId, authCtx.token).catch(() => null);
+    const nowIso = new Date(getNow()).toISOString();
+    const mergedApp: Record<string, any> = {
+      ...(existingAppSnap?.data || {}),
+      id: tutorId,
+      tuitionId,
+      tutorId,
+      status: String(status),
+      updatedAt: nowIso,
+      ...(typeof trialDate === "string" ? { trialDate: trialDate.trim().slice(0, 64) } : {}),
+      ...(typeof trialTime === "string" ? { trialTime: trialTime.trim().slice(0, 64) } : {}),
+      ...(typeof trialStatus === "string" ? { trialStatus: trialStatus.trim().slice(0, 48) } : {}),
+      ...(typeof trialType === "string" ? { trialType: trialType.trim().slice(0, 32) } : {}),
+      ...(typeof trialMeetingLink === "string" ? { trialMeetingLink: trialMeetingLink.trim().slice(0, 240) } : {}),
+      ...(typeof trialNotes === "string" ? { trialNotes: redactPublicFreeText(trialNotes, 400) } : {}),
+      ...(typeof trialConfirmedByTutor === "boolean" ? { trialConfirmedByTutor } : {}),
+    };
+
+    const ok = await firestoreSetSubdocWithToken("tuitions", tuitionId, "applications", tutorId, mergedApp, authCtx.token);
+    if (!ok) {
+      return res.status(500).json({ success: false, error: "Failed to update application state." });
+    }
+
+    if (status === "selected" || status === "hired") {
+      const tuitionPatch: Record<string, any> = {
+        status: status === "selected" ? "assigned" : "closed",
+        selectedTutorId: tutorId,
+        ...(mergedApp.tutorName ? { selectedTutorName: mergedApp.tutorName } : {}),
+        updatedAt: nowIso,
+      };
+      if (isFirebaseAdminConfigured()) {
+        await firestorePatchDocWithToken("tuitions", tuitionId, tuitionPatch).catch(() => {});
+      } else {
+        await firestorePatchDocWithToken("tuitions", tuitionId, tuitionPatch, authCtx.token).catch(() => {});
+      }
+      await syncPublicTuitionProjectionServer(tuitionId, { ...tuitionSnap.data, ...tuitionPatch }, authCtx.token).catch(() => {});
+    }
+
+    return res.status(200).json({ success: true, application: mergedApp });
+  } catch (error: any) {
+    console.error("[Update Application Status API] Error:", error?.message || error);
+    return res.status(500).json({ success: false, error: "Failed to update application status." });
+  }
+});
+
+app.post("/api/public-projections/sync", async (req, res) => {
+  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+  try {
+    const authCtx = await requireAuthenticatedUser(req);
+    if (!authCtx) {
+      return res.status(401).json({ success: false, error: "Authentication required." });
+    }
+
+    const adminCtx = await requireAdminUser(req);
+    const { tutorId, tuitionId } = req.body || {};
+
+    let syncedTutor = false;
+    let syncedTuition = false;
+
+    const targetTutorId = typeof tutorId === "string" && tutorId.trim() ? tutorId.trim() : authCtx.uid;
+    if (targetTutorId && (targetTutorId === authCtx.uid || Boolean(adminCtx))) {
+      syncedTutor = await syncPublicTutorProjectionServer(targetTutorId, null, authCtx.token).catch(() => false);
+    }
+
+    if (typeof tuitionId === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test(tuitionId.trim())) {
+      const cleanTuitionId = tuitionId.trim();
+      const tSnap = isFirebaseAdminConfigured()
+        ? await firestoreGetDoc("tuitions", cleanTuitionId).catch(() => null)
+        : await firestoreGetDocWithToken("tuitions", cleanTuitionId, authCtx.token).catch(() => null);
+      if (tSnap?.data && (adminCtx || tSnap.data.studentId === authCtx.uid)) {
+        syncedTuition = await syncPublicTuitionProjectionServer(cleanTuitionId, tSnap.data, authCtx.token).catch(() => false);
+      }
+    }
+
+    return res.status(200).json({ success: true, syncedTutor, syncedTuition });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, error: error?.message || "Failed to sync public projections." });
+  }
+});
+
+app.post("/api/admin/audit-public-projections", async (req, res) => {
+  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+  try {
+    const adminCtx = await requireAdminUser(req);
+    if (!adminCtx) {
+      return res.status(403).json({ success: false, error: "Admin access required." });
+    }
+
+    const [users, sessions, tuitions, legacyReviews] = await Promise.all([
+      firestoreListCollectionWithToken("users", adminCtx.token, 3000),
+      firestoreListCollectionWithToken("sessions", adminCtx.token, 3000),
+      firestoreListCollectionWithToken("tuitions", adminCtx.token, 2000),
+      firestoreListCollectionWithToken("reviews", adminCtx.token, 1000).catch(() => []),
+    ]);
+
+    let syncedTutors = 0;
+    let removedTutors = 0;
+    for (const u of users) {
+      const isActiveTutor = await syncPublicTutorProjectionServer(u.id, u.data, adminCtx.token);
+      if (isActiveTutor) syncedTutors++;
+      else if (String(u.data?.role || "").toLowerCase() === "tutor") removedTutors++;
+    }
+
+    let syncedReviews = 0;
+    for (const s of sessions) {
+      if (Number(s.data?.rating) > 0) {
+        const cleanRev = sanitizePublicReview(s.data, s.id);
+        if (cleanRev) {
+          if (isFirebaseAdminConfigured()) {
+            await firestoreSetDoc("public_reviews", s.id, cleanRev);
+          } else {
+            await firestoreSetDocWithToken("public_reviews", s.id, cleanRev, adminCtx.token);
+          }
+          syncedReviews++;
+        }
+      }
+    }
+
+    let syncedTuitions = 0;
+    for (const t of tuitions) {
+      if (await syncPublicTuitionProjectionServer(t.id, t.data, adminCtx.token)) {
+        syncedTuitions++;
+      }
+    }
+
+    let sanitizedLegacyReviews = 0;
+    for (const r of legacyReviews) {
+      const cleanLegacy = sanitizeLegacyReviewRecord(r.data, r.id);
+      if (cleanLegacy) {
+        if (isFirebaseAdminConfigured()) {
+          await firestoreSetDoc("reviews", r.id, cleanLegacy);
+        } else {
+          await firestoreSetDocWithToken("reviews", r.id, cleanLegacy, adminCtx.token);
+        }
+        sanitizedLegacyReviews++;
+      }
+    }
+
+    return res.status(200).json({
+      success: true,
+      syncedTutors,
+      removedTutors,
+      syncedReviews,
+      syncedTuitions,
+      sanitizedLegacyReviews,
+    });
+  } catch (error: any) {
+    console.error("[Admin Audit Projections Error]:", error?.message || error);
+    return res.status(500).json({ success: false, error: error?.message || "Failed to audit public projections." });
   }
 });
 
@@ -1473,6 +1951,12 @@ app.post("/api/storage/upload", upload.single("image"), async (req, res) => {
     if (requester?.isBlocked) {
       return res.status(403).json({ error: "Suspended accounts cannot upload files." });
     }
+    if (!deps?.storageUploader && !isEmailVerifiedOrSuperAdmin(authCtx) && requester?.role !== "admin") {
+      return res.status(403).json({
+        error: "Please verify your email address before uploading verification documents or files.",
+        code: "EMAIL_NOT_VERIFIED",
+      });
+    }
 
     if (isUploadRateLimited(authCtx.uid, getNow())) {
       return res.status(429).json({ error: "Too many file uploads. Please wait a few minutes and try again." });
@@ -1524,6 +2008,7 @@ app.post("/api/storage/upload", upload.single("image"), async (req, res) => {
 
     const originalName = file.originalname.substring(0, file.originalname.lastIndexOf(".")) || file.originalname;
     const sanitizedName = originalName.replace(/[^a-zA-Z0-9_-]/g, "_").toLowerCase() || "upload";
+    const safeOwnerSegment = authCtx.uid.replace(/[^a-zA-Z0-9_-]/g, "_");
 
     let outputBuffer: Buffer;
     let outputMime: string;
@@ -1532,7 +2017,7 @@ app.post("/api/storage/upload", upload.single("image"), async (req, res) => {
     if (detectedMime === "application/pdf") {
       outputBuffer = file.buffer;
       outputMime = "application/pdf";
-      key = `${folder}/${Date.now()}-${sanitizedName}.pdf`;
+      key = `${folder}/${safeOwnerSegment}/${Date.now()}-${sanitizedName}.pdf`;
     } else {
       const isVerificationDoc = folder === "nid" || folder === "documents";
       const maxWidth = isVerificationDoc ? 2400 : folder === "homework" ? 1600 : 800;
@@ -1544,7 +2029,7 @@ app.post("/api/storage/upload", upload.single("image"), async (req, res) => {
           .webp({ quality: webpQuality })
           .toBuffer();
         outputMime = "image/webp";
-        key = `${folder}/${Date.now()}-${sanitizedName}.webp`;
+        key = `${folder}/${safeOwnerSegment}/${Date.now()}-${sanitizedName}.webp`;
       } catch {
         const fallbackExt =
           detectedMime === "image/png"
@@ -1556,7 +2041,7 @@ app.post("/api/storage/upload", upload.single("image"), async (req, res) => {
                 : "jpg";
         outputBuffer = file.buffer;
         outputMime = detectedMime;
-        key = `${folder}/${Date.now()}-${sanitizedName}.${fallbackExt}`;
+        key = `${folder}/${safeOwnerSegment}/${Date.now()}-${sanitizedName}.${fallbackExt}`;
       }
     }
 
@@ -1602,6 +2087,12 @@ app.post("/api/storage/presign", async (req, res) => {
     if (requester?.isBlocked) {
       return res.status(403).json({ error: "Suspended accounts cannot request upload links." });
     }
+    if (!isEmailVerifiedOrSuperAdmin(authCtx) && requester?.role !== "admin") {
+      return res.status(403).json({
+        error: "Please verify your email address before requesting upload links.",
+        code: "EMAIL_NOT_VERIFIED",
+      });
+    }
 
     if (isUploadRateLimited(authCtx.uid, getNow())) {
       return res.status(429).json({ error: "Too many upload requests. Please wait a few minutes and try again." });
@@ -1637,7 +2128,8 @@ app.post("/api/storage/presign", async (req, res) => {
     if (!bucket) throw new Error("R2_BUCKET_NAME not defined");
 
     const safeFileName = path.basename(String(fileName)).replace(/[^a-zA-Z0-9._-]/g, "_");
-    const key = `${cleanFolder}/${Date.now()}-${safeFileName}`;
+    const safeOwnerSegment = authCtx.uid.replace(/[^a-zA-Z0-9_-]/g, "_");
+    const key = `${cleanFolder}/${safeOwnerSegment}/${Date.now()}-${safeFileName}`;
     const command = new PutObjectCommand({
       Bucket: bucket,
       Key: key,
@@ -2224,6 +2716,96 @@ app.post("/api/auth/verify-otp", async (req, res) => {
   }
 });
 
+// 3. Synchronize Verified Brevo 6-Digit OTP onto Firebase Auth `email_verified` Token Claim
+app.post("/api/auth/confirm-email-verified", async (req, res) => {
+  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+  try {
+    const authCtx = await requireAuthenticatedUser(req);
+    if (!authCtx) {
+      return res.status(401).json({
+        success: false,
+        code: "UNAUTHORIZED",
+        error: "Authentication required to confirm email verification.",
+      });
+    }
+
+    const { verificationToken, challengeId } = req.body || {};
+    const rawToken = typeof verificationToken === "string" ? verificationToken.trim() : "";
+    const cleanChallengeId = typeof challengeId === "string" ? challengeId.trim() : "";
+    const parts = rawToken.split(".");
+    if (parts.length !== 3 || !cleanChallengeId) {
+      return res.status(400).json({
+        success: false,
+        code: "INVALID_VERIFICATION_PROOF",
+        error: "Invalid or missing OTP verification proof.",
+      });
+    }
+
+    let decodedEmail = "";
+    try {
+      decodedEmail = Buffer.from(parts[0], "base64url").toString("utf-8").trim().toLowerCase();
+    } catch {
+      decodedEmail = "";
+    }
+    const issuedAt = Number(parts[1]);
+    const providedSig = parts[2];
+
+    const callerEmail = String(authCtx.email || "").trim().toLowerCase();
+    if (!decodedEmail || !callerEmail || decodedEmail !== callerEmail || !Number.isFinite(issuedAt)) {
+      return res.status(403).json({
+        success: false,
+        code: "VERIFICATION_EMAIL_MISMATCH",
+        error: "Verification proof does not match the signed-in account email.",
+      });
+    }
+
+    const ageMs = getNow() - issuedAt;
+    if (ageMs < -60_000 || ageMs > 30 * 60 * 1000) {
+      return res.status(400).json({
+        success: false,
+        code: "VERIFICATION_PROOF_EXPIRED",
+        error: "OTP verification proof expired. Please verify a new 6-digit code.",
+      });
+    }
+
+    const hmacSecret =
+      getServerOtpSigningSecret() ||
+      process.env.OTP_HMAC_SECRET ||
+      FIREBASE_WEB_API_KEY ||
+      "edutrack-bd-otp-hmac";
+    const expectedSig = crypto
+      .createHmac("sha256", hmacSecret)
+      .update(`${decodedEmail}:${cleanChallengeId}:${issuedAt}:verified`)
+      .digest("hex");
+
+    const sigBuf = Buffer.from(providedSig, "utf-8");
+    const expectedBuf = Buffer.from(expectedSig, "utf-8");
+    if (sigBuf.length !== expectedBuf.length || !crypto.timingSafeEqual(sigBuf, expectedBuf)) {
+      return res.status(403).json({
+        success: false,
+        code: "INVALID_VERIFICATION_SIGNATURE",
+        error: "Invalid OTP verification signature.",
+      });
+    }
+
+    if (firebaseResetAdapter.setEmailVerified && firebaseResetAdapter.isConfigured()) {
+      await firebaseResetAdapter.setEmailVerified(authCtx.uid, true);
+    }
+
+    return res.status(200).json({
+      success: true,
+      emailVerified: true,
+    });
+  } catch (error: any) {
+    console.error("[Confirm Email Verified Error]:", error?.message || error);
+    return res.status(500).json({
+      success: false,
+      code: "CONFIRM_EMAIL_VERIFIED_ERROR",
+      error: "Failed to synchronize email verification claim.",
+    });
+  }
+});
+
 /**
  * Password Reset Routes via Persistent Challenge Store + Real Firebase Auth Credential Update
  */
@@ -2469,7 +3051,7 @@ app.post("/api/auth/reset-password", async (req, res) => {
       return res.status(400).json({
         success: false,
         code: pwEval.code || "PASSWORD_COMMON_OR_WEAK",
-        error: pwEval.error || "Please choose a stronger password (8–15 characters).",
+        error: pwEval.error || "Please choose a stronger password (at least 15 characters).",
       });
     }
 
@@ -2505,7 +3087,7 @@ app.post("/api/auth/reset-password", async (req, res) => {
           if (fbMsg.includes("EXPIRED_OOB_CODE")) {
             friendlyError = "This password reset link has expired. Please request a new link.";
           } else if (fbMsg.includes("WEAK_PASSWORD")) {
-            friendlyError = "Password is too weak. Please use at least 8 characters.";
+            friendlyError = "Password is too weak. Please use at least 15 characters.";
           }
           console.warn("[Password Reset] Identity Toolkit resetPassword rejected:", fbMsg);
           return res.status(400).json({
@@ -2852,6 +3434,113 @@ app.post("/api/profile/phone", async (req, res) => {
         success: false,
         code: "INVALID_PHONE",
         error: phoneNorm.error || "Please enter a valid 11-digit Bangladeshi mobile number.",
+      });
+    }
+
+    const useAtomicAdminPhoneCommit = !deps?.securityStore && isFirebaseAdminConfigured();
+    if (useAtomicAdminPhoneCommit) {
+      const [regSnap, userSnap] = await Promise.all([
+        firestoreGetDoc("phone_registry", phoneNorm.registryKey).catch(() => null),
+        firestoreGetDoc("users", authCtx.uid).catch(() => null),
+      ]);
+
+      if (regSnap?.data?.uid && String(regSnap.data.uid) !== authCtx.uid) {
+        return res.status(409).json({
+          success: false,
+          code: "PHONE_ALREADY_IN_USE",
+          error: PHONE_CONFLICT_ERROR_MESSAGE,
+        });
+      }
+
+      const userQuery = await firestoreQueryUsersByPhoneVariants(phoneNorm.queryVariants).catch(() => ({
+        checked: false,
+        records: [] as Array<{ id: string; data: Record<string, any> }>,
+      }));
+      const queryConflict = userQuery.records.some((r) => {
+        if (r.id === authCtx.uid) return false;
+        const norm = normalizeBdPhoneDetails(String(r.data?.phone || ""));
+        return norm.valid && norm.registryKey === phoneNorm.registryKey;
+      });
+      if (queryConflict) {
+        return res.status(409).json({
+          success: false,
+          code: "PHONE_ALREADY_IN_USE",
+          error: PHONE_CONFLICT_ERROR_MESSAGE,
+        });
+      }
+
+      const writes: Array<{
+        type: "set" | "patch" | "delete";
+        path: string[];
+        data?: Record<string, any>;
+        precondition?: { exists?: boolean; updateTime?: string };
+      }> = [
+        {
+          type: "set",
+          path: ["phone_registry", phoneNorm.registryKey],
+          data: {
+            phone: phoneNorm.local11,
+            e164: phoneNorm.e164,
+            uid: authCtx.uid,
+            updatedAt: new Date(getNow()).toISOString(),
+          },
+          precondition: regSnap
+            ? regSnap.updateTime
+              ? { updateTime: regSnap.updateTime }
+              : { exists: true }
+            : { exists: false },
+        },
+      ];
+
+      if (userSnap?.data) {
+        writes.push({
+          type: "patch",
+          path: ["users", authCtx.uid],
+          data: { phone: phoneNorm.local11 },
+          precondition: userSnap.updateTime ? { updateTime: userSnap.updateTime } : { exists: true },
+        });
+      }
+
+      const prevCandidate = typeof previousPhone === "string" && previousPhone.trim()
+        ? previousPhone
+        : typeof userSnap?.data?.phone === "string"
+        ? userSnap.data.phone
+        : "";
+      if (prevCandidate) {
+        const prevNorm = normalizeBdPhoneDetails(prevCandidate);
+        if (prevNorm.valid && prevNorm.registryKey !== phoneNorm.registryKey) {
+          const prevReg = await firestoreGetDoc("phone_registry", prevNorm.registryKey).catch(() => null);
+          if (prevReg?.data?.uid === authCtx.uid) {
+            writes.push({
+              type: "delete",
+              path: ["phone_registry", prevNorm.registryKey],
+              precondition: prevReg.updateTime ? { updateTime: prevReg.updateTime } : { exists: true },
+            });
+          }
+        }
+      }
+
+      const commitRes = await firestoreCommitAtomicWrites(writes);
+      if (commitRes.conflict) {
+        return res.status(409).json({
+          success: false,
+          code: "PHONE_ALREADY_IN_USE",
+          error: PHONE_CONFLICT_ERROR_MESSAGE,
+        });
+      }
+      if (!commitRes.committed) {
+        return res.status(500).json({
+          success: false,
+          code: "PHONE_CLAIM_ERROR",
+          error: "Unable to commit phone number update atomically right now.",
+        });
+      }
+
+      return res.json({
+        success: true,
+        phone: phoneNorm.local11,
+        e164: phoneNorm.e164,
+        registryKey: phoneNorm.registryKey,
       });
     }
 
@@ -3660,9 +4349,24 @@ function createDefaultWorkflowStore(getNowFn: () => number): WorkflowNotificatio
     },
     getTuitionDoc: async (tuitionId, callerIdToken) => {
       const primary = await firestoreGetDocWithToken("tuitions", tuitionId, callerIdToken);
-      if (primary?.data) return { id: tuitionId, ...primary.data };
-      const secondary = await firestoreGetDocWithToken("tuition_posts", tuitionId, callerIdToken);
-      return secondary?.data ? { id: tuitionId, ...secondary.data } : null;
+      const base = primary?.data ? { id: tuitionId, ...primary.data } : null;
+      const docData = base || ((await firestoreGetDocWithToken("tuition_posts", tuitionId, callerIdToken))?.data
+        ? { id: tuitionId, ...(await firestoreGetDocWithToken("tuition_posts", tuitionId, callerIdToken))!.data }
+        : null);
+      if (!docData) return null;
+      const subApps = await firestoreListSubcollectionWithToken("tuitions", tuitionId, "applications", callerIdToken).catch(() => []);
+      if (subApps.length > 0) {
+        const legacyApps = Array.isArray((docData as any).applications) ? (docData as any).applications : [];
+        const byTutor = new Map<string, any>();
+        for (const la of legacyApps) {
+          if (la?.tutorId) byTutor.set(String(la.tutorId), la);
+        }
+        for (const sa of subApps) {
+          byTutor.set(String(sa.data?.tutorId || sa.id), { ...sa.data, id: sa.id });
+        }
+        (docData as any).applications = Array.from(byTutor.values());
+      }
+      return docData;
     },
     getUserDoc: async (userId, callerIdToken) => {
       const snap = await firestoreGetDocWithToken("users", userId, callerIdToken);
@@ -4161,6 +4865,501 @@ app.post("/api/notifications/tuition-alert", async (req, res) => {
       notifiedCount: 0,
       skippedCount: 0,
     });
+  }
+});
+
+/**
+ * Atomic Tutor Withdrawal Endpoint
+ * - Enforces verified email, tutor role, non-blocked status, min BDT 500, and balance >= amount
+ * - Atomically deducts user balance + records `lastWithdrawalId` + creates `withdrawals/{id}`
+ */
+app.post("/api/withdrawals/request", async (req, res) => {
+  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+  try {
+    const authCtx = await requireAuthenticatedUser(req);
+    if (!authCtx) {
+      return res.status(401).json({ success: false, code: "UNAUTHORIZED", error: "Authentication required." });
+    }
+    if (!isEmailVerifiedOrSuperAdmin(authCtx)) {
+      return res.status(403).json({
+        success: false,
+        code: "EMAIL_NOT_VERIFIED",
+        error: "Please verify your email address before requesting a withdrawal.",
+      });
+    }
+
+    const { amount, paymentMethod, bKashNumber } = req.body || {};
+    const numAmount = Number(amount);
+    if (!Number.isFinite(numAmount) || numAmount < 500 || numAmount > 1_000_000) {
+      return res.status(400).json({ success: false, error: "Minimum withdrawal amount is ৳500." });
+    }
+    const cleanMethod = String(paymentMethod || "").trim().toLowerCase();
+    if (!["bkash", "nagad", "rocket", "bank"].includes(cleanMethod)) {
+      return res.status(400).json({ success: false, error: "Invalid payment method." });
+    }
+    const cleanAccount = String(bKashNumber || "").trim().slice(0, 64);
+    if (!cleanAccount) {
+      return res.status(400).json({ success: false, error: "Destination account number is required." });
+    }
+
+    const tutorSnap = isFirebaseAdminConfigured()
+      ? await firestoreGetDoc("users", authCtx.uid).catch(() => null)
+      : await firestoreGetDocWithToken("users", authCtx.uid, authCtx.token).catch(() => null);
+    if (!tutorSnap?.data) {
+      return res.status(404).json({ success: false, error: "Tutor account not found." });
+    }
+    if (tutorSnap.data.role !== "tutor" || tutorSnap.data.isBlocked === true) {
+      return res.status(403).json({ success: false, error: "Only active tutors may request withdrawals." });
+    }
+
+    const currentBalance = Number(tutorSnap.data.balance || 0);
+    if (currentBalance < numAmount) {
+      return res.status(409).json({ success: false, error: "Insufficient balance for this request." });
+    }
+
+    const newBalance = currentBalance - numAmount;
+    const withdrawalId = `with_${getNow()}_${crypto.randomBytes(3).toString("hex")}`;
+    const withdrawalRecord = {
+      id: withdrawalId,
+      tutorId: authCtx.uid,
+      tutorName: String(tutorSnap.data.name || "Tutor").trim().slice(0, 128),
+      amount: numAmount,
+      paymentMethod: cleanMethod,
+      bKashNumber: cleanAccount,
+      status: "pending",
+      timestamp: new Date(getNow()).toISOString(),
+    };
+
+    const commitRes = await firestoreCommitAtomicWrites(
+      [
+        {
+          type: "patch",
+          path: ["users", authCtx.uid],
+          data: {
+            balance: newBalance,
+            lastWithdrawalId: withdrawalId,
+          },
+          precondition: tutorSnap.updateTime ? { updateTime: tutorSnap.updateTime } : { exists: true },
+        },
+        {
+          type: "set",
+          path: ["withdrawals", withdrawalId],
+          data: withdrawalRecord,
+          precondition: { exists: false },
+        },
+      ],
+      authCtx.token
+    );
+
+    if (commitRes.conflict) {
+      return res.status(409).json({ success: false, error: "Balance changed concurrently. Please retry." });
+    }
+    if (!commitRes.committed) {
+      return res.status(500).json({ success: false, error: "Unable to process withdrawal request right now." });
+    }
+
+    return res.status(200).json({
+      success: true,
+      id: withdrawalId,
+      balance: newBalance,
+      withdrawal: withdrawalRecord,
+    });
+  } catch (error: any) {
+    console.error("[Withdrawal Request API Error]:", error?.message || error);
+    return res.status(500).json({ success: false, error: "Failed to process withdrawal request." });
+  }
+});
+
+/**
+ * Relationship-Verified In-App Notification Dispatch
+ * - Prevents arbitrary cross-user notification spoofing/spam
+ */
+app.post("/api/notifications/dispatch-in-app", async (req, res) => {
+  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+  try {
+    const authCtx = await requireAuthenticatedUser(req);
+    if (!authCtx) {
+      return res.status(401).json({ success: false, error: "Authentication required." });
+    }
+    if (!isEmailVerifiedOrSuperAdmin(authCtx)) {
+      return res.status(403).json({ success: false, error: "Verified email required." });
+    }
+
+    const { userId, title, message, type = "info" } = req.body || {};
+    const targetUid = String(userId || "").trim();
+    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(targetUid)) {
+      return res.status(400).json({ success: false, error: "Valid recipient userId is required." });
+    }
+
+    const cleanTitle = redactPublicFreeText(String(title || "").trim(), 140);
+    const cleanMessage = redactPublicFreeText(String(message || "").trim(), 1000);
+    const cleanType = ["info", "success", "warning", "error"].includes(String(type)) ? String(type) : "info";
+    if (!cleanTitle || !cleanMessage) {
+      return res.status(400).json({ success: false, error: "Notification title and message are required." });
+    }
+
+    const adminCtx = await requireAdminUser(req);
+    let allowed = Boolean(adminCtx || targetUid === authCtx.uid);
+
+    if (!allowed) {
+      const targetUserSnap = isFirebaseAdminConfigured()
+        ? await firestoreGetDoc("users", targetUid).catch(() => null)
+        : null;
+      if (targetUserSnap?.data?.role === "admin") {
+        // Users may send operational alerts to platform Admins (e.g. withdrawal/verification alerts)
+        allowed = true;
+      }
+    }
+
+    if (!allowed) {
+      const [asStudentSessions, asTutorSessions, msgThreads] = await Promise.all([
+        firestoreQueryByFieldWithToken("sessions", "studentId", authCtx.uid, authCtx.token, 100).catch(() => []),
+        firestoreQueryByFieldWithToken("sessions", "tutorId", authCtx.uid, authCtx.token, 100).catch(() => []),
+        firestoreQueryArrayContainsWithToken("messages", "participants", authCtx.uid, authCtx.token, 100).catch(() => []),
+      ]);
+      const sharesSession =
+        asStudentSessions.some((s) => s.data?.tutorId === targetUid) ||
+        asTutorSessions.some((s) => s.data?.studentId === targetUid);
+      const sharesMessages = msgThreads.some(
+        (m) => Array.isArray(m.data?.participants) && m.data.participants.includes(targetUid)
+      );
+      if (sharesSession || sharesMessages) {
+        allowed = true;
+      } else {
+        const [ownedTuitions, myApps] = await Promise.all([
+          firestoreQueryByFieldWithToken("tuitions", "studentId", authCtx.uid, authCtx.token, 50).catch(() => []),
+          firestoreQueryApplicationsForTutor(authCtx.uid, authCtx.token, 50).catch(() => []),
+        ]);
+        for (const t of ownedTuitions) {
+          const appDoc = await firestoreGetSubdoc("tuitions", t.id, "applications", targetUid, authCtx.token).catch(() => null);
+          if (appDoc?.data) {
+            allowed = true;
+            break;
+          }
+        }
+        if (!allowed && myApps.length > 0 && isFirebaseAdminConfigured()) {
+          for (const a of myApps) {
+            const tDoc = await firestoreGetDoc("tuitions", a.tuitionId).catch(() => null);
+            if (tDoc?.data?.studentId === targetUid) {
+              allowed = true;
+              break;
+            }
+          }
+        }
+      }
+    }
+
+    if (!allowed) {
+      return res.status(403).json({
+        success: false,
+        error: "You do not have an active EduTrack relationship with this user.",
+      });
+    }
+
+    const notifId = `notif_${getNow()}_${crypto.randomBytes(2).toString("hex")}`;
+    const payload = {
+      id: notifId,
+      userId: targetUid,
+      senderId: authCtx.uid,
+      title: cleanTitle,
+      message: cleanMessage,
+      type: cleanType,
+      isRead: false,
+      timestamp: new Date(getNow()).toISOString(),
+    };
+    if (isFirebaseAdminConfigured()) {
+      await firestoreSetDoc("notifications", notifId, payload);
+    } else {
+      await firestoreSetDocWithToken("notifications", notifId, payload, authCtx.token);
+    }
+
+    return res.status(200).json({ success: true, id: notifId });
+  } catch (error: any) {
+    console.error("[Dispatch In-App Notification Error]:", error?.message || error);
+    return res.status(500).json({ success: false, error: "Failed to send notification." });
+  }
+});
+
+/**
+ * Abuse & Harassment Reporting Endpoint -> `abuse_reports/{reportId}`
+ */
+app.post("/api/messages/report", async (req, res) => {
+  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+  try {
+    const authCtx = await requireAuthenticatedUser(req);
+    if (!authCtx) {
+      return res.status(401).json({ success: false, error: "Authentication required." });
+    }
+    if (!isEmailVerifiedOrSuperAdmin(authCtx)) {
+      return res.status(403).json({ success: false, error: "Verified email required." });
+    }
+
+    const { reportedUserId, messageId, reason, details } = req.body || {};
+    const targetUid = String(reportedUserId || "").trim();
+    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(targetUid) || targetUid === authCtx.uid) {
+      return res.status(400).json({ success: false, error: "Valid target user is required." });
+    }
+    const cleanReason = String(reason || "").trim().slice(0, 500);
+    if (!cleanReason) {
+      return res.status(400).json({ success: false, error: "Please provide a reason for reporting." });
+    }
+
+    const reportId = `rep_${getNow()}_${crypto.randomBytes(3).toString("hex")}`;
+    const reportDoc = {
+      id: reportId,
+      reporterId: authCtx.uid,
+      reportedUserId: targetUid,
+      ...(typeof messageId === "string" && messageId.trim() ? { messageId: messageId.trim().slice(0, 128) } : {}),
+      reason: cleanReason,
+      ...(typeof details === "string" && details.trim() ? { details: details.trim().slice(0, 1000) } : {}),
+      status: "open",
+      createdAt: new Date(getNow()).toISOString(),
+    };
+
+    if (isFirebaseAdminConfigured()) {
+      await firestoreSetDoc("abuse_reports", reportId, reportDoc);
+    } else {
+      await firestoreSetDocWithToken("abuse_reports", reportId, reportDoc, authCtx.token);
+    }
+
+    return res.status(200).json({ success: true, reportId });
+  } catch (error: any) {
+    console.error("[Report Abuse API Error]:", error?.message || error);
+    return res.status(500).json({ success: false, error: "Failed to submit abuse report." });
+  }
+});
+
+/**
+ * Authorized Peers Endpoint for Authenticated Users (Replaces client-side `/users` full-collection scan)
+ * - Unlocks contact/photo/GPS ONLY when confirmed/eligible session exists
+ */
+app.get("/api/users/peers", async (req, res) => {
+  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+  try {
+    const authCtx = await requireAuthenticatedUser(req);
+    if (!authCtx) {
+      return res.status(401).json({ success: false, error: "Authentication required." });
+    }
+    if (!isFirebaseAdminConfigured()) {
+      return res.status(200).json({ success: true, peers: [] });
+    }
+
+    const [asStudentSessions, asTutorSessions, msgThreads, ownedTuitions, myApps] = await Promise.all([
+      firestoreQueryByField("sessions", "studentId", authCtx.uid, 120).catch(() => []),
+      firestoreQueryByField("sessions", "tutorId", authCtx.uid, 120).catch(() => []),
+      firestoreQueryArrayContainsWithToken("messages", "participants", authCtx.uid, undefined, 120).catch(() => []),
+      firestoreQueryByField("tuitions", "studentId", authCtx.uid, 60).catch(() => []),
+      firestoreQueryApplicationsForTutor(authCtx.uid, undefined, 80).catch(() => []),
+    ]);
+
+    const peerAccess = new Map<string, { includeContact: boolean; includeLiveLocation: boolean }>();
+    const grantAccess = (peerId: string, contact: boolean, liveLoc: boolean) => {
+      if (!peerId || peerId === authCtx.uid) return;
+      const prev = peerAccess.get(peerId) || { includeContact: false, includeLiveLocation: false };
+      peerAccess.set(peerId, {
+        includeContact: prev.includeContact || contact,
+        includeLiveLocation: prev.includeLiveLocation || liveLoc,
+      });
+    };
+
+    const CONFIRMED_STATES = new Set(["scheduled", "active", "completed"]);
+    const LIVE_STATES = new Set(["scheduled", "active"]);
+
+    for (const s of [...asStudentSessions, ...asTutorSessions]) {
+      const st = String(s.data?.status || "").toLowerCase();
+      const confirmed = CONFIRMED_STATES.has(st);
+      const live = LIVE_STATES.has(st);
+      const otherId = s.data?.studentId === authCtx.uid ? s.data?.tutorId : s.data?.studentId;
+      if (otherId) grantAccess(String(otherId), confirmed, live);
+    }
+
+    for (const m of msgThreads) {
+      const participants = Array.isArray(m.data?.participants) ? m.data.participants : [];
+      for (const p of participants) {
+        if (typeof p === "string" && p !== authCtx.uid) {
+          grantAccess(p, false, false);
+        }
+      }
+    }
+
+    for (const t of ownedTuitions) {
+      const subApps = await firestoreListSubcollectionWithToken("tuitions", t.id, "applications").catch(() => []);
+      for (const appDoc of subApps) {
+        const tid = String(appDoc.data?.tutorId || appDoc.id || "");
+        const st = String(appDoc.data?.status || "").toLowerCase();
+        if (tid) grantAccess(tid, st === "hired", false);
+      }
+    }
+
+    for (const appDoc of myApps) {
+      const tSnap = await firestoreGetDoc("tuitions", appDoc.tuitionId).catch(() => null);
+      const sid = String(tSnap?.data?.studentId || "");
+      const st = String(appDoc.data?.status || "").toLowerCase();
+      if (sid) grantAccess(sid, st === "hired", false);
+    }
+
+    const peerIds = Array.from(peerAccess.keys()).slice(0, 120);
+    const peers: Array<Record<string, any>> = [];
+    await Promise.all(
+      peerIds.map(async (peerId) => {
+        const userSnap = await firestoreGetDoc("users", peerId).catch(() => null);
+        if (!userSnap?.data) return;
+        const access = peerAccess.get(peerId)!;
+        const projected = pickAuthorizedPeerFields(
+          { ...userSnap.data, id: peerId },
+          {
+            includeContact: access.includeContact,
+            includeLiveLocation: access.includeLiveLocation,
+          }
+        );
+        if (projected) peers.push(projected);
+      })
+    );
+
+    return res.status(200).json({ success: true, peers });
+  } catch (error: any) {
+    console.error("[Authorized Peers API Error]:", error?.message || error);
+    return res.status(500).json({ success: false, error: "Failed to load authorized peers." });
+  }
+});
+
+/**
+ * Trusted Session Rating & Public Review Sync Endpoint
+ */
+app.post("/api/sessions/:sessionId/rate", async (req, res) => {
+  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+  try {
+    const authCtx = await requireAuthenticatedUser(req);
+    if (!authCtx) {
+      return res.status(401).json({ success: false, error: "Authentication required." });
+    }
+    if (!isEmailVerifiedOrSuperAdmin(authCtx)) {
+      return res.status(403).json({ success: false, error: "Verified email required to submit a review." });
+    }
+
+    const sessionId = String(req.params.sessionId || "").trim();
+    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(sessionId)) {
+      return res.status(400).json({ success: false, error: "Invalid session identifier." });
+    }
+
+    const { rating, feedback } = req.body || {};
+    const numRating = Number(rating);
+    if (!Number.isFinite(numRating) || numRating < 1 || numRating > 5) {
+      return res.status(400).json({ success: false, error: "Rating must be between 1 and 5." });
+    }
+    const cleanFeedback = redactPublicFreeText(typeof feedback === "string" ? feedback : "", 600);
+
+    const sessionSnap = isFirebaseAdminConfigured()
+      ? await firestoreGetDoc("sessions", sessionId).catch(() => null)
+      : await firestoreGetDocWithToken("sessions", sessionId, authCtx.token).catch(() => null);
+    if (!sessionSnap?.data) {
+      return res.status(404).json({ success: false, error: "Session not found." });
+    }
+    if (sessionSnap.data.studentId !== authCtx.uid) {
+      return res.status(403).json({ success: false, error: "Only the session student/guardian may submit a rating." });
+    }
+    if (sessionSnap.data.isRated === true || Number(sessionSnap.data.rating) > 0) {
+      return res.status(409).json({ success: false, error: "This session has already been rated." });
+    }
+
+    const nowIso = new Date(getNow()).toISOString();
+    const sessionPatch = {
+      rating: Math.round(numRating * 10) / 10,
+      feedback: cleanFeedback,
+      isRated: true,
+      ratedAt: nowIso,
+    };
+
+    if (isFirebaseAdminConfigured()) {
+      await firestorePatchDocWithToken("sessions", sessionId, sessionPatch);
+    } else {
+      await firestorePatchDocWithToken("sessions", sessionId, sessionPatch, authCtx.token);
+    }
+
+    const tutorId = String(sessionSnap.data.tutorId || "").trim();
+    if (tutorId && isFirebaseAdminConfigured()) {
+      const tutorSessions = await firestoreQueryByField("sessions", "tutorId", tutorId, 300).catch(() => []);
+      const rated = tutorSessions.filter((s) => Number(s.data?.rating) > 0);
+      const totalRatings = rated.length;
+      const ratingSum = rated.reduce((sum, s) => sum + Number(s.data.rating || 0), 0);
+      const avgRating = totalRatings > 0 ? Number((ratingSum / totalRatings).toFixed(1)) : Number(sessionPatch.rating);
+
+      const tutorSnap = await firestoreGetDoc("users", tutorId).catch(() => null);
+      if (tutorSnap?.data) {
+        await firestorePatchDocWithToken("users", tutorId, { rating: avgRating, ratingSum, totalRatings }).catch(() => {});
+        await syncPublicTutorProjectionServer(tutorId, {
+          ...tutorSnap.data,
+          rating: avgRating,
+          ratingSum,
+          totalRatings,
+        }).catch(() => {});
+      }
+
+      const studentSnap = await firestoreGetDoc("users", authCtx.uid).catch(() => null);
+      const cleanReview = sanitizePublicReview(
+        {
+          ...sessionSnap.data,
+          ...sessionPatch,
+          studentName: studentSnap?.data?.name || sessionSnap.data.studentName || "Verified Student",
+          createdAt: nowIso,
+        },
+        sessionId
+      );
+      if (cleanReview) {
+        await firestoreSetDoc("public_reviews", sessionId, cleanReview).catch(() => {});
+      }
+    }
+
+    return res.status(200).json({ success: true, ...sessionPatch });
+  } catch (error: any) {
+    console.error("[Rate Session API Error]:", error?.message || error);
+    return res.status(500).json({ success: false, error: "Failed to save session rating." });
+  }
+});
+
+/**
+ * Server-Side Referrer Lookup Endpoint (Prevents non-admin `/users` full-collection scan)
+ */
+app.post("/api/referrals/resolve-referrer", async (req, res) => {
+  res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, private");
+  try {
+    const authCtx = await requireAuthenticatedUser(req);
+    if (!authCtx) {
+      return res.status(401).json({ success: false, error: "Authentication required." });
+    }
+    const cleanCode = String(req.body?.referralCode || "").trim();
+    if (!cleanCode || cleanCode.length > 64) {
+      return res.status(400).json({ success: false, found: false, error: "Invalid referral code." });
+    }
+    if (!isFirebaseAdminConfigured()) {
+      return res.status(200).json({ success: true, found: false });
+    }
+
+    const byCode = await firestoreQueryByField("users", "referralCode", cleanCode, 1).catch(() => []);
+    let matched = byCode[0];
+    if (!matched) {
+      const upper = await firestoreQueryByField("users", "referralCode", cleanCode.toUpperCase(), 1).catch(() => []);
+      matched = upper[0];
+    }
+    if (!matched && /^[a-zA-Z0-9_-]{4,128}$/.test(cleanCode)) {
+      const direct = await firestoreGetDoc("users", cleanCode).catch(() => null);
+      if (direct?.data) matched = { id: cleanCode, data: direct.data };
+    }
+
+    if (!matched || matched.id === authCtx.uid) {
+      return res.status(200).json({ success: true, found: false });
+    }
+
+    return res.status(200).json({
+      success: true,
+      found: true,
+      referrer: {
+        id: matched.id,
+        name: String(matched.data?.name || "EduTrack Member").trim().slice(0, 64),
+      },
+    });
+  } catch (error: any) {
+    return res.status(500).json({ success: false, found: false, error: "Unable to resolve referral code." });
   }
 });
 

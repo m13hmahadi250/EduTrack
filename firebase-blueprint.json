@@ -2,20 +2,21 @@
   "entities": {
     "User": {
       "title": "User",
-      "description": "Represents a student, tutor, or admin in the system.",
+      "description": "Represents a student, tutor, or admin in the system (owner/admin access only).",
       "type": "object",
       "properties": {
         "id": { "type": "string" },
         "role": { "type": "string", "enum": ["student", "tutor", "admin"] },
-        "name": { "type": "string" },
-        "phone": { "type": "string" },
-        "email": { "type": "string" },
+        "name": { "type": "string", "maxLength": 128 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "email": { "type": "string", "maxLength": 128 },
         "profileImage": { "type": "string" },
         "nidFrontImg": { "type": "string" },
         "nidBackImg": { "type": "string" },
         "documents": { "type": "array", "items": { "type": "string" } },
         "balance": { "type": "number" },
-        "address": { "type": "string" },
+        "lastWithdrawalId": { "type": "string" },
+        "address": { "type": "string", "maxLength": 500 },
         "group": { "type": "string" },
         "subject": { "type": "string" },
         "studentClass": { "type": "string" },
@@ -55,6 +56,7 @@
         "badges": { "type": "array", "items": { "type": "string" } },
         "accountType": { "type": "string", "enum": ["student", "guardian"] },
         "guardianRelationship": { "type": "string" },
+        "guardianName": { "type": "string" },
         "activeStudentProfileId": { "type": "string" },
         "studentName": { "type": "string" },
         "curriculum": { "type": "string" },
@@ -75,6 +77,113 @@
         "onboarding": { "type": "object" }
       },
       "required": ["id", "role", "name", "email"]
+    },
+    "PublicTutor": {
+      "title": "PublicTutor",
+      "description": "Allowlisted sanitized projection of verified, unblocked tutors safe for public directory queries (zero PII, zero NID, zero GPS, zero raw photos).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "role": { "type": "string", "enum": ["tutor"] },
+        "name": { "type": "string", "maxLength": 128 },
+        "isVerified": { "type": "boolean" },
+        "hasProfilePhoto": { "type": "boolean" },
+        "photoUnlocked": { "type": "boolean" },
+        "university": { "type": "string" },
+        "department": { "type": "string" },
+        "district": { "type": "string" },
+        "area": { "type": "string" },
+        "subjects": { "type": "array", "items": { "type": "string" } },
+        "classes": { "type": "array", "items": { "type": "string" } },
+        "rating": { "type": "number" },
+        "totalRatings": { "type": "number" },
+        "hourlyRate": { "type": "number" },
+        "bio": { "type": "string" },
+        "privacySettings": { "type": "object" }
+      },
+      "required": ["id", "role", "name", "isVerified"]
+    },
+    "PublicReview": {
+      "title": "PublicReview",
+      "description": "Sanitized public rating projection with anonymized reviewer initials and zero session timestamps or avatars.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "tutorId": { "type": "string" },
+        "studentName": { "type": "string", "maxLength": 64 },
+        "rating": { "type": "number" },
+        "feedback": { "type": "string", "maxLength": 1000 },
+        "subject": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string" },
+        "isVerified": { "type": "boolean" }
+      },
+      "required": ["id", "tutorId", "studentName", "rating", "feedback", "subject"]
+    },
+    "PublicTuition": {
+      "title": "PublicTuition",
+      "description": "Sanitized public tuition circular projection (no studentId, studentName, studentProfileId, contact fields, or applicants).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string", "maxLength": 240 },
+        "subject": { "type": "string", "maxLength": 200 },
+        "studentClass": { "type": "string" },
+        "curriculum": { "type": "string" },
+        "mode": { "type": "string" },
+        "district": { "type": "string", "maxLength": 120 },
+        "area": { "type": "string" },
+        "salary": { "type": "number" },
+        "daysPerWeek": { "type": "number" },
+        "preferredTime": { "type": "string" },
+        "genderPreference": { "type": "string" },
+        "requirements": { "type": "string" },
+        "status": { "type": "string", "enum": ["active", "filled", "closed", "cancelled", "assigned", "pending"] },
+        "applicationCount": { "type": "number" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["id", "title", "subject", "district", "status"]
+    },
+    "TuitionApplication": {
+      "title": "TuitionApplication",
+      "description": "Tutor application subcollection document under /tuitions/{tuitionId}/applications/{tutorId}.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "tuitionId": { "type": "string" },
+        "tutorId": { "type": "string" },
+        "tutorName": { "type": "string" },
+        "tutorInstitution": { "type": "string" },
+        "tutorSubjects": { "type": "array", "items": { "type": "string" } },
+        "message": { "type": "string", "maxLength": 1000 },
+        "proposedRate": { "type": "number" },
+        "status": { "type": "string", "enum": ["submitted", "applied", "shortlisted", "trial_scheduled", "selected", "hired", "rejected", "accepted", "confirmed"] },
+        "appliedAt": { "type": "string" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" },
+        "trialDate": { "type": "string" },
+        "trialTime": { "type": "string" },
+        "trialStatus": { "type": "string" }
+      },
+      "required": ["id", "tuitionId", "tutorId", "status"]
+    },
+    "AbuseReport": {
+      "title": "AbuseReport",
+      "description": "User-submitted safety/harassment report stored for admin review.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "reporterId": { "type": "string" },
+        "reportedUserId": { "type": "string" },
+        "messageId": { "type": "string" },
+        "reason": { "type": "string", "maxLength": 500 },
+        "details": { "type": "string", "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["open", "reviewing", "resolved", "dismissed"] },
+        "adminNote": { "type": "string" },
+        "createdAt": { "type": "string" },
+        "updatedAt": { "type": "string" }
+      },
+      "required": ["id", "reporterId", "reportedUserId", "reason", "status", "createdAt"]
     },
     "StudentProfile": {
       "title": "StudentProfile",
@@ -110,7 +219,7 @@
         "bKashNumber": { "type": "string" },
         "amount": { "type": "number" },
         "transactionId": { "type": "string" },
-        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected", "cancelled"] },
         "date": { "type": "string" }
       },
       "required": ["id", "studentId", "tutorId", "amount", "transactionId", "status", "date"]
@@ -132,7 +241,7 @@
     },
     "Session": {
       "title": "Session",
-      "description": "A tutoring session record.",
+      "description": "A tutoring session record (strict participant and admin only access).",
       "type": "object",
       "properties": {
         "id": { "type": "string" },
@@ -160,17 +269,20 @@
     },
     "Withdrawal": {
       "title": "Withdrawal",
-      "description": "A tutor withdrawal request.",
+      "description": "A tutor withdrawal request linked atomically to user balance deduction.",
       "type": "object",
       "properties": {
         "id": { "type": "string" },
         "tutorId": { "type": "string" },
+        "tutorName": { "type": "string" },
         "amount": { "type": "number" },
         "bKashNumber": { "type": "string" },
+        "paymentMethod": { "type": "string", "enum": ["bkash", "nagad", "rocket", "bank"] },
         "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
-        "timestamp": { "type": "string" }
+        "timestamp": { "type": "string" },
+        "adminNote": { "type": "string" }
       },
-      "required": ["id", "tutorId", "amount", "bKashNumber", "status", "timestamp"]
+      "required": ["id", "tutorId", "amount", "bKashNumber", "paymentMethod", "status", "timestamp"]
     },
     "Notification": {
       "title": "Notification",
@@ -201,7 +313,8 @@
         "notes": { "type": "string" },
         "loggedAt": { "type": "string" },
         "reviewedAt": { "type": "string" },
-        "tutorNotes": { "type": "string" }
+        "tutorNotes": { "type": "string" },
+        "homework": { "type": "string" }
       },
       "required": ["id", "studentId", "tutorId", "date", "status", "subject", "loggedAt"]
     },
@@ -245,13 +358,13 @@
     },
     "Referral": {
       "title": "Referral",
-      "description": "Records user referrals, referee profiles, and reward allocations.",
+      "description": "Records user referrals, referee profiles, and admin-only reward allocations.",
       "type": "object",
       "properties": {
         "id": { "type": "string" },
         "referrerId": { "type": "string" },
         "referrerName": { "type": "string" },
-        "referrerRole": { "type": "string", "enum": ["student", "tutor"] },
+        "referrerRole": { "type": "string", "enum": ["student", "tutor", "admin"] },
         "refereeId": { "type": "string" },
         "refereeName": { "type": "string" },
         "refereeEmail": { "type": "string" },
@@ -281,10 +394,13 @@
     },
     "TuitionPost": {
       "title": "TuitionPost",
-      "description": "Public tuition circulars and student tutoring requirements.",
+      "description": "Private tuition record owned by a student/guardian (public discovery reads from /public_tuitions).",
       "type": "object",
       "properties": {
         "id": { "type": "string" },
+        "studentId": { "type": "string" },
+        "studentName": { "type": "string" },
+        "studentProfileId": { "type": "string" },
         "title": { "type": "string" },
         "subject": { "type": "string" },
         "studentClass": { "type": "string" },
@@ -292,11 +408,14 @@
         "area": { "type": "string" },
         "salary": { "type": "number" },
         "daysPerWeek": { "type": "number" },
-        "status": { "type": "string", "enum": ["active", "filled", "cancelled", "pending"] },
+        "status": { "type": "string", "enum": ["active", "filled", "closed", "cancelled", "assigned", "pending"] },
+        "selectedTutorId": { "type": "string" },
+        "selectedTutorName": { "type": "string" },
+        "applicationCount": { "type": "number" },
         "createdAt": { "type": "string" },
         "updatedAt": { "type": "string" }
       },
-      "required": ["id", "title", "subject", "district", "status"]
+      "required": ["studentId", "subject", "district", "status"]
     },
     "PrivateMedia": {
       "title": "PrivateMedia",
@@ -378,13 +497,29 @@
     }
   },
   "firestore": {
+    "/public_tutors/{tutorId}": {
+      "schema": "PublicTutor",
+      "description": "Sanitized public tutor directory projections (zero PII)"
+    },
+    "/public_reviews/{reviewId}": {
+      "schema": "PublicReview",
+      "description": "Sanitized public reviews with anonymized reviewer initials"
+    },
+    "/public_tuitions/{tuitionId}": {
+      "schema": "PublicTuition",
+      "description": "Sanitized public tuition circulars"
+    },
     "/tuitions/{tuitionId}": {
       "schema": "TuitionPost",
-      "description": "Public tuition circulars"
+      "description": "Private tuition records (owner and admin only)"
+    },
+    "/tuitions/{tuitionId}/applications/{tutorId}": {
+      "schema": "TuitionApplication",
+      "description": "Tutor application records isolated per tuition owner and applicant"
     },
     "/tuition_posts/{postId}": {
       "schema": "TuitionPost",
-      "description": "Public tuition posts"
+      "description": "Legacy private tuition posts (owner and admin only)"
     },
     "/download_attempts/{attemptId}": {
       "schema": "DownloadAttempt",
@@ -392,7 +527,7 @@
     },
     "/users/{userId}": {
       "schema": "User",
-      "description": "User profiles"
+      "description": "Private user profiles (owner and admin only)"
     },
     "/users/{userId}/private/{docId}": {
       "schema": "PrivateMedia",
@@ -410,13 +545,17 @@
       "schema": "Message",
       "description": "Chat messages"
     },
+    "/abuse_reports/{reportId}": {
+      "schema": "AbuseReport",
+      "description": "User harassment/abuse reports reviewed by admins"
+    },
     "/sessions/{sessionId}": {
       "schema": "Session",
-      "description": "Tutoring sessions"
+      "description": "Tutoring sessions (strict participant and admin access)"
     },
     "/withdrawals/{withdrawalId}": {
       "schema": "Withdrawal",
-      "description": "Withdrawal requests"
+      "description": "Withdrawal requests tied atomically to user balance"
     },
     "/notifications/{notificationId}": {
       "schema": "Notification",

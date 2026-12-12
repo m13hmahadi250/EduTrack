@@ -2,17 +2,19 @@ import React, { useState, useEffect, useMemo, useDeferredValue } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   collection,
+  collectionGroup,
   query,
+  where,
   orderBy,
   limit,
   onSnapshot,
   addDoc,
+  setDoc,
   updateDoc,
   deleteDoc,
   doc,
-  arrayUnion,
 } from 'firebase/firestore';
-import { db } from '../lib/firebase';
+import { auth, db } from '../lib/firebase';
 import { useAppStore, User } from '../store';
 import { useShallow } from 'zustand/react/shallow';
 import { BANGLADESH_DISTRICTS } from '../data/bangladeshData';
@@ -29,7 +31,7 @@ import {
   matchesTuitionClassFilter,
   normalizeDistrictAlias,
 } from '../../shared/tutorListing';
-import { canViewTutorPhoto } from '../../shared/tutorPrivacy';
+import { canViewTutorPhoto, pickPublicTuitionFields } from '../../shared/tutorPrivacy';
 import {
   calculateProfileCompletion,
   evaluateRoleMarketplaceAccess,
@@ -189,10 +191,66 @@ export default function TuitionMarketplaceHub({ mode, onMessageUser }: TuitionMa
     [isAdminPreview, adminPreviewRole, rawCurrentUser, rawStudentProfiles]
   );
 
-  const [tuitions, setTuitions] = useState<TuitionCircularRecord[]>([]);
+  const [publicTuitions, setPublicTuitions] = useState<TuitionCircularRecord[]>([]);
+  const [privateOwnedTuitions, setPrivateOwnedTuitions] = useState<TuitionCircularRecord[]>([]);
+  const [appsByTuitionId, setAppsByTuitionId] = useState<Record<string, TuitionApplicationItem[]>>({});
+  const [myAppsByTuitionId, setMyAppsByTuitionId] = useState<Record<string, TuitionApplicationItem>>({});
   const [loading, setLoading] = useState(true);
   const [tuitionsError, setTuitionsError] = useState<string | null>(null);
   const [tuitionsRetryCount, setTuitionsRetryCount] = useState(0);
+
+  const normalizeTuitionRow = React.useCallback((id: string, d: any, fallbackApps: TuitionApplicationItem[] = []): TuitionCircularRecord => {
+    const legacyApps = Array.isArray(d?.applications) ? d.applications : [];
+    const byTutor = new Map<string, TuitionApplicationItem>();
+    for (const la of legacyApps) {
+      if (la?.tutorId) byTutor.set(String(la.tutorId), la);
+    }
+    for (const sa of fallbackApps) {
+      if (sa?.tutorId) byTutor.set(String(sa.tutorId), sa);
+    }
+    return {
+      id,
+      studentId: d?.studentId || '',
+      studentName: d?.studentName || 'Guardian',
+      title: d?.title || `${d?.subject || 'Academic'} Tutor Needed in ${d?.district || 'Dhaka'}`,
+      subject: d?.subject || 'General Subjects',
+      studentClass: d?.studentClass || 'Standard Class',
+      curriculum: d?.curriculum || 'NCTB Bangla Medium',
+      mode: d?.mode || 'Home Tutoring',
+      district: d?.district || 'Dhaka',
+      area: d?.area || '',
+      salary: Number(d?.salary || 5000),
+      daysPerWeek: Number(d?.daysPerWeek || 3),
+      preferredTime: d?.preferredTime || 'Flexible',
+      genderPreference: d?.genderPreference || 'Any',
+      requirements: d?.requirements || d?.notes || '',
+      status: d?.status || 'active',
+      selectedTutorId: d?.selectedTutorId,
+      selectedTutorName: d?.selectedTutorName,
+      applications: Array.from(byTutor.values()),
+      createdAt: d?.createdAt || new Date().toISOString(),
+    };
+  }, []);
+
+  const tuitions = useMemo(() => {
+    const byId = new Map<string, TuitionCircularRecord>();
+    for (const pub of publicTuitions) {
+      const myApp = myAppsByTuitionId[pub.id];
+      const subApps = appsByTuitionId[pub.id];
+      const mergedApps = subApps || (myApp ? [myApp] : pub.applications || []);
+      byId.set(pub.id, { ...pub, applications: mergedApps });
+    }
+    for (const priv of privateOwnedTuitions) {
+      const subApps = appsByTuitionId[priv.id];
+      const merged = subApps
+        ? normalizeTuitionRow(priv.id, priv, subApps)
+        : priv;
+      byId.set(priv.id, merged);
+    }
+    return Array.from(byId.values()).sort((a, b) =>
+      String(b.createdAt || '').localeCompare(String(a.createdAt || ''))
+    );
+  }, [publicTuitions, privateOwnedTuitions, appsByTuitionId, myAppsByTuitionId, normalizeTuitionRow]);
 
   const userCompletion = useMemo(
     () => calculateProfileCompletion(currentUser, { studentProfiles }),
@@ -375,69 +433,216 @@ export default function TuitionMarketplaceHub({ mode, onMessageUser }: TuitionMa
     }
   }, [postForm, mode]);
 
-  // Real-time Firestore listener on `tuitions`
+  // 1. Public sanitized circular stream (`public_tuitions`) with `/api/public/tuitions` fallback
   useEffect(() => {
     setTuitionsError(null);
-    const q = query(collection(db, 'tuitions'), orderBy('createdAt', 'desc'), limit(120));
+    let cancelled = false;
+
+    const loadPublicApiFallback = async () => {
+      try {
+        const res = await fetch('/api/public/tuitions?limit=120', {
+          headers: { Accept: 'application/json' },
+        });
+        if (!res.ok || cancelled) return;
+        const payload = await res.json().catch(() => ({}));
+        if (!cancelled && Array.isArray(payload?.tuitions)) {
+          setPublicTuitions(
+            payload.tuitions.map((row: any) => normalizeTuitionRow(row.id, { ...row, studentId: '' }))
+          );
+          setTuitionsError(null);
+          setLoading(false);
+        }
+      } catch {
+        if (!cancelled) setLoading(false);
+      }
+    };
+
+    const q = query(collection(db, 'public_tuitions'), orderBy('createdAt', 'desc'), limit(120));
     const unsub = onSnapshot(
       q,
       (snapshot) => {
-        const list: TuitionCircularRecord[] = snapshot.docs.map((docSnap) => {
-          const d = docSnap.data();
-          return {
-            id: docSnap.id,
-            studentId: d.studentId || '',
-            studentName: d.studentName || 'Guardian',
-            title: d.title || `${d.subject || 'Academic'} Tutor Needed in ${d.district || 'Dhaka'}`,
-            subject: d.subject || 'General Subjects',
-            studentClass: d.studentClass || 'Standard Class',
-            curriculum: d.curriculum || 'NCTB Bangla Medium',
-            mode: d.mode || 'Home Tutoring',
-            district: d.district || 'Dhaka',
-            area: d.area || '',
-            salary: Number(d.salary || 5000),
-            daysPerWeek: Number(d.daysPerWeek || 3),
-            preferredTime: d.preferredTime || 'Flexible',
-            genderPreference: d.genderPreference || 'Any',
-            requirements: d.requirements || d.notes || '',
-            status: d.status || 'active',
-            selectedTutorId: d.selectedTutorId,
-            selectedTutorName: d.selectedTutorName,
-            applications: Array.isArray(d.applications) ? d.applications : [],
-            createdAt: d.createdAt || new Date().toISOString(),
-          };
-        });
-        setTuitions(list);
-        setTuitionsError(null);
-        setLoading(false);
+        if (cancelled) return;
+        const list = snapshot.docs.map((docSnap) =>
+          normalizeTuitionRow(docSnap.id, { ...docSnap.data(), studentId: '' })
+        );
+        if (list.length === 0) {
+          loadPublicApiFallback();
+        } else {
+          setPublicTuitions(list);
+          setTuitionsError(null);
+          setLoading(false);
+        }
       },
       (err) => {
-        console.warn('Error listening to tuitions collection:', err);
-        setTuitionsError('Unable to load tuition circulars right now. Please retry.');
+        console.warn('Public tuition stream fallback activated:', err?.message || err);
+        loadPublicApiFallback();
+      }
+    );
+    return () => {
+      cancelled = true;
+      unsub();
+    };
+  }, [tuitionsRetryCount, normalizeTuitionRow]);
+
+  // 2. Owner/Admin private `tuitions` stream + subcollection `/tuitions/{tid}/applications` listeners
+  useEffect(() => {
+    if (!currentUser?.id || (mode !== 'student' && mode !== 'admin')) {
+      setPrivateOwnedTuitions([]);
+      return;
+    }
+
+    const q =
+      mode === 'admin' && currentUser.role === 'admin'
+        ? query(collection(db, 'tuitions'), orderBy('createdAt', 'desc'), limit(120))
+        : query(collection(db, 'tuitions'), where('studentId', '==', currentUser.id), limit(60));
+
+    const subUnsubs = new Map<string, () => void>();
+    const unsubTuitions = onSnapshot(
+      q,
+      (snapshot) => {
+        const ownedList = snapshot.docs.map((docSnap) =>
+          normalizeTuitionRow(docSnap.id, docSnap.data())
+        );
+        setPrivateOwnedTuitions(ownedList);
+        setLoading(false);
+
+        const activeIds = new Set(ownedList.map((t) => t.id));
+        for (const [tid, stopSub] of subUnsubs.entries()) {
+          if (!activeIds.has(tid)) {
+            stopSub();
+            subUnsubs.delete(tid);
+          }
+        }
+        for (const t of ownedList) {
+          if (!subUnsubs.has(t.id)) {
+            const unsubSub = onSnapshot(
+              collection(db, 'tuitions', t.id, 'applications'),
+              (appSnap) => {
+                const subList = appSnap.docs.map((d) => ({
+                  ...d.data(),
+                  tutorId: d.data()?.tutorId || d.id,
+                  createdAt: d.data()?.createdAt || d.data()?.appliedAt || new Date().toISOString(),
+                })) as TuitionApplicationItem[];
+                setAppsByTuitionId((prev) => ({ ...prev, [t.id]: subList }));
+              },
+              () => {}
+            );
+            subUnsubs.set(t.id, unsubSub);
+          }
+        }
+      },
+      () => {
         setLoading(false);
       }
     );
-    return () => unsub();
-  }, [tuitionsRetryCount]);
+
+    return () => {
+      unsubTuitions();
+      for (const stopSub of subUnsubs.values()) stopSub();
+      subUnsubs.clear();
+    };
+  }, [currentUser?.id, currentUser?.role, mode, tuitionsRetryCount, normalizeTuitionRow]);
+
+  // 3. Tutor-owned applications stream (`collectionGroup('applications')` + `/api/tuitions/my-applications`)
+  useEffect(() => {
+    if (!currentUser?.id || mode !== 'tutor') {
+      setMyAppsByTuitionId({});
+      return;
+    }
+    let cancelled = false;
+
+    const loadMyAppsApi = async () => {
+      try {
+        if (!auth.currentUser || auth.currentUser.uid !== currentUser.id) return;
+        const idToken = await auth.currentUser.getIdToken();
+        const res = await fetch('/api/tuitions/my-applications', {
+          headers: { Authorization: `Bearer ${idToken}`, Accept: 'application/json' },
+        });
+        if (!res.ok || cancelled) return;
+        const data = await res.json().catch(() => ({}));
+        if (!cancelled && Array.isArray(data?.applications)) {
+          const nextMap: Record<string, TuitionApplicationItem> = {};
+          const extraPublic: TuitionCircularRecord[] = [];
+          for (const appRow of data.applications) {
+            const tid = String(appRow.tuitionId || '');
+            if (!tid) continue;
+            nextMap[tid] = {
+              ...appRow,
+              tutorId: appRow.tutorId || currentUser.id,
+              createdAt: appRow.createdAt || appRow.appliedAt || new Date().toISOString(),
+            } as TuitionApplicationItem;
+            if (appRow.tuition) {
+              extraPublic.push(normalizeTuitionRow(tid, { ...appRow.tuition, studentId: '' }));
+            }
+          }
+          setMyAppsByTuitionId((prev) => ({ ...nextMap, ...prev }));
+          if (extraPublic.length > 0) {
+            setPublicTuitions((prev) => {
+              const existingIds = new Set(prev.map((p) => p.id));
+              const additions = extraPublic.filter((ep) => !existingIds.has(ep.id));
+              return additions.length > 0 ? [...prev, ...additions] : prev;
+            });
+          }
+        }
+      } catch {
+        // Non-blocking fallback
+      }
+    };
+
+    const q = query(
+      collectionGroup(db, 'applications'),
+      where('tutorId', '==', currentUser.id),
+      limit(100)
+    );
+    const unsub = onSnapshot(
+      q,
+      (snapshot) => {
+        if (cancelled) return;
+        const nextMap: Record<string, TuitionApplicationItem> = {};
+        snapshot.docs.forEach((docSnap) => {
+          const tid = docSnap.ref.parent.parent?.id || String(docSnap.data()?.tuitionId || '');
+          if (!tid) return;
+          const d = docSnap.data();
+          nextMap[tid] = {
+            ...d,
+            tutorId: d.tutorId || currentUser.id,
+            createdAt: d.createdAt || d.appliedAt || new Date().toISOString(),
+          } as TuitionApplicationItem;
+        });
+        setMyAppsByTuitionId(nextMap);
+      },
+      () => {
+        loadMyAppsApi();
+      }
+    );
+
+    loadMyAppsApi();
+    return () => {
+      cancelled = true;
+      unsub();
+    };
+  }, [currentUser?.id, mode, tuitionsRetryCount, normalizeTuitionRow]);
 
   // Student's own posted tuition circulars
   const myStudentPosts = useMemo(() => {
     if (!currentUser) return [];
-    return tuitions.filter((t) => t.studentId === currentUser.id);
-  }, [tuitions, currentUser]);
+    return privateOwnedTuitions
+      .filter((t) => t.studentId === currentUser.id)
+      .map((t) => (appsByTuitionId[t.id] ? normalizeTuitionRow(t.id, t, appsByTuitionId[t.id]) : t));
+  }, [privateOwnedTuitions, appsByTuitionId, currentUser, normalizeTuitionRow]);
 
   // Tutor's submitted applications across all tuition circulars
   const myTutorApplications = useMemo(() => {
     if (!currentUser) return [];
     const results: Array<{ tuition: TuitionCircularRecord; myApp: TuitionApplicationItem }> = [];
     tuitions.forEach((t) => {
-      const found = t.applications?.find((a) => a.tutorId === currentUser.id);
+      const found = myAppsByTuitionId[t.id] || t.applications?.find((a) => a.tutorId === currentUser.id);
       if (found) {
         results.push({ tuition: t, myApp: found });
       }
     });
     return results;
-  }, [tuitions, currentUser]);
+  }, [tuitions, myAppsByTuitionId, currentUser]);
 
   // Filtered open tuitions for browsing
   const filteredTuitions = useMemo(() => {
@@ -582,7 +787,8 @@ export default function TuitionMarketplaceHub({ mode, onMessageUser }: TuitionMa
       }`;
 
       const selectedChild = studentProfiles.find((p) => p.id === selectedChildProfileId);
-      const createdTuitionDoc = await addDoc(collection(db, 'tuitions'), {
+      const nowIso = new Date().toISOString();
+      const newTuitionPayload = {
         studentId: currentUser.id,
         studentName: selectedChild?.studentName || currentUser.studentName || currentUser.name || 'Guardian',
         ...(selectedChild ? { studentProfileId: selectedChild.id } : {}),
@@ -598,10 +804,27 @@ export default function TuitionMarketplaceHub({ mode, onMessageUser }: TuitionMa
         genderPreference: postForm.genderPreference,
         salary: Number(postForm.salary) || 5000,
         requirements: postForm.requirements.trim() || 'Looking for a punctual, verified tutor.',
-        status: 'active',
-        applications: [],
-        createdAt: new Date().toISOString(),
-      });
+        status: 'active' as const,
+        createdAt: nowIso,
+      };
+      const createdTuitionDoc = await addDoc(collection(db, 'tuitions'), newTuitionPayload);
+
+      const publicProjection = pickPublicTuitionFields(newTuitionPayload, createdTuitionDoc.id);
+      if (publicProjection) {
+        await setDoc(doc(db, 'public_tuitions', createdTuitionDoc.id), publicProjection).catch(() => {});
+        if (auth.currentUser) {
+          auth.currentUser
+            .getIdToken()
+            .then((idToken) =>
+              fetch('/api/public-projections/sync', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${idToken}` },
+                body: JSON.stringify({ type: 'tuition', tuitionId: createdTuitionDoc.id }),
+              })
+            )
+            .catch(() => {});
+        }
+      }
 
       const matchedTutors = matchTutorsForStudentNeed(
         users,
@@ -662,9 +885,9 @@ export default function TuitionMarketplaceHub({ mode, onMessageUser }: TuitionMa
       return;
     }
 
-    const alreadyApplied = applyingTuition.applications?.some(
-      (a) => a.tutorId === currentUser.id
-    );
+    const alreadyApplied =
+      Boolean(myAppsByTuitionId[applyingTuition.id]) ||
+      applyingTuition.applications?.some((a) => a.tutorId === currentUser.id);
     if (alreadyApplied) {
       setFeedbackBanner({
         type: 'error',
@@ -676,6 +899,10 @@ export default function TuitionMarketplaceHub({ mode, onMessageUser }: TuitionMa
 
     setIsSubmittingApp(true);
     try {
+      const nowIso = new Date().toISOString();
+      const noteContent =
+        applicationNote.trim() ||
+        `Assalamu Alaikum, I am experienced in teaching ${applyingTuition.subject} for ${applyingTuition.studentClass} and would love to conduct a trial session.`;
       const newApp: TuitionApplicationItem = {
         tutorId: currentUser.id,
         tutorName: currentUser.name,
@@ -684,16 +911,56 @@ export default function TuitionMarketplaceHub({ mode, onMessageUser }: TuitionMa
         tutorExperience: currentUser.experience || '',
         tutorIsVerified: Boolean(currentUser.isVerified),
         proposedRate: Number(proposedRate) || applyingTuition.salary,
-        message:
-          applicationNote.trim() ||
-          `Assalamu Alaikum, I am experienced in teaching ${applyingTuition.subject} for ${applyingTuition.studentClass} and would love to conduct a trial session.`,
+        message: noteContent,
         status: 'submitted',
-        createdAt: new Date().toISOString(),
+        createdAt: nowIso,
       };
 
-      await updateDoc(doc(db, 'tuitions', applyingTuition.id), {
-        applications: arrayUnion(newApp),
-      });
+      let submittedViaApi = false;
+      if (auth.currentUser) {
+        try {
+          const idToken = await auth.currentUser.getIdToken();
+          const res = await fetch(`/api/tuitions/${encodeURIComponent(applyingTuition.id)}/apply`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${idToken}`,
+            },
+            body: JSON.stringify({
+              proposedRate: newApp.proposedRate,
+              message: newApp.message,
+            }),
+          });
+          if (res.ok) {
+            submittedViaApi = true;
+          } else if (res.status === 400 || res.status === 401 || res.status === 403 || res.status === 404) {
+            const errJson = await res.json().catch(() => ({}));
+            throw new Error(errJson?.error || 'Could not submit application.');
+          }
+        } catch (apiErr: any) {
+          if (
+            apiErr instanceof Error &&
+            !apiErr.message.toLowerCase().includes('fetch') &&
+            !apiErr.message.toLowerCase().includes('network')
+          ) {
+            throw apiErr;
+          }
+        }
+      }
+
+      if (!submittedViaApi) {
+        await setDoc(doc(db, 'tuitions', applyingTuition.id, 'applications', currentUser.id), {
+          ...newApp,
+          id: currentUser.id,
+          tuitionId: applyingTuition.id,
+          appliedAt: nowIso,
+        });
+      }
+
+      setMyAppsByTuitionId((prev) => ({
+        ...prev,
+        [applyingTuition.id]: newApp,
+      }));
 
       sendWorkflowEmailNotification({
         eventType: 'tuition_application_received',
@@ -776,34 +1043,75 @@ export default function TuitionMarketplaceHub({ mode, onMessageUser }: TuitionMa
         normalizedTrialIso = candidateIso;
       }
 
-      const updatedApps = tuition.applications.map((app) => {
-        if (app.tutorId === targetTutorId) {
-          return {
-            ...app,
-            status: newStatus,
-            ...(normalizedTrialIso
-              ? {
-                  trialDate: normalizedTrialIso,
-                  trialStatus: 'proposed_by_student' as TrialScheduleStatus,
-                }
-              : {}),
-            updatedAt: new Date().toISOString(),
-          };
-        }
-        return app;
-      });
-
-      const docPayload: Record<string, any> = {
-        applications: updatedApps,
+      const nowIso = new Date().toISOString();
+      const nextAppPatch: Record<string, any> = {
+        status: newStatus,
+        ...(normalizedTrialIso
+          ? {
+              trialDate: normalizedTrialIso,
+              trialStatus: 'proposed_by_student' as TrialScheduleStatus,
+            }
+          : {}),
+        updatedAt: nowIso,
       };
 
-      if (newStatus === 'selected') {
-        docPayload.status = 'assigned';
-        docPayload.selectedTutorId = targetTutorId;
-        docPayload.selectedTutorName = targetApp.tutorName;
+      let handledByApi = false;
+      if (auth.currentUser) {
+        try {
+          const idToken = await auth.currentUser.getIdToken();
+          const res = await fetch(
+            `/api/tuitions/${encodeURIComponent(tuition.id)}/applications/${encodeURIComponent(targetTutorId)}/status`,
+            {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${idToken}`,
+              },
+              body: JSON.stringify(nextAppPatch),
+            }
+          );
+          if (res.ok) handledByApi = true;
+        } catch {
+          // Fall back to Firestore subcollection write
+        }
       }
 
-      await updateDoc(doc(db, 'tuitions', tuition.id), docPayload);
+      if (!handledByApi) {
+        await setDoc(
+          doc(db, 'tuitions', tuition.id, 'applications', targetTutorId),
+          {
+            ...targetApp,
+            ...nextAppPatch,
+            id: targetTutorId,
+            tuitionId: tuition.id,
+          },
+          { merge: true }
+        );
+      }
+
+      if (newStatus === 'selected') {
+        const docPayload: Record<string, any> = {
+          status: 'assigned',
+          selectedTutorId: targetTutorId,
+          selectedTutorName: targetApp.tutorName,
+          updatedAt: nowIso,
+        };
+        await updateDoc(doc(db, 'tuitions', tuition.id), docPayload);
+        const pubProj = pickPublicTuitionFields({ ...tuition, ...docPayload }, tuition.id);
+        if (pubProj) {
+          await setDoc(doc(db, 'public_tuitions', tuition.id), pubProj).catch(() => {});
+        }
+      }
+
+      setAppsByTuitionId((prev) => {
+        const existingList = prev[tuition.id] || tuition.applications || [];
+        return {
+          ...prev,
+          [tuition.id]: existingList.map((app) =>
+            app.tutorId === targetTutorId ? { ...app, ...nextAppPatch } : app
+          ),
+        };
+      });
 
       // Sync Session record & dispatch smart email notifications
       if (newStatus === 'shortlisted') {
@@ -950,18 +1258,67 @@ export default function TuitionMarketplaceHub({ mode, onMessageUser }: TuitionMa
             ? 'rescheduled_by_tutor'
             : 'cancelled';
 
-      const updatedApps = tuition.applications.map((app) => {
-        if (app.tutorId !== targetTutorId) return app;
-        return {
-          ...app,
-          trialStatus: nextTrialStatus,
-          ...(nextTrialIso ? { trialDate: nextTrialIso } : {}),
-          updatedAt: new Date().toISOString(),
-        };
-      });
+      const targetApp = (myAppsByTuitionId[tuition.id]?.tutorId === targetTutorId
+        ? myAppsByTuitionId[tuition.id]
+        : tuition.applications?.find((a) => a.tutorId === targetTutorId)) || null;
+      const nowIso = new Date().toISOString();
+      const trialPatch = {
+        status: targetApp?.status || 'trial_scheduled',
+        trialStatus: nextTrialStatus,
+        ...(nextTrialIso ? { trialDate: nextTrialIso } : {}),
+        ...(action === 'confirm' ? { trialConfirmedByTutor: true } : {}),
+        updatedAt: nowIso,
+      };
 
-      await updateDoc(doc(db, 'tuitions', tuition.id), {
-        applications: updatedApps,
+      let trialHandledByApi = false;
+      if (auth.currentUser) {
+        try {
+          const idToken = await auth.currentUser.getIdToken();
+          const res = await fetch(
+            `/api/tuitions/${encodeURIComponent(tuition.id)}/applications/${encodeURIComponent(targetTutorId)}/status`,
+            {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${idToken}`,
+              },
+              body: JSON.stringify(trialPatch),
+            }
+          );
+          if (res.ok) trialHandledByApi = true;
+        } catch {
+          // Fall back to direct subcollection write
+        }
+      }
+
+      if (!trialHandledByApi) {
+        await setDoc(
+          doc(db, 'tuitions', tuition.id, 'applications', targetTutorId),
+          {
+            ...(targetApp || {}),
+            ...trialPatch,
+            id: targetTutorId,
+            tuitionId: tuition.id,
+            tutorId: targetTutorId,
+          },
+          { merge: true }
+        );
+      }
+
+      if (myAppsByTuitionId[tuition.id]?.tutorId === targetTutorId) {
+        setMyAppsByTuitionId((prev) => ({
+          ...prev,
+          [tuition.id]: { ...prev[tuition.id], ...trialPatch },
+        }));
+      }
+      setAppsByTuitionId((prev) => {
+        const list = prev[tuition.id] || tuition.applications || [];
+        return {
+          ...prev,
+          [tuition.id]: list.map((app) =>
+            app.tutorId === targetTutorId ? { ...app, ...trialPatch } : app
+          ),
+        };
       });
 
       const linkedSession = sessions.find(
@@ -1022,7 +1379,11 @@ export default function TuitionMarketplaceHub({ mode, onMessageUser }: TuitionMa
       return;
     }
     try {
-      await updateDoc(doc(db, 'tuitions', tuition.id), { status: nextStatus });
+      await updateDoc(doc(db, 'tuitions', tuition.id), { status: nextStatus, updatedAt: new Date().toISOString() });
+      const pubProj = pickPublicTuitionFields({ ...tuition, status: nextStatus }, tuition.id);
+      if (pubProj) {
+        await setDoc(doc(db, 'public_tuitions', tuition.id), pubProj).catch(() => {});
+      }
       setFeedbackBanner({
         type: 'success',
         text: `Tuition circular marked as ${nextStatus}.`,
@@ -1043,6 +1404,7 @@ export default function TuitionMarketplaceHub({ mode, onMessageUser }: TuitionMa
     }
     try {
       await deleteDoc(doc(db, 'tuitions', tuitionId));
+      await deleteDoc(doc(db, 'public_tuitions', tuitionId)).catch(() => {});
       setFeedbackBanner({
         type: 'success',
         text: 'Tuition circular removed.',
