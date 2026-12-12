@@ -4,7 +4,7 @@ import 'leaflet/dist/leaflet.css';
 import { User, useAppStore } from '../../store';
 import { BANGLADESH_DISTRICTS, BANGLADESH_DIVISIONS, BANGLADESH_DIV_TO_DIST, BANGLADESH_THANAS } from '../../data/bangladeshData';
 import { getCoordinatesForLocation } from '../../utils/geocoding';
-import { formatJoinDate } from './AdminUserDirectory';
+import { formatJoinDate } from '../../utils/dateFormat';
 import UserAvatar from '../UserAvatar';
 import { getTutorVerificationStatus } from '../../../shared/profileCompletion';
 import {

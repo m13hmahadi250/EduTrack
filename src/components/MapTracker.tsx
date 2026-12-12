@@ -6,6 +6,7 @@ import 'leaflet.markercluster/dist/MarkerCluster.Default.css';
 import 'leaflet-routing-machine';
 import 'leaflet-routing-machine/dist/leaflet-routing-machine.css';
 import { useAppStore } from '../store';
+import { useShallow } from 'zustand/react/shallow';
 import { ZoomIn, ZoomOut, Focus, Navigation, MapPin, Crosshair, Route } from 'lucide-react';
 import { getCurrentAccuratePosition, watchAccuratePosition } from '../utils/geocoding';
 import UserAvatar, { getAvatarInitials, isValidAvatarUrl } from './UserAvatar';
@@ -203,7 +204,12 @@ function CustomMapHUD({
   activeLayer: MapLayerPresetId;
   onSelectLayer: (layer: MapLayerPresetId) => void;
 }) {
-  const { currentUser, updateLocation } = useAppStore();
+  const { currentUser, updateLocation } = useAppStore(
+    useShallow((s) => ({
+      currentUser: s.currentUser,
+      updateLocation: s.updateLocation,
+    }))
+  );
   const [isSyncing, setIsSyncing] = useState(false);
   const [gpsError, setGpsError] = useState<string | null>(null);
 
@@ -409,7 +415,13 @@ const MapTracker = memo(({
   tutors,
   students 
 }: MapTrackerProps) => {
-  const { theme, currentUser, updateLocation } = useAppStore();
+  const { theme, currentUser, updateLocation } = useAppStore(
+    useShallow((s) => ({
+      theme: s.theme,
+      currentUser: s.currentUser,
+      updateLocation: s.updateLocation,
+    }))
+  );
 
   const [selectedTutorId, setSelectedTutorId] = useState<string | null>(null);
   const [isPinningMode, setIsPinningMode] = useState(false);

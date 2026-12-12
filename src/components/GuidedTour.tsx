@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { ChevronLeft, ChevronRight, Compass, X } from 'lucide-react';
 import { useAppStore } from '../store';
+import { useShallow } from 'zustand/react/shallow';
 import ModalPortal from './ModalPortal';
 import {
   TourTargetRect,
@@ -138,7 +139,13 @@ function usePrefersReducedMotion(): boolean {
 }
 
 export default function GuidedTour() {
-  const { currentUser, isInitialized, updateQuickStartTourState } = useAppStore();
+  const { currentUser, isInitialized, updateQuickStartTourState } = useAppStore(
+    useShallow((s) => ({
+      currentUser: s.currentUser,
+      isInitialized: s.isInitialized,
+      updateQuickStartTourState: s.updateQuickStartTourState,
+    }))
+  );
   const location = useLocation();
   const navigate = useNavigate();
   const prefersReducedMotion = usePrefersReducedMotion();

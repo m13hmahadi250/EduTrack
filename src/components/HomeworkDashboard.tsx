@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { useAppStore, HomeworkAssignment, User } from '../store';
+import { useShallow } from 'zustand/react/shallow';
 import { 
   BookOpen, Plus, FileText, Calendar, CheckCircle2, AlertCircle, 
   Trash2, Download, Eye, ExternalLink, Send, ArrowRight, X, 
@@ -20,7 +21,18 @@ export default function HomeworkDashboard() {
     submitHomeworkCompletion, 
     reviewHomeworkAssignment, 
     deleteHomeworkAssignment 
-  } = useAppStore();
+  } = useAppStore(
+    useShallow((s) => ({
+      currentUser: s.currentUser,
+      users: s.users,
+      sessions: s.sessions,
+      homeworkAssignments: s.homeworkAssignments,
+      createHomeworkAssignment: s.createHomeworkAssignment,
+      submitHomeworkCompletion: s.submitHomeworkCompletion,
+      reviewHomeworkAssignment: s.reviewHomeworkAssignment,
+      deleteHomeworkAssignment: s.deleteHomeworkAssignment,
+    }))
+  );
 
   // Navigation & Filtering
   const [filter, setFilter] = useState<'all' | 'assigned' | 'submitted' | 'completed' | 'revision'>('all');

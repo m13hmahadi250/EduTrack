@@ -1,6 +1,7 @@
 import React, { memo } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useAppStore } from '../store';
+import { useShallow } from 'zustand/react/shallow';
 import { Logo } from './Logo';
 import { motion } from 'motion/react';
 import { prefetchPage } from '../utils/prefetch';
@@ -40,7 +41,26 @@ interface SidebarProps {
 }
 
 const Sidebar = memo(({ onClose }: SidebarProps) => {
-  const { currentUser, adminPreviewRole, adminPreviewTutorVerified, messages, logout, theme, toggleTheme } = useAppStore();
+  const { currentUser, adminPreviewRole, adminPreviewTutorVerified, logout, theme, toggleTheme } = useAppStore(
+    useShallow((s) => ({
+      currentUser: s.currentUser,
+      adminPreviewRole: s.adminPreviewRole,
+      adminPreviewTutorVerified: s.adminPreviewTutorVerified,
+      logout: s.logout,
+      theme: s.theme,
+      toggleTheme: s.toggleTheme,
+    }))
+  );
+  const rawUnreadMessages = useAppStore((s) => {
+    const uid = s.currentUser?.id;
+    if (!uid) return 0;
+    let count = 0;
+    for (let i = 0; i < s.messages.length; i++) {
+      const m = s.messages[i];
+      if (m && m.receiverId === uid && !m.isRead) count++;
+    }
+    return count;
+  });
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -54,9 +74,7 @@ const Sidebar = memo(({ onClose }: SidebarProps) => {
       : 'student'
     : currentUser.role;
 
-  const totalUnreadMessages = isPreview
-    ? 0
-    : messages.filter(m => m.receiverId === currentUser.id && !m.isRead).length;
+  const totalUnreadMessages = isPreview ? 0 : rawUnreadMessages;
 
   const isAdmin = effectiveRole === 'admin';
   const isTutor = effectiveRole === 'tutor';
@@ -170,10 +188,10 @@ const Sidebar = memo(({ onClose }: SidebarProps) => {
                     else if (currentUser?.role === 'student') prefetchPage('StudentDashboard');
                   }
                 }}
-                className={`w-full flex items-center gap-3 px-4 py-2.5 rounded-2xl transition-colors duration-150 active:scale-[0.985] group relative cursor-pointer z-10 ${
+                className={`w-full min-h-[42px] flex items-center gap-3 px-4 py-2.5 rounded-2xl transition-colors duration-150 active:scale-[0.985] group relative cursor-pointer z-10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0D5BFF]/60 ${
                   active
                     ? 'text-white font-bold'
-                    : 'text-[#0B132B]/85 dark:text-slate-200 hover:bg-white/55 dark:hover:bg-white/[0.06] hover:text-[#0D5BFF] dark:hover:text-white font-semibold'
+                    : 'text-[#0B132B]/90 dark:text-slate-200 hover:bg-white/65 dark:hover:bg-white/[0.07] hover:text-[#0D5BFF] dark:hover:text-white font-semibold'
                 }`}
               >
                 {active && (
@@ -194,7 +212,7 @@ const Sidebar = memo(({ onClose }: SidebarProps) => {
                   {item.label}
                 </span>
                 {item.badge > 0 && (
-                  <span className="bg-[#E51275] text-white text-[10px] font-bold px-2 py-0.5 rounded-full shadow-xs">
+                  <span className="bg-[#E51275] text-white text-[10px] font-bold px-2 py-0.5 rounded-full shadow-xs tabular-nums">
                     {item.badge}
                   </span>
                 )}

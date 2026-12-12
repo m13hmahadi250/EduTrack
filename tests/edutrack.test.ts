@@ -2482,7 +2482,7 @@ async function runTests() {
           assert.equal(Array.isArray(vercelConfig.headers), true, "vercel.json must configure Cache-Control headers");
 
           // Service Worker checks Content-Type before caching JS/CSS chunks so HTML fallbacks never poison cache
-          assert.equal(swSource.includes("edutrack-app-v6"), true);
+          assert.equal(/edutrack-app-v[67]/.test(swSource), true);
           assert.equal(swSource.includes("isValidCodeMime"), true);
           assert.equal(swSource.includes("Stale chunk not found"), true);
 
@@ -7015,6 +7015,66 @@ async function runTests() {
           } finally {
             await new Promise<void>((resolve) => uSrv.server.close(() => resolve()));
           }
+        });
+
+        console.log("\n--- SECTION 36: Next-Generation UI/UX Refinement & Core Performance Optimizations ---");
+
+        await test("Font consolidation, zero render-blocking CSS @import, Liquid Glass polish & mobile GPU blur safeguards", () => {
+          const indexHtml = fs.readFileSync(path.resolve("index.html"), "utf-8");
+          const indexCss = fs.readFileSync(path.resolve("src/index.css"), "utf-8");
+
+          // Single consolidated Google Fonts stylesheet link with display=swap and zero duplicate CSS @import waterfall
+          const fontLinks = indexHtml.match(/https:\/\/fonts\.googleapis\.com\/css2\?/g) || [];
+          assert.equal(fontLinks.length, 1, "index.html should load Google Fonts in a single parallel stylesheet link");
+          assert.equal(indexCss.includes("@import url('https://fonts.googleapis.com"), false, "src/index.css must not have a render-blocking Google Fonts @import");
+
+          // Upgraded Liquid Glass, design tokens, tabular numbers, focus-visible ring, and mobile backdrop-filter cap
+          assert.equal(indexCss.includes("--brand-primary:"), true);
+          assert.equal(indexCss.includes(".edutrack-field"), true);
+          assert.equal(indexCss.includes("font-variant-numeric: tabular-nums"), true);
+          assert.equal(indexCss.includes(":focus-visible"), true);
+          assert.equal(indexCss.includes("@media (max-width: 767px)"), true);
+        });
+
+        await test("Bundle-splitting, lazy authenticated shell, unused recharts removal, SW immutable asset caching, and zero bare useAppStore() subscriptions", () => {
+          const viteConfig = fs.readFileSync(path.resolve("vite.config.ts"), "utf-8");
+          const appTsx = fs.readFileSync(path.resolve("src/App.tsx"), "utf-8");
+          const tutorDash = fs.readFileSync(path.resolve("src/pages/dashboard/TutorDashboard.tsx"), "utf-8");
+          const swJs = fs.readFileSync(path.resolve("public/sw.js"), "utf-8");
+          const dateFormatSrc = fs.readFileSync(path.resolve("src/utils/dateFormat.ts"), "utf-8");
+
+          // Rollup chunks isolate preload-helper and never merge all admin components into one eager chunk
+          assert.equal(viteConfig.includes("vite/preload-helper"), true);
+          assert.equal(viteConfig.includes("admin-components"), false);
+          assert.equal(viteConfig.includes("react-vendor"), true);
+          assert.equal(dateFormatSrc.includes("export const formatJoinDate"), true);
+
+          // App lazy-loads authenticated layout/notifiers and doesn't block public routes on !isInitialized
+          assert.equal(appTsx.includes("lazyWithRetry(() => import('./components/DashboardLayout')"), true);
+          assert.equal(appTsx.includes("lazyWithRetry(() => import('./components/GuidedTour')"), true);
+
+          // Unused recharts import stripped from TutorDashboard
+          assert.equal(tutorDash.includes('from "recharts"'), false);
+
+          // Service Worker v7 caches immutable /assets/* Cache-First with strict MIME guard
+          assert.equal(swJs.includes("edutrack-app-v7"), true);
+          assert.equal(swJs.includes("isImmutableHashedAsset"), true);
+
+          // Zero bare useAppStore() full-store subscriptions across src/
+          const walk = (dir: string): string[] => {
+            const entries = fs.readdirSync(dir, { withFileTypes: true });
+            const out: string[] = [];
+            for (const entry of entries) {
+              const full = path.join(dir, entry.name);
+              if (entry.isDirectory()) out.push(...walk(full));
+              else if (entry.name.endsWith(".ts") || entry.name.endsWith(".tsx")) out.push(full);
+            }
+            return out;
+          };
+          const bareStoreFiles = walk(path.resolve("src")).filter((f) =>
+            fs.readFileSync(f, "utf-8").includes("useAppStore()")
+          );
+          assert.deepEqual(bareStoreFiles, [], `Expected zero bare useAppStore() subscriptions, found: ${bareStoreFiles.join(", ")}`);
         });
       } finally {
         await new Promise<void>((resolve) => srvA.server.close(() => resolve()));

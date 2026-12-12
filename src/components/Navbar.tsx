@@ -12,6 +12,7 @@ import {
   Compass,
 } from 'lucide-react';
 import { useAppStore } from '../store';
+import { useShallow } from 'zustand/react/shallow';
 import { Logo } from './Logo';
 import { motion, AnimatePresence } from 'motion/react';
 import { prefetchPage } from '../utils/prefetch';
@@ -42,7 +43,24 @@ const getUserInitials = (fullName: string) => {
 };
 
 const Navbar = memo(() => {
-  const { currentUser, logout, theme, toggleTheme, messages } = useAppStore();
+  const { currentUser, logout, theme, toggleTheme } = useAppStore(
+    useShallow((s) => ({
+      currentUser: s.currentUser,
+      logout: s.logout,
+      theme: s.theme,
+      toggleTheme: s.toggleTheme,
+    }))
+  );
+  const unreadCount = useAppStore((s) => {
+    const uid = s.currentUser?.id;
+    if (!uid) return 0;
+    let count = 0;
+    for (let i = 0; i < s.messages.length; i++) {
+      const m = s.messages[i];
+      if (m && m.receiverId === uid && !m.isRead) count++;
+    }
+    return count;
+  });
   const navigate = useNavigate();
   const location = useLocation();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -51,10 +69,6 @@ const Navbar = memo(() => {
 
   useBackHandler(mobileMenuOpen, () => setMobileMenuOpen(false), 'nav-mobile-menu');
   useBackHandler(profileMenuOpen, () => setProfileMenuOpen(false), 'nav-profile-menu');
-
-  const unreadCount = currentUser
-    ? messages.filter(m => m.receiverId === currentUser.id && !m.isRead).length
-    : 0;
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
@@ -124,11 +138,11 @@ const Navbar = memo(() => {
             </div>
 
             {/* Center: Minimal, Professional Navigation Links with Smooth Sliding Indicator */}
-            <div className="hidden md:flex items-center space-x-5 lg:space-x-8 text-sm font-semibold text-slate-700 dark:text-slate-200">
+            <div className="hidden md:flex items-center space-x-5 lg:space-x-7 text-[13.5px] font-semibold text-slate-700 dark:text-slate-200">
             <Link
               to="/"
               onClick={(e) => handleSectionNavigation(e, '#top')}
-              className={`relative py-2 transition-colors duration-150 ${
+              className={`relative py-2 whitespace-nowrap shrink-0 transition-colors duration-150 ${
                 isNavActive('home')
                   ? 'text-[#0D5BFF] dark:text-blue-400 font-bold'
                   : 'text-slate-700 dark:text-slate-200 hover:text-[#0D5BFF] dark:hover:text-blue-400'
@@ -147,7 +161,7 @@ const Navbar = memo(() => {
             <Link
               to="/#find-tutors"
               onClick={(e) => handleSectionNavigation(e, '#find-tutors')}
-              className={`relative py-2 transition-colors duration-150 ${
+              className={`relative py-2 whitespace-nowrap shrink-0 transition-colors duration-150 ${
                 isNavActive('find')
                   ? 'text-[#0D5BFF] dark:text-blue-400 font-bold'
                   : 'text-slate-700 dark:text-slate-200 hover:text-[#0D5BFF] dark:hover:text-blue-400'
@@ -166,7 +180,7 @@ const Navbar = memo(() => {
             <Link
               to={currentUser?.role === 'tutor' ? '/dashboard' : '/signup?role=tutor'}
               onMouseEnter={() => prefetchPage('Signup')}
-              className={`relative py-2 transition-colors duration-150 ${
+              className={`relative py-2 whitespace-nowrap shrink-0 transition-colors duration-150 ${
                 isNavActive('become')
                   ? 'text-[#0D5BFF] dark:text-blue-400 font-bold'
                   : 'text-slate-700 dark:text-slate-200 hover:text-[#0D5BFF] dark:hover:text-blue-400'
@@ -185,7 +199,7 @@ const Navbar = memo(() => {
             <Link
               to="/#how-it-works"
               onClick={(e) => handleSectionNavigation(e, '#how-it-works')}
-              className={`relative py-2 transition-colors duration-150 ${
+              className={`relative py-2 whitespace-nowrap shrink-0 transition-colors duration-150 ${
                 isNavActive('how')
                   ? 'text-[#0D5BFF] dark:text-blue-400 font-bold'
                   : 'text-slate-700 dark:text-slate-200 hover:text-[#0D5BFF] dark:hover:text-blue-400'
@@ -204,7 +218,7 @@ const Navbar = memo(() => {
             <Link
               to="/#faq"
               onClick={(e) => handleSectionNavigation(e, '#faq')}
-              className={`relative py-2 transition-colors duration-150 ${
+              className={`relative py-2 whitespace-nowrap shrink-0 transition-colors duration-150 ${
                 isNavActive('help')
                   ? 'text-[#0D5BFF] dark:text-blue-400 font-bold'
                   : 'text-slate-700 dark:text-slate-200 hover:text-[#0D5BFF] dark:hover:text-blue-400'
@@ -314,11 +328,11 @@ const Navbar = memo(() => {
                           </span>
                         </div>
 
-                        <div className="py-1">
+                        <div className="py-1.5 px-1.5 space-y-0.5">
                           <Link
                             to="/dashboard"
                             onClick={() => setProfileMenuOpen(false)}
-                            className="flex items-center gap-2.5 px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-500/10 dark:hover:bg-white/[0.07] transition-colors"
+                            className="flex items-center gap-2.5 px-3 min-h-[40px] rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-500/10 dark:hover:bg-white/[0.07] hover:text-[#0D5BFF] dark:hover:text-white transition-colors"
                           >
                             <LayoutGrid className="w-4 h-4 text-[#0D5BFF] dark:text-blue-400" />
                             <span>Open Dashboard</span>
@@ -326,7 +340,7 @@ const Navbar = memo(() => {
                           <Link
                             to={currentUser.role === 'admin' ? '/dashboard/account' : '/dashboard/profile'}
                             onClick={() => setProfileMenuOpen(false)}
-                            className="flex items-center gap-2.5 px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-500/10 dark:hover:bg-white/[0.07] transition-colors"
+                            className="flex items-center gap-2.5 px-3 min-h-[40px] rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-500/10 dark:hover:bg-white/[0.07] hover:text-[#0D5BFF] dark:hover:text-white transition-colors"
                           >
                             <UserIcon className="w-4 h-4 text-slate-500 dark:text-slate-400" />
                             <span>My Profile</span>
@@ -334,14 +348,14 @@ const Navbar = memo(() => {
                           <Link
                             to="/messages"
                             onClick={() => setProfileMenuOpen(false)}
-                            className="flex items-center justify-between px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-500/10 dark:hover:bg-white/[0.07] transition-colors"
+                            className="flex items-center justify-between px-3 min-h-[40px] rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-500/10 dark:hover:bg-white/[0.07] hover:text-[#0D5BFF] dark:hover:text-white transition-colors"
                           >
                             <span className="flex items-center gap-2.5">
                               <MessageSquare className="w-4 h-4 text-slate-500 dark:text-slate-400" />
                               <span>Messages</span>
                             </span>
                             {unreadCount > 0 && (
-                              <span className="px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-[#E51275] text-white">
+                              <span className="px-1.5 py-0.5 text-[10px] font-bold rounded-full bg-[#E51275] text-white tabular-nums">
                                 {unreadCount}
                               </span>
                             )}
@@ -362,7 +376,7 @@ const Navbar = memo(() => {
                                   triggerTour();
                                 }
                               }}
-                              className="w-full flex items-center gap-2.5 px-4 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-500/10 dark:hover:bg-white/[0.07] transition-colors cursor-pointer text-left"
+                              className="w-full flex items-center gap-2.5 px-3 min-h-[40px] rounded-xl text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-blue-500/10 dark:hover:bg-white/[0.07] hover:text-[#0D5BFF] dark:hover:text-white transition-colors cursor-pointer text-left"
                             >
                               <Compass className="w-4 h-4 text-[#0D5BFF] dark:text-blue-400" />
                               <span>Quick Start Tour</span>
@@ -370,11 +384,11 @@ const Navbar = memo(() => {
                           )}
                         </div>
 
-                        <div className="border-t border-slate-900/10 dark:border-white/10 pt-1">
+                        <div className="border-t border-slate-900/10 dark:border-white/10 pt-1.5 px-1.5">
                           <button
                             type="button"
                             onClick={handleLogout}
-                            className="w-full flex items-center gap-2.5 px-4 py-2 text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 dark:hover:bg-rose-500/15 transition-colors cursor-pointer"
+                            className="w-full flex items-center gap-2.5 px-3 min-h-[40px] rounded-xl text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 dark:hover:bg-rose-500/15 transition-colors cursor-pointer"
                           >
                             <LogOut className="w-4 h-4" />
                             <span>Sign Out</span>
@@ -429,39 +443,39 @@ const Navbar = memo(() => {
               transition={{ duration: 0.2, ease: ROYAL_EASE }}
               className="liquid-glass-popover md:hidden absolute top-full left-0 right-0 mt-2 rounded-2xl max-h-[calc(100dvh-5.5rem)] overflow-y-auto border px-4 sm:px-5 py-4 sm:py-5"
             >
-            <div className="flex flex-col space-y-2.5 font-sans">
+            <div className="flex flex-col space-y-2 font-sans">
               <Link
                 to="/"
                 onClick={(e) => handleSectionNavigation(e, '#top')}
-                className="px-4 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 font-semibold text-sm text-slate-800 dark:text-slate-200 border border-slate-100 dark:border-slate-800"
+                className="min-h-[44px] flex items-center px-4 py-2.5 rounded-xl bg-slate-50/90 dark:bg-slate-900/65 font-semibold text-sm text-slate-800 dark:text-slate-100 border border-slate-200/75 dark:border-slate-800 hover:border-blue-300 dark:hover:border-blue-500/40 transition-colors"
               >
                 Home
               </Link>
               <Link
                 to="/#find-tutors"
                 onClick={(e) => handleSectionNavigation(e, '#find-tutors')}
-                className="px-4 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 font-semibold text-sm text-slate-800 dark:text-slate-200 border border-slate-100 dark:border-slate-800"
+                className="min-h-[44px] flex items-center px-4 py-2.5 rounded-xl bg-slate-50/90 dark:bg-slate-900/65 font-semibold text-sm text-slate-800 dark:text-slate-100 border border-slate-200/75 dark:border-slate-800 hover:border-blue-300 dark:hover:border-blue-500/40 transition-colors"
               >
                 Find a Tutor
               </Link>
               <Link
                 to={currentUser?.role === 'tutor' ? '/dashboard' : '/signup?role=tutor'}
                 onClick={() => setMobileMenuOpen(false)}
-                className="px-4 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 font-semibold text-sm text-slate-800 dark:text-slate-200 border border-slate-100 dark:border-slate-800"
+                className="min-h-[44px] flex items-center px-4 py-2.5 rounded-xl bg-slate-50/90 dark:bg-slate-900/65 font-semibold text-sm text-slate-800 dark:text-slate-100 border border-slate-200/75 dark:border-slate-800 hover:border-blue-300 dark:hover:border-blue-500/40 transition-colors"
               >
                 Become a Tutor
               </Link>
               <Link
                 to="/#how-it-works"
                 onClick={(e) => handleSectionNavigation(e, '#how-it-works')}
-                className="px-4 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 font-semibold text-sm text-slate-800 dark:text-slate-200 border border-slate-100 dark:border-slate-800"
+                className="min-h-[44px] flex items-center px-4 py-2.5 rounded-xl bg-slate-50/90 dark:bg-slate-900/65 font-semibold text-sm text-slate-800 dark:text-slate-100 border border-slate-200/75 dark:border-slate-800 hover:border-blue-300 dark:hover:border-blue-500/40 transition-colors"
               >
                 How It Works
               </Link>
               <Link
                 to="/#faq"
                 onClick={(e) => handleSectionNavigation(e, '#faq')}
-                className="px-4 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 font-semibold text-sm text-slate-800 dark:text-slate-200 border border-slate-100 dark:border-slate-800"
+                className="min-h-[44px] flex items-center px-4 py-2.5 rounded-xl bg-slate-50/90 dark:bg-slate-900/65 font-semibold text-sm text-slate-800 dark:text-slate-100 border border-slate-200/75 dark:border-slate-800 hover:border-blue-300 dark:hover:border-blue-500/40 transition-colors"
               >
                 Help
               </Link>
@@ -471,24 +485,24 @@ const Navbar = memo(() => {
                   <Link
                     to="/login"
                     onClick={() => setMobileMenuOpen(false)}
-                    className="w-full text-center py-3 bg-[#0D5BFF] text-white font-bold text-sm rounded-xl shadow-sm"
+                    className="w-full min-h-[44px] flex items-center justify-center py-3 bg-[#0D5BFF] hover:bg-[#0B4FE0] text-white font-bold text-sm rounded-xl shadow-sm transition-colors"
                   >
                     Sign In
                   </Link>
                   <Link
                     to="/signup"
                     onClick={() => setMobileMenuOpen(false)}
-                    className="w-full text-center py-3 bg-[#0B132B] dark:bg-white text-white dark:text-[#0B132B] font-bold text-sm rounded-xl"
+                    className="w-full min-h-[44px] flex items-center justify-center py-3 bg-[#0B132B] dark:bg-white text-white dark:text-[#0B132B] font-bold text-sm rounded-xl transition-colors"
                   >
                     Create Account
                   </Link>
                 </div>
               ) : (
-                <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex flex-col gap-2">
+                <div className="pt-2 border-t border-slate-200/75 dark:border-slate-800 flex flex-col gap-2">
                   <Link
                     to="/dashboard"
                     onClick={() => setMobileMenuOpen(false)}
-                    className="px-4 py-2.5 rounded-xl bg-[#0D5BFF]/10 text-[#0D5BFF] font-bold text-sm border border-[#0D5BFF]/30 flex items-center gap-2"
+                    className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#0D5BFF]/10 text-[#0D5BFF] dark:text-blue-300 font-bold text-sm border border-[#0D5BFF]/30 flex items-center gap-2"
                   >
                     <LayoutGrid className="w-4 h-4" />
                     <span>Dashboard ({currentUser.role})</span>
@@ -496,14 +510,19 @@ const Navbar = memo(() => {
                   <Link
                     to="/messages"
                     onClick={() => setMobileMenuOpen(false)}
-                    className="px-4 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 font-semibold text-sm text-slate-800 dark:text-slate-200 border border-slate-100 dark:border-slate-800"
+                    className="min-h-[44px] flex items-center justify-between px-4 py-2.5 rounded-xl bg-slate-50/90 dark:bg-slate-900/65 font-semibold text-sm text-slate-800 dark:text-slate-100 border border-slate-200/75 dark:border-slate-800"
                   >
-                    Messages {unreadCount > 0 ? `(${unreadCount})` : ''}
+                    <span>Messages</span>
+                    {unreadCount > 0 && (
+                      <span className="px-2 py-0.5 text-xs font-bold rounded-full bg-[#E51275] text-white tabular-nums">
+                        {unreadCount}
+                      </span>
+                    )}
                   </Link>
                   <button
                     type="button"
                     onClick={handleLogout}
-                    className="w-full text-left px-4 py-2.5 rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-400 font-bold text-sm border border-rose-500/20"
+                    className="w-full min-h-[44px] text-left px-4 py-2.5 rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-400 font-bold text-sm border border-rose-500/20 cursor-pointer"
                   >
                     Sign Out
                   </button>

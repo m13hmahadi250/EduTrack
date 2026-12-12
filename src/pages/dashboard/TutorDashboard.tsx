@@ -101,15 +101,6 @@ import ProfileCompletionGate from "../../components/ProfileCompletionGate";
 import { motion, AnimatePresence } from "motion/react";
 import { BANGLADESH_DISTRICTS, BANGLADESH_THANAS } from "../../data/bangladeshData";
 import { getCoordinatesForLocation, getCurrentAccuratePosition, watchAccuratePosition } from "../../utils/geocoding";
-import {
-  LineChart,
-  Line,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-} from "recharts";
 import { lazyWithRetry } from "../../utils/lazyWithRetry";
 import { AppErrorBoundary } from "../../components/AppErrorBoundary";
 

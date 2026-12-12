@@ -648,16 +648,42 @@ export default function TeacherProfile() {
 
   if (loading) {
     return (
-      <div className="relative min-h-screen bg-transparent flex items-center justify-center p-6">
+      <div className="relative min-h-screen bg-transparent py-8 sm:py-12 px-4 sm:px-6 lg:px-8" role="status" aria-label="Loading tutor profile">
         <AmbientBackground />
-        <div className="relative z-10 w-full max-w-md royal-surface rounded-3xl p-8 text-center space-y-4">
-          <div className="w-12 h-12 rounded-2xl border-4 border-slate-200 dark:border-slate-700 border-t-[#0D5BFF] animate-spin mx-auto" />
-          <h2 className="text-base font-bold text-[#0B132B] dark:text-white">
-            Loading Tutor Profile
-          </h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            Verifying availability and academic credentials...
-          </p>
+        <div className="relative z-10 max-w-5xl mx-auto space-y-6">
+          <div className="h-9 w-36 rounded-xl edutrack-shimmer" />
+          <div className="royal-surface rounded-3xl p-6 sm:p-8 space-y-6">
+            <div className="flex flex-col sm:flex-row items-start gap-5">
+              <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl edutrack-shimmer shrink-0" />
+              <div className="flex-1 w-full space-y-3 pt-1">
+                <div className="h-6 w-2/3 max-w-xs rounded-full edutrack-shimmer" />
+                <div className="h-4 w-1/2 max-w-[220px] rounded-full edutrack-shimmer opacity-80" />
+                <div className="flex flex-wrap gap-2 pt-1">
+                  <div className="h-6 w-24 rounded-full edutrack-shimmer opacity-75" />
+                  <div className="h-6 w-28 rounded-full edutrack-shimmer opacity-75" />
+                  <div className="h-6 w-20 rounded-full edutrack-shimmer opacity-75" />
+                </div>
+              </div>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-4 border-t border-slate-200/70 dark:border-slate-800">
+              {[1, 2, 3].map((i) => (
+                <div key={i} className="h-16 rounded-2xl edutrack-shimmer opacity-70" />
+              ))}
+            </div>
+          </div>
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <div className="lg:col-span-2 royal-surface rounded-3xl p-6 space-y-4">
+              <div className="h-5 w-44 rounded-full edutrack-shimmer" />
+              <div className="h-3.5 w-full rounded-full edutrack-shimmer opacity-75" />
+              <div className="h-3.5 w-5/6 rounded-full edutrack-shimmer opacity-65" />
+              <div className="h-3.5 w-2/3 rounded-full edutrack-shimmer opacity-60" />
+            </div>
+            <div className="royal-surface rounded-3xl p-6 space-y-4">
+              <div className="h-5 w-36 rounded-full edutrack-shimmer" />
+              <div className="h-11 w-full rounded-xl edutrack-shimmer opacity-80" />
+              <div className="h-11 w-full rounded-xl edutrack-shimmer opacity-65" />
+            </div>
+          </div>
         </div>
       </div>
     );

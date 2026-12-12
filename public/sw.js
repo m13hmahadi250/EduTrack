@@ -1,6 +1,6 @@
 // Service Worker for EduTrack Web Notifications & Offline Caching Strategy
-const CACHE_NAME = 'edutrack-app-v6';
-const DYNAMIC_CACHE = 'edutrack-dynamic-v6';
+const CACHE_NAME = 'edutrack-app-v7';
+const DYNAMIC_CACHE = 'edutrack-dynamic-v7';
 
 // Core app assets to pre-cache on install
 const PRECACHE_ASSETS = [
@@ -91,52 +91,69 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 2. Production JS & CSS bundles - Network-First with strict MIME-type verification
-  // NEVER cache an HTML fallback response as a .js or .css chunk!
+  // 2. Production JS & CSS bundles - Cache-First for immutable Vite hashed /assets/*,
+  // Network-First for unhashed scripts, always with strict non-HTML MIME verification.
   if (
     request.destination === 'script' ||
     request.destination === 'style' ||
     url.pathname.match(/\.(js|css)$/)
   ) {
-    event.respondWith(
-      fetch(request)
-        .then((networkResponse) => {
-          const contentType = (networkResponse?.headers?.get('content-type') || '').toLowerCase();
-          const isHtmlFallback = contentType.includes('text/html');
-          const isValidCodeMime =
-            !isHtmlFallback &&
-            (contentType.includes('javascript') ||
-              contentType.includes('ecmascript') ||
-              contentType.includes('text/css'));
+    const isImmutableHashedAsset = url.pathname.startsWith('/assets/');
+    const fetchAndValidateCode = () =>
+      fetch(request).then((networkResponse) => {
+        const contentType = (networkResponse?.headers?.get('content-type') || '').toLowerCase();
+        const isHtmlFallback = contentType.includes('text/html');
+        const isValidCodeMime =
+          !isHtmlFallback &&
+          (contentType.includes('javascript') ||
+            contentType.includes('ecmascript') ||
+            contentType.includes('text/css'));
 
-          if (networkResponse && networkResponse.status === 200 && isValidCodeMime) {
-            const copy = networkResponse.clone();
-            caches.open(DYNAMIC_CACHE).then((cache) => cache.put(request, copy)).catch(() => {});
-            return networkResponse;
-          }
-
-          if (isHtmlFallback) {
-            // A stale chunk path hit an HTML fallback; reject so lazyWithRetry can recover cleanly
-            return new Response('Stale chunk not found', {
-              status: 404,
-              statusText: 'Not Found',
-              headers: { 'Content-Type': 'text/plain' },
-            });
-          }
-
+        if (networkResponse && networkResponse.status === 200 && isValidCodeMime) {
+          const copy = networkResponse.clone();
+          caches.open(DYNAMIC_CACHE).then((cache) => cache.put(request, copy)).catch(() => {});
           return networkResponse;
-        })
-        .catch(() =>
-          caches.match(request).then((cached) => {
-            if (cached) {
-              const cachedType = (cached.headers?.get('content-type') || '').toLowerCase();
-              if (!cachedType.includes('text/html')) {
-                return cached;
-              }
+        }
+
+        if (isHtmlFallback) {
+          // A stale chunk path hit an HTML fallback; reject so lazyWithRetry can recover cleanly
+          return new Response('Stale chunk not found', {
+            status: 404,
+            statusText: 'Not Found',
+            headers: { 'Content-Type': 'text/plain' },
+          });
+        }
+
+        return networkResponse;
+      });
+
+    if (isImmutableHashedAsset) {
+      event.respondWith(
+        caches.match(request).then((cached) => {
+          if (cached) {
+            const cachedType = (cached.headers?.get('content-type') || '').toLowerCase();
+            if (!cachedType.includes('text/html')) {
+              return cached;
             }
-            return Response.error();
-          })
-        )
+          }
+          return fetchAndValidateCode().catch(() => Response.error());
+        })
+      );
+      return;
+    }
+
+    event.respondWith(
+      fetchAndValidateCode().catch(() =>
+        caches.match(request).then((cached) => {
+          if (cached) {
+            const cachedType = (cached.headers?.get('content-type') || '').toLowerCase();
+            if (!cachedType.includes('text/html')) {
+              return cached;
+            }
+          }
+          return Response.error();
+        })
+      )
     );
     return;
   }

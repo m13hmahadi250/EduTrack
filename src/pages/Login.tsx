@@ -692,7 +692,7 @@ export default function Login() {
               <p className="text-sm text-slate-600 dark:text-slate-300 font-medium mt-1">
                 Sign in to access your Student, Tutor, or Admin dashboard.
               </p>
-              <p lang="bn" className="font-bn text-xs text-slate-500 dark:text-slate-400 mt-1 leading-[1.65]">
+              <p lang="bn" className="font-bn text-xs text-slate-600 dark:text-slate-300 mt-1 leading-[1.65]">
                 আপনার নিবন্ধিত ইমেইল ও পাসওয়ার্ড দিয়ে ড্যাশবোর্ডে প্রবেশ করুন।
               </p>
             </div>

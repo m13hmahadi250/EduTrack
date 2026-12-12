@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAppStore } from '../../store';
+import { useShallow } from 'zustand/react/shallow';
 import {
   AdminPreviewRole,
   canUseAdminPreview,
@@ -68,7 +69,13 @@ export const AdminRolePreviewSwitcher: React.FC<AdminRolePreviewSwitcherProps> =
   compact = false,
   align = 'right',
 }) => {
-  const { currentUser, adminPreviewRole, setAdminPreviewRole } = useAppStore();
+  const { currentUser, adminPreviewRole, setAdminPreviewRole } = useAppStore(
+    useShallow((s) => ({
+      currentUser: s.currentUser,
+      adminPreviewRole: s.adminPreviewRole,
+      setAdminPreviewRole: s.setAdminPreviewRole,
+    }))
+  );
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -188,7 +195,18 @@ export const AdminPreviewBanner: React.FC = () => {
     setAdminPreviewTutorVerified,
     exitAdminPreview,
     clearAdminPreviewNotice,
-  } = useAppStore();
+  } = useAppStore(
+    useShallow((s) => ({
+      currentUser: s.currentUser,
+      adminPreviewRole: s.adminPreviewRole,
+      adminPreviewTutorVerified: s.adminPreviewTutorVerified,
+      adminPreviewNotice: s.adminPreviewNotice,
+      setAdminPreviewRole: s.setAdminPreviewRole,
+      setAdminPreviewTutorVerified: s.setAdminPreviewTutorVerified,
+      exitAdminPreview: s.exitAdminPreview,
+      clearAdminPreviewNotice: s.clearAdminPreviewNotice,
+    }))
+  );
   const navigate = useNavigate();
 
   useEffect(() => {

@@ -1,4 +1,5 @@
 import { useAppStore, User, VerificationAuditRecord } from "../../store";
+import { useShallow } from "zustand/react/shallow";
 import { getTutorVerificationStatus } from "../../../shared/profileCompletion";
 import {
   CheckCircle,
@@ -42,7 +43,7 @@ import { motion, AnimatePresence } from "motion/react";
 import React, { useState, useEffect, useMemo, useDeferredValue, Suspense } from "react";
 import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
-import { formatJoinDate } from "../../components/admin/AdminUserDirectory";
+import { formatJoinDate } from "../../utils/dateFormat";
 import AdminManualVerificationModal from "../../components/admin/AdminManualVerificationModal";
 import { AdminRolePreviewSwitcher } from "../../components/admin/AdminRolePreviewControls";
 import UserAvatar from "../../components/UserAvatar";
@@ -93,7 +94,33 @@ export default function AdminDashboard() {
     updatePromotionalBannerText,
     androidAppLink,
     updateAndroidAppLink,
-  } = useAppStore();
+  } = useAppStore(
+    useShallow((s) => ({
+      users: s.users,
+      payments: s.payments,
+      sessions: s.sessions,
+      verifyTutor: s.verifyTutor,
+      manuallyVerifyTutor: s.manuallyVerifyTutor,
+      revokeTutorVerification: s.revokeTutorVerification,
+      fetchTutorVerificationAudits: s.fetchTutorVerificationAudits,
+      approvePayment: s.approvePayment,
+      rejectPayment: s.rejectPayment,
+      withdrawals: s.withdrawals,
+      approveWithdrawal: s.approveWithdrawal,
+      rejectWithdrawal: s.rejectWithdrawal,
+      sendNotification: s.sendNotification,
+      sendMessage: s.sendMessage,
+      currentUser: s.currentUser,
+      updateUser: s.updateUser,
+      cancelSession: s.cancelSession,
+      messages: s.messages,
+      referrals: s.referrals,
+      promotionalBannerText: s.promotionalBannerText,
+      updatePromotionalBannerText: s.updatePromotionalBannerText,
+      androidAppLink: s.androidAppLink,
+      updateAndroidAppLink: s.updateAndroidAppLink,
+    }))
+  );
   const location = useLocation();
   const navigate = useNavigate();
   const activeTab = useMemo<

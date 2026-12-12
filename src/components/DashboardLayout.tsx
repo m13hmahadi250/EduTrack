@@ -3,7 +3,9 @@ import Sidebar from './Sidebar';
 import NotificationCenter from './NotificationCenter';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useAppStore } from '../store';
+import { useShallow } from 'zustand/react/shallow';
 import { Logo } from './Logo';
+import UserAvatar from './UserAvatar';
 import AmbientBackground from './AmbientBackground';
 import SEOHead from './SEOHead';
 import ThemeToggleButton from './ThemeToggleButton';
@@ -30,7 +32,24 @@ import {
 } from '../../shared/adminPreview';
 
 const DashboardLayout = memo(function DashboardLayout({ children }: { children: React.ReactNode }) {
-  const { currentUser, adminPreviewRole, theme, toggleTheme, messages } = useAppStore();
+  const { currentUser, adminPreviewRole, theme, toggleTheme } = useAppStore(
+    useShallow((s) => ({
+      currentUser: s.currentUser,
+      adminPreviewRole: s.adminPreviewRole,
+      theme: s.theme,
+      toggleTheme: s.toggleTheme,
+    }))
+  );
+  const rawUnreadMessages = useAppStore((s) => {
+    const uid = s.currentUser?.id;
+    if (!uid || !Array.isArray(s.messages)) return 0;
+    let count = 0;
+    for (let i = 0; i < s.messages.length; i++) {
+      const m = s.messages[i];
+      if (m && m.receiverId === uid && !m.isRead) count++;
+    }
+    return count;
+  });
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -60,15 +79,8 @@ const DashboardLayout = memo(function DashboardLayout({ children }: { children: 
   const isTutor = effectiveNavRole === 'tutor';
   const isStudent = effectiveNavRole === 'student';
   const isAdmin = effectiveNavRole === 'admin';
-  const currentUserId = currentUser?.id || '';
 
-  const totalUnreadMessages = useMemo(
-    () =>
-      !isPreview && currentUserId && Array.isArray(messages)
-        ? messages.filter((m) => m && m.receiverId === currentUserId && !m.isRead).length
-        : 0,
-    [messages, currentUserId, isPreview]
-  );
+  const totalUnreadMessages = isPreview ? 0 : rawUnreadMessages;
 
   const navItems = useMemo(() => [
     ...(isTutor ? [
@@ -189,19 +201,25 @@ const DashboardLayout = memo(function DashboardLayout({ children }: { children: 
                  <div className="w-12 h-1.5 bg-slate-300 dark:bg-slate-700 rounded-full" />
                </div>
 
-               <div className="p-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
-                 <div className="flex items-center space-x-3">
-                   <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-[#0D5BFF] to-indigo-600 text-white font-black flex items-center justify-center text-sm shadow-sm">
-                     {currentUser.name ? currentUser.name.charAt(0).toUpperCase() : 'U'}
-                   </div>
-                   <div>
-                     <h4 className="text-sm font-black text-slate-800 dark:text-white leading-tight">{currentUser.name}</h4>
-                     <p className="text-xs font-semibold text-slate-600 dark:text-slate-300">{currentUser.email}</p>
+               <div className="p-4 border-b border-slate-200/75 dark:border-slate-800/80 flex items-center justify-between gap-3">
+                 <div className="flex items-center space-x-3 min-w-0">
+                   <UserAvatar
+                     src={currentUser.profileImage}
+                     name={currentUser.name}
+                     className="w-10 h-10 rounded-full border border-white/85 dark:border-slate-700/80 shadow-xs shrink-0"
+                     fallbackClassName="bg-blue-100 dark:bg-blue-950/80 text-[#0B132B] dark:text-blue-200"
+                     textClassName="text-xs font-extrabold"
+                   />
+                   <div className="min-w-0">
+                     <h4 className="text-sm font-bold text-slate-900 dark:text-white leading-tight truncate">{currentUser.name}</h4>
+                     <p className="text-xs font-medium text-slate-600 dark:text-slate-300 truncate">{currentUser.email}</p>
                    </div>
                  </div>
                  <button 
+                   type="button"
                    onClick={() => setIsMobileMenuOpen(false)}
-                   className="min-w-[44px] min-h-[44px] flex items-center justify-center text-slate-500 hover:text-slate-700 dark:hover:text-white rounded-full transition-colors cursor-pointer"
+                   aria-label="Close App Menu"
+                   className="min-w-[44px] min-h-[44px] flex items-center justify-center text-slate-500 hover:text-slate-800 dark:text-slate-300 dark:hover:text-white rounded-full transition-colors cursor-pointer shrink-0"
                  >
                    <X className="w-5 h-5" />
                  </button>
@@ -240,17 +258,18 @@ const DashboardLayout = memo(function DashboardLayout({ children }: { children: 
           return (
             <button
               key={item.label}
+              type="button"
               onClick={() => {
                 navigate(item.path);
                 setIsMobileMenuOpen(false);
               }}
-              className="flex-1 max-w-[85px] relative py-1 flex flex-col items-center justify-center gap-1 cursor-pointer bg-transparent border-none outline-none active:scale-95 transition-transform duration-150"
+              className="flex-1 max-w-[88px] min-h-[48px] relative py-1 flex flex-col items-center justify-center gap-1 cursor-pointer bg-transparent border-none outline-none active:scale-95 transition-transform duration-150"
             >
               <div 
                 className={`relative px-4 py-1.5 rounded-full flex items-center justify-center transition-colors duration-150 ${
                   active 
                     ? 'text-white' 
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
+                    : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 {active && (
@@ -264,16 +283,16 @@ const DashboardLayout = memo(function DashboardLayout({ children }: { children: 
                 
                 {/* Notification Badge */}
                 {item.badge !== undefined && item.badge > 0 && (
-                  <span className="absolute -top-1 -right-1 bg-[#E51275] text-white text-[10px] font-black h-4 min-w-[16px] px-1 rounded-full flex items-center justify-center border-2 border-white dark:border-[#111A2E] shadow-xs">
+                  <span className="absolute -top-1 -right-1 bg-[#E51275] text-white text-[10px] font-bold h-4 min-w-[16px] px-1 rounded-full flex items-center justify-center border-2 border-white dark:border-[#111A2E] shadow-xs tabular-nums">
                     {item.badge}
                   </span>
                 )}
               </div>
               <span 
-                className={`font-sidebar text-[11px] font-bold uppercase tracking-wider text-center transition-colors duration-200 ${
+                className={`font-sidebar text-[10.5px] font-bold uppercase tracking-[0.04em] text-center transition-colors duration-200 ${
                   active 
                     ? 'text-[#0D5BFF] dark:text-blue-400' 
-                    : 'text-slate-600 dark:text-slate-400'
+                    : 'text-slate-600 dark:text-slate-300'
                 }`}
               >
                 {item.label}

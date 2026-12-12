@@ -39,8 +39,25 @@ export default defineConfig(({mode}) => {
       rollupOptions: {
         output: {
           manualChunks(id) {
+            if (id.includes('vite/preload-helper')) {
+              return 'react-vendor';
+            }
             if (id.includes('node_modules')) {
-              // Heavy isolated libraries
+              if (
+                id.includes('/react/') ||
+                id.includes('/react-dom/') ||
+                id.includes('/scheduler/') ||
+                id.includes('/react-router')
+              ) {
+                return 'react-vendor';
+              }
+              if (id.includes('motion') || id.includes('framer-motion')) {
+                return 'motion-vendor';
+              }
+              if (id.includes('lucide-react')) {
+                return 'icons-vendor';
+              }
+              // Heavy isolated libraries — loaded strictly on demand
               if (id.includes('firebase') || id.includes('@firebase')) {
                 return 'firebase-vendor';
               }
@@ -54,11 +71,6 @@ export default defineConfig(({mode}) => {
                 return 'jspdf-vendor';
               }
               return 'vendor';
-            }
-
-            // Code-split heavy admin sub-modules
-            if (id.includes('/src/components/admin/')) {
-              return 'admin-components';
             }
           },
         },

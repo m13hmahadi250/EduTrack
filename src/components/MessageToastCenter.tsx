@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { useAppStore, Message, Notification as AppNotification } from '../store';
+import { useShallow } from 'zustand/react/shallow';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { motion, AnimatePresence } from 'motion/react';
 import { MessageSquare, X, WifiOff, Wifi, ArrowRight, BellRing, Settings } from 'lucide-react';
@@ -38,7 +39,14 @@ const storeNotifiedId = (id: string) => {
 };
 
 export default function MessageToastCenter() {
-  const { messages, currentUser, users, notifications } = useAppStore();
+  const { messages, currentUser, users, notifications } = useAppStore(
+    useShallow((s) => ({
+      messages: s.messages,
+      currentUser: s.currentUser,
+      users: s.users,
+      notifications: s.notifications,
+    }))
+  );
   const navigate = useNavigate();
   const location = useLocation();
   const [toasts, setToasts] = useState<ActiveToast[]>([]);

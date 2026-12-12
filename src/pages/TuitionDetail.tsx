@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { useAppStore } from '../store';
+import { useShallow } from 'zustand/react/shallow';
 import SEOHead from '../components/SEOHead';
 import ApplicationStatusTracker from '../components/ApplicationStatusTracker';
 import ProfileCompletionGate from '../components/ProfileCompletionGate';
@@ -155,7 +156,14 @@ const SEED_DIRECTORY: Record<string, TuitionData> = {
 export default function TuitionDetail() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { currentUser, sendNotification, toggleSavedTuition, bookSession } = useAppStore();
+  const { currentUser, sendNotification, toggleSavedTuition, bookSession } = useAppStore(
+    useShallow((s) => ({
+      currentUser: s.currentUser,
+      sendNotification: s.sendNotification,
+      toggleSavedTuition: s.toggleSavedTuition,
+      bookSession: s.bookSession,
+    }))
+  );
   const [tuition, setTuition] = useState<TuitionData | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [copied, setCopied] = useState<boolean>(false);
@@ -603,10 +611,26 @@ export default function TuitionDetail() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#F8F9FA] dark:bg-[#0B132B] flex items-center justify-center">
-        <div className="flex flex-col items-center gap-3">
-          <div className="w-10 h-10 border-4 border-[#0D5BFF] border-t-transparent rounded-full animate-spin" />
-          <p className="text-xs font-black uppercase tracking-widest text-slate-400">Loading Tuition Circular...</p>
+      <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#0B132B] py-10 px-4 sm:px-6 lg:px-8" role="status" aria-label="Loading tuition circular">
+        <div className="max-w-4xl mx-auto space-y-6">
+          <div className="h-9 w-40 rounded-xl edutrack-shimmer" />
+          <div className="royal-surface rounded-3xl p-6 sm:p-8 space-y-5">
+            <div className="h-7 w-3/4 rounded-full edutrack-shimmer" />
+            <div className="flex flex-wrap gap-2.5">
+              <div className="h-7 w-28 rounded-full edutrack-shimmer opacity-80" />
+              <div className="h-7 w-32 rounded-full edutrack-shimmer opacity-75" />
+              <div className="h-7 w-24 rounded-full edutrack-shimmer opacity-70" />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-3">
+              {[1, 2, 3].map((i) => (
+                <div key={i} className="h-20 rounded-2xl edutrack-shimmer opacity-70" />
+              ))}
+            </div>
+            <div className="space-y-2.5 pt-2">
+              <div className="h-3.5 w-full rounded-full edutrack-shimmer opacity-75" />
+              <div className="h-3.5 w-4/5 rounded-full edutrack-shimmer opacity-65" />
+            </div>
+          </div>
         </div>
       </div>
     );
@@ -614,12 +638,25 @@ export default function TuitionDetail() {
 
   if (!tuition) {
     return (
-      <div className="min-h-screen bg-[#F8F9FA] dark:bg-[#0B132B] flex flex-col items-center justify-center p-6 text-center">
-        <h2 className="text-2xl font-black text-[#0B132B] dark:text-white uppercase mb-2">Tuition Circular Not Found</h2>
-        <p className="text-xs text-slate-500 max-w-sm mb-6">This tuition circular may have already been filled or updated.</p>
-        <Link to="/" className="px-6 py-2.5 rounded-xl bg-[#0D5BFF] text-white text-xs font-black uppercase">
-          Browse All Tutors & Jobs
-        </Link>
+      <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#0B132B] flex flex-col items-center justify-center p-6 text-center">
+        <div className="max-w-md w-full royal-surface rounded-3xl p-8 sm:p-10">
+          <div className="w-14 h-14 rounded-2xl bg-blue-50 dark:bg-blue-950/60 text-[#0D5BFF] dark:text-blue-400 flex items-center justify-center mx-auto mb-5">
+            <BookOpen className="w-7 h-7" />
+          </div>
+          <h2 className="text-xl font-extrabold font-heading text-[#0B132B] dark:text-white tracking-tight mb-2">
+            Tuition Circular Not Found
+          </h2>
+          <p className="text-sm text-slate-600 dark:text-slate-300 leading-relaxed mb-6">
+            This tuition circular may have already been filled, closed, or updated by the guardian.
+          </p>
+          <Link
+            to="/"
+            className="inline-flex items-center justify-center gap-2 min-h-[44px] px-6 py-3 rounded-xl bg-[#0D5BFF] hover:bg-[#0B4FE0] text-white text-sm font-bold transition-colors shadow-sm"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            Browse All Tutors &amp; Jobs
+          </Link>
+        </div>
       </div>
     );
   }
